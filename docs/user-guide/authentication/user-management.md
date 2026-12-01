@@ -4,30 +4,30 @@ User management covers the full lifecycle: registration, authentication, profile
 
 ## Endpoints at a Glance
 
-All under `/api/v1/users/` (defined in `modules/user/routes.py`):
+All under `/api/users/` (defined in `modules/user/routes.py`):
 
 | Method | Path | Description | Auth |
 |--------|------|-------------|------|
-| `POST` | `/api/v1/users/` | Create a new user | Open |
-| `GET` | `/api/v1/users/` | Paginated list of users | Superuser |
-| `GET` | `/api/v1/users/me` | Current user's profile | Session |
-| `GET` | `/api/v1/users/{username}` | Public profile by username (display fields only) | Session |
-| `GET` | `/api/v1/users/active-and-inactive/{username}` | Same as above, includes soft-deleted | Superuser |
-| `PATCH` | `/api/v1/users/{username}` | Update profile (own or admin) | Session |
-| `DELETE` | `/api/v1/users/{username}` | Soft-delete a user (own or admin) | Session |
-| `DELETE` | `/api/v1/users/db/{username}` | GDPR anonymize (admin) | Superuser |
-| `GET` | `/api/v1/users/{username}/rate-limits` | User's rate limits via tier | Session |
-| `GET` | `/api/v1/users/{username}/tier` | User's tier details | Session |
-| `PATCH` | `/api/v1/users/{username}/tier` | Change a user's tier | Superuser |
+| `POST` | `/api/users/` | Create a new user | Open |
+| `GET` | `/api/users/` | Paginated list of users | Superuser |
+| `GET` | `/api/users/me` | Current user's profile | Session |
+| `GET` | `/api/users/{username}` | Public profile by username (display fields only) | Session |
+| `GET` | `/api/users/active-and-inactive/{username}` | Same as above, includes soft-deleted | Superuser |
+| `PATCH` | `/api/users/{username}` | Update profile (own or admin) | Session |
+| `DELETE` | `/api/users/{username}` | Soft-delete a user (own or admin) | Session |
+| `DELETE` | `/api/users/db/{username}` | GDPR anonymize (admin) | Superuser |
+| `GET` | `/api/users/{username}/rate-limits` | User's rate limits via tier | Session |
+| `GET` | `/api/users/{username}/tier` | User's tier details | Session |
+| `PATCH` | `/api/users/{username}/tier` | Change a user's tier | Superuser |
 
-Plus the auth endpoints under `/api/v1/auth/` documented in [Sessions](sessions.md).
+Plus the auth endpoints under `/api/auth/` documented in [Sessions](sessions.md).
 
 ## Registration
 
-`POST /api/v1/users/` is open — no auth required. Anyone can create an account.
+`POST /api/users/` is open — no auth required. Anyone can create an account.
 
 ```bash
-curl -X POST http://localhost:8000/api/v1/users/ \
+curl -X POST http://localhost:8000/api/users/ \
   -H "Content-Type: application/json" \
   -d '{
     "name": "John Doe",
@@ -43,7 +43,7 @@ holding it is sent a notice instead, so this route cannot be used to find out wh
 A taken **username** still answers `409`, because a username is public: a profile URL reveals it,
 and a signup form has to be able to say so. The created profile is not in the answer either: an
 answer carrying it would say whether the address was free. Read it from
-`GET /api/v1/users/{username}` once signed in.
+`GET /api/users/{username}` once signed in.
 
 The route delegates to `UserService.create`, which:
 
@@ -111,7 +111,7 @@ class UserCreate(UserBase):
 
 ## Authentication
 
-Authentication happens via `POST /api/v1/auth/login`. See [Sessions](sessions.md) for the full flow. The credential check itself now lives inside the `crudauth` library — the login route delegates to the `auth` singleton (`infrastructure/auth/setup.py`), which looks the user up, verifies the password, and creates the session. The boilerplate no longer ships an `authenticate_user` helper.
+Authentication happens via `POST /api/auth/login`. See [Sessions](sessions.md) for the full flow. The credential check itself now lives inside the `crudauth` library — the login route delegates to the `auth` singleton (`infrastructure/auth/setup.py`), which looks the user up, verifies the password, and creates the session. The boilerplate no longer ships an `authenticate_user` helper.
 
 Two things to note about the login behavior:
 
@@ -136,7 +136,7 @@ bcrypt handles salt generation automatically and is computationally expensive en
 ### Get Current User
 
 ```bash
-curl http://localhost:8000/api/v1/users/me -b cookies.txt
+curl http://localhost:8000/api/users/me -b cookies.txt
 ```
 
 Trivial route — `get_current_user` already returns the user dict:
@@ -154,7 +154,7 @@ async def get_current_user_profile(
 Public endpoint — no auth required. Filters out soft-deleted users.
 
 ```bash
-curl http://localhost:8000/api/v1/users/johndoe
+curl http://localhost:8000/api/users/johndoe
 ```
 
 Returns 404 if not found or soft-deleted. The admin-only `/active-and-inactive/{username}` variant returns soft-deleted users too.
@@ -164,7 +164,7 @@ Returns 404 if not found or soft-deleted. The admin-only `/active-and-inactive/{
 Users can update their own profile. A credential that carries a scope, an API key among them, needs `user.update` for that too, so a key minted for reading cannot rename the account behind it. Updating someone else's needs superuser, or the `user.update` permission. Tier updates are gated on a separate endpoint (see [Permissions](permissions.md)).
 
 ```bash
-curl -X PATCH http://localhost:8000/api/v1/users/johndoe \
+curl -X PATCH http://localhost:8000/api/users/johndoe \
   -b cookies.txt \
   -H "Content-Type: application/json" \
   -H "X-CSRF-Token: <token>" \
@@ -204,7 +204,7 @@ its address through the confirmed flow, which emails the **new** address a link 
 one once it is used:
 
 ```bash
-curl -X POST http://localhost:8000/api/v1/auth/email/change-request \
+curl -X POST http://localhost:8000/api/auth/email/change-request \
   -b cookies.txt \
   -H "Content-Type: application/json" \
   -H "X-CSRF-Token: <token>" \
@@ -260,10 +260,10 @@ The boilerplate distinguishes three deletion modes — pick based on what the re
 
 ### Soft Delete
 
-`DELETE /api/v1/users/{username}` — sets `is_deleted=True` and `deleted_at=now()`. The row stays in the database; the user can no longer log in but their data is preserved.
+`DELETE /api/users/{username}` — sets `is_deleted=True` and `deleted_at=now()`. The row stays in the database; the user can no longer log in but their data is preserved.
 
 ```bash
-curl -X DELETE http://localhost:8000/api/v1/users/johndoe \
+curl -X DELETE http://localhost:8000/api/users/johndoe \
   -b cookies.txt \
   -H "X-CSRF-Token: <token>"
 ```
@@ -282,10 +282,10 @@ There's no public hard-delete endpoint by design — deleting rows from `user` w
 
 ### GDPR Anonymization
 
-`DELETE /api/v1/users/db/{username}` — superuser only. Replaces PII with neutral values while keeping the row (and therefore foreign-key relationships) intact.
+`DELETE /api/users/db/{username}` — superuser only. Replaces PII with neutral values while keeping the row (and therefore foreign-key relationships) intact.
 
 ```bash
-curl -X DELETE http://localhost:8000/api/v1/users/db/johndoe \
+curl -X DELETE http://localhost:8000/api/users/db/johndoe \
   -b superuser_cookies.txt \
   -H "X-CSRF-Token: <token>"
 ```
@@ -340,10 +340,10 @@ which point the anonymized row no longer records who it was.
 
 ### List All Users
 
-`GET /api/v1/users/` — paginated, gated on the `user.read` permission (`dependencies=[require_permissions("user.read")]`). A role grants it; superusers always pass. See [Permissions](permissions.md#role-based-permissions).
+`GET /api/users/` — paginated, gated on the `user.read` permission (`dependencies=[require_permissions("user.read")]`). A role grants it; superusers always pass. See [Permissions](permissions.md#role-based-permissions).
 
 ```bash
-curl "http://localhost:8000/api/v1/users/?page=1&items_per_page=10" \
+curl "http://localhost:8000/api/users/?page=1&items_per_page=10" \
   -b cookies.txt
 ```
 
@@ -366,17 +366,17 @@ See [Pagination](../api/pagination.md) for the full pattern.
 ### View a User's Tier
 
 ```bash
-curl http://localhost:8000/api/v1/users/johndoe/tier -b cookies.txt
+curl http://localhost:8000/api/users/johndoe/tier -b cookies.txt
 ```
 
 Returns the user record joined with their tier. Permission: own profile or superuser.
 
 ### Change a User's Tier
 
-`PATCH /api/v1/users/{username}/tier` — superuser only.
+`PATCH /api/users/{username}/tier` — superuser only.
 
 ```bash
-curl -X PATCH http://localhost:8000/api/v1/users/johndoe/tier \
+curl -X PATCH http://localhost:8000/api/users/johndoe/tier \
   -b superuser_cookies.txt \
   -H "Content-Type: application/json" \
   -H "X-CSRF-Token: <token>" \
@@ -389,7 +389,7 @@ answers `422`, since the column cannot hold it.
 ### View a User's Rate Limits
 
 ```bash
-curl http://localhost:8000/api/v1/users/johndoe/rate-limits -b cookies.txt
+curl http://localhost:8000/api/users/johndoe/rate-limits -b cookies.txt
 ```
 
 Returns the rate limits configured for the user's tier. Permission: own profile or superuser.
@@ -484,7 +484,7 @@ Use cookies, not bearer tokens. The browser will send the session cookie automat
 
 ```javascript
 class UserClient {
-    constructor(baseUrl = '/api/v1') {
+    constructor(baseUrl = '/api') {
         this.baseUrl = baseUrl;
         this.csrfToken = null;
     }
@@ -570,11 +570,11 @@ The login endpoint is automatically throttled by `crudauth` — an escalating pe
 
 ### Generic auth error messages
 
-`POST /api/v1/auth/login` returns "Incorrect username or password" for both wrong username and wrong password — never reveal which one was wrong.
+`POST /api/auth/login` returns "Incorrect username or password" for both wrong username and wrong password — never reveal which one was wrong.
 
 ### Soft delete for accounts
 
-The default `DELETE /api/v1/users/{username}` is a soft delete. Hard deletion only for GDPR-style requests, with anonymization preserving FK integrity.
+The default `DELETE /api/users/{username}` is a soft delete. Hard deletion only for GDPR-style requests, with anonymization preserving FK integrity.
 
 ## Next Steps
 

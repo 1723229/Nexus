@@ -98,7 +98,7 @@ Two things to know about what comes across:
   that wouldn't pass today still signs its owner in, and is rehashed as it is. Requiring the new
   policy means requiring a reset, not a verifier.
 - **An account with no password** (one that only ever signed in with a provider) belongs in the
-  database as `make_unusable_password()`, not as an empty string. `/api/v1/auth/login` then refuses
+  database as `make_unusable_password()`, not as an empty string. `/api/auth/login` then refuses
   it, and the account signs in with its provider or sets a password through the reset link, which
   proves the address first ([Passwords](sessions.md#passwords)).
 
@@ -112,7 +112,7 @@ row as its account signs in (crudauth's `on_after_login` hook is where to do it,
 [the refusal audit](sessions.md#what-a-refusal-records)).
 
 What is left after that are accounts that never came back. Expire them, or ask those users to reset
-their password: `POST /api/v1/auth/password/reset-request` sends the email, and a reset writes a
+their password: `POST /api/auth/password/reset-request` sends the email, and a reset writes a
 crudauth hash like any other.
 
 Keep the verifier only that long. It is a second way to verify a password, and every login that

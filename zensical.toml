@@ -139,13 +139,6 @@ name = "FastAPI on PyPI"
 ]
 
 [[project.nav]]
-"CLI" = [
-    { "Overview" = "cli/index.md" },
-    { "Commands" = "cli/commands.md" },
-    { "Plugins" = "cli/plugins.md" },
-]
-
-[[project.nav]]
 "Changelog" = "changelog.md"
 
 [[project.nav]]

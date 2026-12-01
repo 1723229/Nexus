@@ -39,6 +39,22 @@ FEATURES: dict[str, Feature] = {
         paths=(
             "backend/src/infrastructure/auth",
             "backend/src/modules/user",
+            "backend/src/modules/team",
+            "backend/src/modules/project",
+            "backend/src/modules/conversation",
+            "backend/src/modules/session",
+            "backend/src/modules/mcp",
+            "backend/src/modules/skill",
+            "backend/src/modules/file",
+            "backend/src/modules/schedule",
+            "backend/src/modules/notification",
+            "backend/src/modules/market",
+            "backend/src/modules/agent",
+            "backend/src/modules/voice",
+            "backend/src/infrastructure/acp",
+            "backend/src/infrastructure/integrations/voice",
+            "backend/src/infrastructure/object_storage.py",
+            "backend/src/infrastructure/secrets.py",
             "backend/scripts/create_first_superuser.py",
             "backend/scripts/canonicalize_emails.py",
             "backend/scripts/unlock_account.py",
@@ -52,6 +68,16 @@ FEATURES: dict[str, Feature] = {
             "backend/tests/integration/accounts",
             "backend/tests/unit/infrastructure/auth",
             "backend/tests/unit/modules/user",
+            "backend/tests/unit/modules/test_team_project_policy.py",
+            "backend/tests/unit/infrastructure/acp",
+            "backend/tests/unit/infrastructure/integrations/test_voice_adapters.py",
+            "backend/tests/unit/infrastructure/test_storage.py",
+            "backend/tests/unit/modules/test_skill_lifecycle.py",
+            "backend/tests/unit/modules/test_mcp_binding.py",
+            "backend/tests/unit/modules/test_voice_routes.py",
+            "backend/tests/unit/modules/test_voice_service.py",
+            "backend/tests/unit/interfaces/test_platform_api.py",
+            "backend/tests/integration/api/v1/test_teams_projects.py",
         ),
     ),
     "rbac": Feature(
@@ -181,6 +207,9 @@ COPY_EXCLUDES = (
     "__pycache__",
     ".mypy_cache",
     ".ruff_cache",
+    "node_modules",
+    "dist",
+    "coverage",
 )
 
 
@@ -278,9 +307,41 @@ def _wiring_app(chosen: set[str]) -> str:
             "from ..infrastructure.auth.routes import root_routers as accounts_root_routers",
             "from ..infrastructure.auth.routes import router as auth_router",
             "from ..infrastructure.auth.setup import lifecycle as accounts_lifecycle",
+            "from ..infrastructure.acp.routes import router as acp_router",
+            "from ..modules.conversation.routes import router as conversations_router",
+            "from ..modules.agent.routes import credentials_router",
+            "from ..modules.agent.routes import router as agents_router",
+            "from ..modules.file.routes import router as files_router",
+            "from ..modules.mcp.routes import router as mcp_router",
+            "from ..modules.market.routes import router as market_router",
+            "from ..modules.notification.routes import router as notifications_router",
+            "from ..modules.project.routes import router as projects_router",
+            "from ..modules.schedule.routes import router as schedules_router",
+            "from ..modules.session.routes import router as session_router",
+            "from ..modules.skill.routes import router as skills_router",
+            "from ..modules.team.routes import router as teams_router",
             "from ..modules.user.routes import router as users_router",
+            "from ..modules.voice.routes import router as voice_router",
         ]
         user_mounts.append('RouterMount(users_router, "/users", throttled=True)')
+        collection_mounts.extend(
+            [
+                'RouterMount(teams_router, "/teams", throttled=True)',
+                'RouterMount(agents_router, "/agents", throttled=True)',
+                'RouterMount(credentials_router, "/provider-credentials", throttled=True)',
+                'RouterMount(projects_router, "/projects", throttled=True)',
+                'RouterMount(conversations_router, "/conversations", throttled=True)',
+                'RouterMount(session_router, "/conversations", throttled=True)',
+                'RouterMount(files_router, "/files", throttled=True)',
+                'RouterMount(mcp_router, "/mcp", throttled=True)',
+                'RouterMount(market_router, "/market", throttled=True)',
+                'RouterMount(skills_router, "/skills", throttled=True)',
+                'RouterMount(schedules_router, "/schedules", throttled=True)',
+                'RouterMount(notifications_router, "/notifications", throttled=True)',
+                'RouterMount(voice_router, "/files/speech", throttled=True)',
+                'RouterMount(acp_router, "/acp", throttled=True)',
+            ]
+        )
         root_routers = "accounts_root_routers"
         lifecycles.append("accounts_lifecycle")
         installers.append("accounts_install")
@@ -315,6 +376,7 @@ def _wiring_app(chosen: set[str]) -> str:
         user_mounts.append('RouterMount(user_roles_router, "/users", throttled=True)')
         collection_mounts.append('RouterMount(permissions_router, "/permissions", throttled=True)')
         collection_mounts.append('RouterMount(roles_router, "/roles", throttled=True)')
+        collection_mounts.append('RouterMount(roles_router, "/admin/roles", throttled=True)')
     if "cache" in chosen:
         imports.append("from ..infrastructure.cache.initialize import lifecycle as cache_lifecycle")
         lifecycles.append("cache_lifecycle")
@@ -324,6 +386,11 @@ def _wiring_app(chosen: set[str]) -> str:
     elif "accounts" in chosen:
         imports.append("from ..infrastructure.handover import lifecycle as handover_lifecycle")
         lifecycles.append("handover_lifecycle")
+    if "accounts" in chosen:
+        imports.append("from ..modules.session.bus import lifecycle as session_bus_lifecycle")
+        imports.append("from ..modules.session.dispatch import lifecycle as session_lifecycle")
+        lifecycles.append("session_bus_lifecycle")
+        lifecycles.append("session_lifecycle")
     if "admin" in chosen:
         imports.append("from ..interfaces.admin.initialize import install as admin_install")
         installers.append("admin_install")
@@ -404,6 +471,8 @@ def _wiring_tasks(chosen: set[str]) -> str:
     declared = [
         ("accounts", "src.infrastructure.taskiq.email"),
         ("api_keys", "src.modules.api_keys.tasks"),
+        ("accounts", "src.modules.schedule.tasks"),
+        ("accounts", "src.modules.session.tasks"),
     ]
     registered = tuple(module for feature, module in declared if {feature, "taskiq"} <= chosen)
     modules = repr(registered) if registered else "()"
@@ -447,14 +516,16 @@ def _wiring_tables(chosen: set[str]) -> str:
 def _wiring_transports(chosen: set[str]) -> str:
     """The authentication transports registered beside the session one."""
     docstring = '"""The authentication transports this project registers beside the session one."""\n\n'
-    if "api_keys" not in chosen:
-        return f"{docstring}from crudauth import Transport\n\nEXTRA_TRANSPORTS: tuple[Transport, ...] = ()\n"
+    imports = "from crudauth import BearerTransport, CookieConfig, Transport\n\n"
+    imports += "from ..infrastructure.config.settings import settings\n"
+    if "api_keys" in chosen:
+        imports += "from ..modules.api_keys.transport import APIKeyTransport\n"
 
+    transports = "(BEARER_TRANSPORT, APIKeyTransport())" if "api_keys" in chosen else "(BEARER_TRANSPORT,)"
     return (
-        f"{docstring}"
-        "from crudauth import Transport\n\n"
-        "from ..modules.api_keys.transport import APIKeyTransport\n\n"
-        "EXTRA_TRANSPORTS: tuple[Transport, ...] = (APIKeyTransport(),)\n"
+        f"{docstring}{imports}\n"
+        "BEARER_TRANSPORT = BearerTransport(cookies=CookieConfig(secure=settings.SESSION_SECURE_COOKIES))\n\n"
+        f"EXTRA_TRANSPORTS: tuple[Transport, ...] = {transports}\n"
     )
 
 

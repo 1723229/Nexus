@@ -25,7 +25,7 @@ const cover = ({ primary, body, muted, termBorder }) => `<svg xmlns="http://www.
   <rect x="66" y="198" width="4" height="62" rx="2" fill="#0d9488"/>
   <text x="86" y="224" font-family="system-ui,sans-serif" font-size="20" fill="${body}">Batteries-included FastAPI starter -</text>
   <text x="86" y="252" font-family="system-ui,sans-serif" font-size="20" fill="${body}">auth, CRUD, jobs, caching, rate-limits.</text>
-  <text x="66" y="318" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="13" fill="${muted}" letter-spacing="0.5">MIT · uv workspace · plugin-ready <tspan fill="#0d9488">bp</tspan> CLI</text>
+  <text x="66" y="318" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="13" fill="${muted}" letter-spacing="0.5">MIT · uv workspace · one-command <tspan fill="#0d9488">deploy</tspan> scripts</text>
 
   <rect x="624" y="50" width="512" height="312" rx="12" fill="#030712"/>
   <rect x="624" y="50" width="512" height="312" rx="12" fill="none" stroke="${termBorder}" stroke-width="1"/>
@@ -36,7 +36,7 @@ const cover = ({ primary, body, muted, termBorder }) => `<svg xmlns="http://www.
   <circle cx="690" cy="70" r="5.5" fill="#22c55e" opacity="0.85"/>
   <text x="880" y="75" text-anchor="middle" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="12" fill="#6b7280">fastro - zsh</text>
   <g font-family="'JetBrains Mono',ui-monospace,monospace" font-size="14">
-    <text x="650" y="132" fill="#6b7280">$</text><text x="668" y="132" fill="#d1d5db">uv run bp deploy generate prod</text>
+    <text x="650" y="132" fill="#6b7280">$</text><text x="668" y="132" fill="#d1d5db">./deploy/scripts/install.sh</text>
     <text x="650" y="168" fill="#4ade80">&#x2713;</text><text x="668" y="168" fill="#d1d5db">Auth + sessions ..........</text><text x="1016" y="168" fill="#4ade80">ready</text>
     <text x="650" y="196" fill="#4ade80">&#x2713;</text><text x="668" y="196" fill="#d1d5db">FastCRUD + SQLAdmin ......</text><text x="1016" y="196" fill="#4ade80">ready</text>
     <text x="650" y="224" fill="#4ade80">&#x2713;</text><text x="668" y="224" fill="#d1d5db">Taskiq workers ...........</text><text x="1016" y="224" fill="#4ade80">ready</text>

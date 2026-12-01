@@ -1,0 +1,152 @@
+# Nexus production stack. Images come from the private registry, nothing is built here.
+# Run it through scripts/install.sh and scripts/update.sh; by hand, from this directory:
+#   docker compose up -d
+#   docker compose --profile migrate run --rm migrate
+# Every persistent byte is a bind mount under ${DATA_ROOT}.
+
+name: nexus
+
+x-backend: &backend
+  image: ${REGISTRY}/${IMAGE_NAMESPACE}/api:${IMAGE_TAG}
+  user: "${APP_UID:-10001}:${APP_GID:-10001}"
+  env_file:
+    - .env
+  environment: &backend-env
+    POSTGRES_SERVER: postgres
+    CACHE_REDIS_HOST: redis
+    RATE_LIMITER_REDIS_HOST: redis
+    TASKIQ_REDIS_HOST: redis
+  volumes:
+    # api and worker must see the same workspaces: a run is written by one and read by the other.
+    - ${DATA_ROOT:-/data/nexus}/workspaces:/data/workspaces
+    - ${DATA_ROOT:-/data/nexus}/logs:/data/logs
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    minio-init:
+      condition: service_completed_successfully
+  restart: unless-stopped
+
+services:
+  # One-shot, and nothing waits on it: run it first, then recreate the rest, so a migration that
+  # fails leaves the old code serving on the old schema.
+  #   docker compose --profile migrate run --rm migrate
+  migrate:
+    image: ${REGISTRY}/${IMAGE_NAMESPACE}/api-migrate:${IMAGE_TAG}
+    env_file:
+      - .env
+    environment:
+      POSTGRES_SERVER: postgres
+      CONFIRM_PRODUCTION_MIGRATION: "yes"
+    profiles: ["migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    <<: *backend
+    environment:
+      <<: *backend-env
+      # uvicorn trusts forwarded headers only from this subnet, and crudauth counts one hop.
+      FORWARDED_ALLOW_IPS: ${INTERNAL_SUBNET:-172.31.240.0/24}
+      TRUSTED_PROXY_HOPS: "1"
+      WORKERS: ${API_WORKERS:-4}
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready').read()"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  worker:
+    <<: *backend
+    working_dir: /app/src
+    command: ["taskiq", "worker", "src.infrastructure.taskiq.worker:default_broker", "--workers", "2"]
+
+  # Run exactly one of these: each scheduler fires every schedule it finds.
+  scheduler:
+    <<: *backend
+    working_dir: /app/src
+    command: ["taskiq", "scheduler", "src.infrastructure.taskiq.scheduler:scheduler"]
+
+  web:
+    image: ${REGISTRY}/${IMAGE_NAMESPACE}/web:${IMAGE_TAG}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    env_file:
+      - .env
+    volumes:
+      - ${DATA_ROOT:-/data/nexus}/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4-alpine
+    env_file:
+      - .env
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    volumes:
+      - ${DATA_ROOT:-/data/nexus}/redis:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  minio:
+    image: minio/minio:RELEASE.2025-09-07T16-13-09Z
+    env_file:
+      - .env
+    command: ["server", "/data", "--console-address", ":9001"]
+    ports:
+      # The console is for the operator on the host only.
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - ${DATA_ROOT:-/data/nexus}/minio:/data
+    restart: unless-stopped
+
+  # Creates the bucket once MinIO answers. The bucket stays private: the API signs or proxies access.
+  minio-init:
+    image: minio/mc:RELEASE.2025-08-13T08-35-41Z
+    env_file:
+      - .env
+    depends_on:
+      - minio
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        i=0
+        until mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"; do
+          i=$$((i+1))
+          [ "$$i" -ge 60 ] && echo 'minio did not come up' && exit 1
+          sleep 2
+        done
+        mc mb --ignore-existing "local/$$OBJECT_STORAGE_BUCKET"
+    restart: "no"
+
+# The API trusts forwarded headers only from this range, so a client can neither claim another
+# address nor say the request arrived over HTTPS. Change it if it clashes with a network you use.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${INTERNAL_SUBNET:-172.31.240.0/24}

@@ -47,8 +47,8 @@ auth = CRUDAuth(
 ```
 
 ```python
-# wherever the auth router is included (e.g. interfaces/api/v1)
-app.include_router(auth.bearer_router, prefix="/api/v1/auth")
+# wherever the auth router is included (e.g. interfaces/api)
+app.include_router(auth.bearer_router, prefix="/api/auth")
 ```
 
 Mobile clients typically want `refresh="body"` so the refresh token comes back in the JSON response (to store themselves) rather than as a cookie. Clients then send the access token as `Authorization: Bearer <token>`. When both a session cookie and a bearer token are present, the **first transport in the list wins**.
@@ -63,17 +63,17 @@ The boilerplate supports three auth pathways. They coexist; you pick the right o
 
 ```bash
 # Log in — server sets the session cookie and returns a CSRF token
-curl -X POST "http://localhost:8000/api/v1/auth/login" \
+curl -X POST "http://localhost:8000/api/auth/login" \
   -H "Content-Type: application/x-www-form-urlencoded" \
   -d "username=admin&password=your_admin_password" \
   -c cookies.txt
 # → { "id": 1, "username": "admin", "csrf_token": "..." }
 
 # Subsequent requests — send the cookie back
-curl http://localhost:8000/api/v1/users/me -b cookies.txt
+curl http://localhost:8000/api/users/me -b cookies.txt
 
 # Log out
-curl -X POST http://localhost:8000/api/v1/auth/logout -b cookies.txt
+curl -X POST http://localhost:8000/api/auth/logout -b cookies.txt
 ```
 
 Routes use `Depends(get_current_user)` to require an authenticated session.
@@ -85,18 +85,18 @@ back to a callback that creates the session and sends it on to your app.
 
 ```text
 # Link or redirect the browser to (redirect_to is optional, same-origin paths only):
-GET /api/v1/auth/oauth/google?redirect_to=/dashboard
+GET /api/auth/oauth/google?redirect_to=/dashboard
 # → 307 to https://accounts.google.com/...
 
 # Google sends the browser back to:
-GET /api/v1/auth/oauth/callback/google?code=...&state=...
+GET /api/auth/oauth/callback/google?code=...&state=...
 # → session + CSRF cookies set, 307 to /dashboard (or to OAUTH_REDIRECT_BASE_URL)
 ```
 
-GitHub works the same way, on `/api/v1/auth/oauth/github` and
-`/api/v1/auth/oauth/callback/github`.
+GitHub works the same way, on `/api/auth/oauth/github` and
+`/api/auth/oauth/callback/github`.
 
-Register `{OAUTH_REDIRECT_BASE_URL}/api/v1/auth/oauth/callback/<provider>` as the redirect URI with
+Register `{OAUTH_REDIRECT_BASE_URL}/api/auth/oauth/callback/<provider>` as the redirect URI with
 each provider — in the Google console, and as the "Authorization callback URL" of a GitHub OAuth app
 (Settings → Developer settings → OAuth Apps → New OAuth App). `OAUTH_REDIRECT_BASE_URL` is the
 public origin of the API, without a path. The paths above follow `API_PREFIX`, so a project that
@@ -149,13 +149,13 @@ a scope of its own, and is revoked on its own:
 
 ```bash
 # Create one (while signed in; the full key is shown once)
-curl -X POST "http://localhost:8000/api/v1/api-keys/" \
+curl -X POST "http://localhost:8000/api/api-keys/" \
   -H "Content-Type: application/json" -H "X-CSRF-Token: <token>" \
   -b cookies.txt \
   -d '{"name": "Integration Key", "permissions": ["user.read"], "usage_limits": {"requests_per_minute": 60}}'
 
 # Call with it, in the X-API-Key header
-curl http://localhost:8000/api/v1/auth/me -H "X-API-Key: fai_..."
+curl http://localhost:8000/api/auth/me -H "X-API-Key: fai_..."
 # → { "user_id": 1, "username": "admin", ..., "via": "apikey" }
 ```
 
@@ -174,12 +174,12 @@ crudauth's recovery router is mounted under the same prefix, so the project ship
 verification, password reset and a confirmed email change:
 
 ```text
-POST /api/v1/auth/email/verify-request    {"email": "..."}
-POST /api/v1/auth/email/verify-confirm    {"token": "..."}
-POST /api/v1/auth/password/reset-request  {"email": "..."}
-POST /api/v1/auth/password/reset-confirm  {"token": "...", "new_password": "..."}
-POST /api/v1/auth/email/change-request    {"new_email": "...", "password": "..."}   # authenticated
-POST /api/v1/auth/email/change-confirm    {"token": "..."}
+POST /api/auth/email/verify-request    {"email": "..."}
+POST /api/auth/email/verify-confirm    {"token": "..."}
+POST /api/auth/password/reset-request  {"email": "..."}
+POST /api/auth/password/reset-confirm  {"token": "...", "new_password": "..."}
+POST /api/auth/email/change-request    {"new_email": "...", "password": "..."}   # authenticated
+POST /api/auth/email/change-confirm    {"token": "..."}
 ```
 
 The `-request` routes answer the same whether or not the address belongs to an account, so they
@@ -189,7 +189,7 @@ names.
 
 `email/change-request` checks the account's current password, so this project counts each attempt
 against that account's change-password budget as well: 5 an hour, correct passwords included, shared
-with `POST /api/v1/auth/change-password`. Over it the route answers `429` and checks nothing, so a
+with `POST /api/auth/change-password`. Over it the route answers `429` and checks nothing, so a
 session holder cannot use it to guess a password from one address after another.
 
 What crudauth guarantees, and this project's tests hold it to:
@@ -239,12 +239,12 @@ In development the default `console` backend logs the whole message, link includ
 frontend to run — copy the token out of the log and confirm by hand:
 
 ```bash
-curl -X POST http://localhost:8000/api/v1/auth/password/reset-request \
+curl -X POST http://localhost:8000/api/auth/password/reset-request \
     -H "Content-Type: application/json" -d '{"email": "you@example.com"}'
 # the API log prints: ... Subject: Reset your password
 #                     ... http://localhost:3000/reset-password?token=eyJhbGciOi...
 
-curl -X POST http://localhost:8000/api/v1/auth/password/reset-confirm \
+curl -X POST http://localhost:8000/api/auth/password/reset-confirm \
     -H "Content-Type: application/json" \
     -d '{"token": "eyJhbGciOi...", "new_password": "An0therPassword!"}'
 ```
@@ -262,10 +262,10 @@ curl -X POST http://localhost:8000/api/v1/auth/password/reset-confirm \
 
 ### User Management
 
-- **Username or email** login (the same `/api/v1/auth/login` endpoint accepts either)
+- **Username or email** login (the same `/api/auth/login` endpoint accepts either)
 - **bcrypt** password hashing
 - **Soft delete** for user records — accounts are deactivated, not destroyed (toggle via `is_deleted`)
-- **GDPR/LGPD anonymization** endpoint for hard-clearing PII (`DELETE /api/v1/users/db/{username}`)
+- **GDPR/LGPD anonymization** endpoint for hard-clearing PII (`DELETE /api/users/db/{username}`)
 - **OAuth flag** on the user model (`google_id`, `github_id`, `oauth_provider`)
 
 ### Permission System
@@ -277,7 +277,7 @@ curl -X POST http://localhost:8000/api/v1/auth/password/reset-confirm \
 
 ### Login Lockout
 
-`crudauth` throttles the login endpoint internally with an escalating per-IP / per-identifier lockout, whose thresholds are the `LOGIN_*` settings ([Authentication & Security](../configuration/environment-variables.md#authentication--security)). When the limit is hit, `POST /api/v1/auth/login` returns `429 Too Many Requests` with a `Retry-After` header telling the client how long to wait. Behind a reverse proxy, set `TRUSTED_PROXY_HOPS` so the lockout keys on the real client IP rather than the proxy's.
+`crudauth` throttles the login endpoint internally with an escalating per-IP / per-identifier lockout, whose thresholds are the `LOGIN_*` settings ([Authentication & Security](../configuration/environment-variables.md#authentication--security)). When the limit is hit, `POST /api/auth/login` returns `429 Too Many Requests` with a `Retry-After` header telling the client how long to wait. Behind a reverse proxy, set `TRUSTED_PROXY_HOPS` so the lockout keys on the real client IP rather than the proxy's.
 
 The per-identifier half counts failures from every address and applies before the password is
 checked, so anybody who knows a username, an admin's included, can keep that account out by failing
@@ -455,7 +455,7 @@ PRODUCTION_SECURITY_VALIDATION_ENABLED=true
 ```javascript
 class AuthClient {
     async login(username, password) {
-        const res = await fetch('/api/v1/auth/login', {
+        const res = await fetch('/api/auth/login', {
             method: 'POST',
             credentials: 'include',                   // important — accept cookies
             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -481,7 +481,7 @@ class AuthClient {
     }
 
     async logout() {
-        await fetch('/api/v1/auth/logout', {
+        await fetch('/api/auth/logout', {
             method: 'POST',
             credentials: 'include',
             headers: { 'X-CSRF-Token': this.csrfToken },

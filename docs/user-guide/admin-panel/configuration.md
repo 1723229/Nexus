@@ -64,7 +64,7 @@ Notes:
   `LOGIN_ATTEMPT_WINDOW_SECONDS`, `LOGIN_LOCKOUT_BASE_SECONDS` and `LOGIN_LOCKOUT_MAX_SECONDS`. A
   locked address is refused before its password is compared. The counters live under the panel's own
   key prefix, so one address has separate budgets at the two doors and nothing sent to
-  `/api/v1/auth/login` can lock the panel out; the cost is that the panel is no longer slowed by an
+  `/api/auth/login` can lock the panel out; the cost is that the panel is no longer slowed by an
   address already failing at the API's door. Behind a proxy, set `TRUSTED_PROXY_HOPS`, or every
   caller is counted as the proxy.
 - **A second budget is shared by every address**, at five times `LOGIN_MAX_ATTEMPTS` in the same

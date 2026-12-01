@@ -243,8 +243,7 @@ cd backend
 uv run --no-sync taskiq scheduler src.infrastructure.taskiq.scheduler:scheduler
 ```
 
-`bp deploy generate` writes it as a `scheduler` service alongside the worker, for a project that
-carries the taskiq feature.
+`deploy/docker-compose.yml` runs it as a `scheduler` service alongside the worker.
 
 **Run exactly one scheduler.** Each one fires every schedule it finds, so a second replica means
 every cron entry is enqueued twice. The worker is the one to scale out instead: `--workers`, or more

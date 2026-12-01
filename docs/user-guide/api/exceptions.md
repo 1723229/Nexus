@@ -303,7 +303,7 @@ The codebase uses `pytest-asyncio` and FastAPI's `TestClient` for route tests:
 ```python
 @pytest.mark.asyncio
 async def test_user_not_found(client: AsyncClient):
-    resp = await client.get("/api/v1/users/not-a-user")
+    resp = await client.get("/api/users/not-a-user")
     assert resp.status_code == 404
     body = resp.json()
     assert body["detail"]
@@ -318,10 +318,10 @@ async def test_duplicate_email(client: AsyncClient):
         "email": "test@example.com",
         "password": "Password123!",
     }
-    await client.post("/api/v1/users/", json=payload)
+    await client.post("/api/users/", json=payload)
 
     payload["username"] = "test2"  # different username, same email
-    resp = await client.post("/api/v1/users/", json=payload)
+    resp = await client.post("/api/users/", json=payload)
     assert resp.status_code == 409
 ```
 

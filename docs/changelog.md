@@ -31,7 +31,7 @@ matrix. The round that followed fixed what a re-review of the refactor found.
 
 #### Added
 
-- **crudauth's account routes**, mounted under `/api/v1/auth`: `POST /change-password` (verifies the
+- **crudauth's account routes**, mounted under `/api/auth`: `POST /change-password` (verifies the
   current password, then revokes the account's other sessions) and `GET /me`. `set-password` is
   deliberately not mounted, so an account that signs in with a provider still has no password.
 - **`src/wiring/`, the composition root.** `app.py`, `settings.py`, `hooks.py`, `models.py` and
@@ -85,16 +85,16 @@ matrix. The round that followed fixed what a re-review of the refactor found.
   is not cached at all. An empty answer (`[]`, `{}`, `""`) is now stored and served instead of
   reading as a miss, and a write invalidates the entry for its resource rather than one keyed by its
   own query string, and a cache it cannot reach is logged and stepped over instead of answering
-  `500`. `GET /api/v1/rate-limits/` ships cached, with its writes clearing every page; it takes the
+  `500`. `GET /api/rate-limits/` ships cached, with its writes clearing every page; it takes the
   decorator from `wiring/cache.py`, which hands a project without the cache feature one that caches
   nothing.
-- **A role management API** under `/api/v1/roles`, with the rbac feature: list, read, create,
+- **A role management API** under `/api/roles`, with the rbac feature: list, read, create,
   rename and delete roles, replace what a role carries, and assign or unassign it. Each route is
   gated by its own `role.*` permission and runs the delegation checks, so a caller can neither grant
   a permission nor assign a role carrying one that they don't hold themselves — including emptying or
   relabelling a role stronger than they are, or changing the roles of an account that is a superuser
   or holds something they don't, which is the rule a `user.update` holder is already held to. A refused delegation answers `403` and writes nothing; an unregistered
-  permission name answers `422` without echoing it. `GET /api/v1/users/{user_id}/roles` reads an
+  permission name answers `422` without echoing it. `GET /api/users/{user_id}/roles` reads an
   account's roles.
 - **An API-keys guide**, [API Keys](user-guide/authentication/api-keys.md): creating and scoping a
   key, calling with `X-API-Key`, what a key holds and what it cannot do, the usage limits and the
@@ -121,19 +121,19 @@ matrix. The round that followed fixed what a re-review of the refactor found.
   what its owner holds — every `PermissionSource`, and for a superuser every registered permission —
   intersected with the key's own scope, so the scope only ever narrows: a permission the owner loses
   disappears from the key, and a key scoped to nothing holds nothing beyond identity.
-  `GET /api/v1/permissions/me` reports the narrowed set. A credential carrying a scope is never a
+  `GET /api/permissions/me` reports the narrowed set. A credential carrying a scope is never a
   superuser, because the flag grants what no scope can name: the transport cancels it on the
   principal and records the account's flag in the credential's metadata, where only the narrowing
   reads it. So every consumer gets it right without remembering — `require_permissions`, the
   superuser-only routes, the delegation checks behind the role routes (which now compare against
   what the credential holds rather than reloading the owner's grants), and the ownership checks
   behind editing an account or reading its tier and rate limits.
-- **A key's scope may name only permissions its creator holds.** `POST /api/v1/api-keys/`, and a
+- **A key's scope may name only permissions its creator holds.** `POST /api/api-keys/`, and a
   `PATCH` that widens a scope, answer `403` when the scope names something the calling session
   doesn't hold, and write nothing. An unscoped key needs no permission at all.
-- **A device list.** `GET /api/v1/auth/sessions` reports every session an account holds — device, IP,
+- **A device list.** `GET /api/auth/sessions` reports every session an account holds — device, IP,
   when it signed in, when it was last active, and which one is the caller's — and
-  `DELETE /api/v1/auth/sessions/{handle}` signs one of them out. Both come from crudauth's
+  `DELETE /api/auth/sessions/{handle}` signs one of them out. Both come from crudauth's
   session-management router, both take a session principal and nothing else, and a session is named
   by its handle rather than its id, so the listing is safe to render. A handle belonging to another
   account answers `404`.
@@ -158,11 +158,11 @@ matrix. The round that followed fixed what a re-review of the refactor found.
   since a credential that is present and wrong is not an absent one. The session transport is tried
   first, so a request carrying both is its session. `src/wiring/transports.py` registers it, so a
   project without the feature has no second transport, and the drill generates that file.
-- **Session-only routes.** `POST /api/v1/auth/change-password`, `POST /api/v1/auth/email/change-request`,
-  `POST /api/v1/auth/logout`, `POST /api/v1/auth/logout-all` and every `/api/v1/api-keys/` route take
+- **Session-only routes.** `POST /api/auth/change-password`, `POST /api/auth/email/change-request`,
+  `POST /api/auth/logout`, `POST /api/auth/logout-all` and every `/api/api-keys/` route take
   a session principal and nothing else, so a key can neither escalate through them nor manage keys.
-  `DELETE /api/v1/users/{username}` takes one too, so a key cannot close the account that issued it.
-  `POST /api/v1/auth/refresh-csrf` already read the cookie directly, so a key has never reached it. A
+  `DELETE /api/users/{username}` takes one too, so a key cannot close the account that issued it.
+  `POST /api/auth/refresh-csrf` already read the cookie directly, so a key has never reached it. A
   password change still revokes only sessions: a key carries no password, and is revoked on its own.
 - **Admin-panel views for the RBAC tables**, with rbac **and** admin: roles, the grants that make
   them up, and who holds them. The role listing shows the permissions each role carries, the grant
@@ -170,8 +170,8 @@ matrix. The round that followed fixed what a re-review of the refactor found.
   picker leave out accounts a soft delete has taken out. The panel signs in with the `ADMIN_*`
   credentials, which already set `is_superuser` on anybody, so the API's delegation checks have no
   weaker operator to hold back there.
-- **`GET /api/v1/permissions`** lists every registered permission grouped by resource, and
-  **`GET /api/v1/permissions/me`** lists what the caller effectively holds — from every
+- **`GET /api/permissions`** lists every registered permission grouped by resource, and
+  **`GET /api/permissions/me`** lists what the caller effectively holds — from every
   `PermissionSource` the project wired, every registered permission for a superuser, and never a
   grant whose name the registry no longer knows. Both come with the rbac feature.
 - **GitHub sign-in**, beside Google. A provider is wired when both of its settings are set
@@ -181,7 +181,7 @@ matrix. The round that followed fixed what a re-review of the refactor found.
 - **A provider-only account can set its first password** through the reset link, which proves the
   address first; `POST /set-password` stays unmounted, since a borrowed session must not be able to
   put a password on such an account.
-- **The account recovery flows**, mounted from crudauth under `/api/v1/auth`: email verification
+- **The account recovery flows**, mounted from crudauth under `/api/auth`: email verification
   (`email/verify-request`, `email/verify-confirm`), password reset
   (`password/reset-request`, `password/reset-confirm`) and a confirmed email change
   (`email/change-request`, `email/change-confirm`). The request routes answer the same for an
@@ -205,7 +205,7 @@ matrix. The round that followed fixed what a re-review of the refactor found.
 
 - **The admin panel's login lockout has a key space of its own.** It counted failures on the API
   login's policy, against the identifier `admin-panel:<address>`, and crudauth keys that half of
-  the lockout on whatever string arrives as a username: seven `POST /api/v1/auth/login` calls with
+  the lockout on whatever string arrives as a username: seven `POST /api/auth/login` calls with
   `username=admin-panel:<address>` locked the real operator at that address out of the panel, with
   the correct password. Behind a wrong `TRUSTED_PROXY_HOPS`, where every admin shares the proxy's
   address, one caller locked all of them out. The panel now counts on a `LockoutPolicy` of its own,
@@ -298,7 +298,7 @@ matrix. The round that followed fixed what a re-review of the refactor found.
   Redis.** It listed `RATE_LIMITER_REDIS_*` whenever `RATE_LIMITER_ENABLED` was true, so a project
   counting in memory (and now in the database) was warned about a Redis it never opened. It now
   reads `RATE_LIMITER_BACKEND`.
-- **`POST /api/v1/auth/logout` runs through crudauth's `complete_logout`** instead of revoking the
+- **`POST /api/auth/logout` runs through crudauth's `complete_logout`** instead of revoking the
   session and clearing the cookies by hand. The answer is unchanged, and the route still takes a
   session principal and nothing else, but every configured transport's cookies are now cleared and
   the `on_after_logout` hook runs, naming the ended session by its handle. The hand-written version
@@ -313,7 +313,7 @@ matrix. The round that followed fixed what a re-review of the refactor found.
 - **Emails are stored canonically** (lowercased, as crudauth looks them up), on signup, on update and
   in the admin panel. `UserService.get_by_email` canonicalises its lookup, so seeding a superuser
   with a mixed-case `ADMIN_EMAIL` is idempotent.
-- **Tier rate limits match the route template** the request hit (`/api/v1/users/{username}`), not the
+- **Tier rate limits match the route template** the request hit (`/api/users/{username}`), not the
   concrete path, and soft-deleted rows no longer apply.
 - **Page sizes are bounded**: every listing takes `page` and `items_per_page` from one shared
   dependency, capped at 100, and sorts with an id tie-break.
@@ -367,7 +367,7 @@ matrix. The round that followed fixed what a re-review of the refactor found.
   (`{id:int}`, `{id:uuid}`, `{p:path}`, `str`, `float`) are accepted, as are templates with literal
   text around the placeholder (`/items/{id}.json`, `/v{version}/items`); an unknown converter and
   two placeholders in one segment are refused. The documented paths now carry the trailing slash the
-  listing routes declare (`/api/v1/users/`).
+  listing routes declare (`/api/users/`).
 - **The generated nginx vhost replaces `X-Forwarded-For`** with the address it saw
   (`$remote_addr`), rather than appending to whatever the client sent, and
   `--internal-subnet` is refused unless it names a network address of `/8` or smaller for IPv4, or
@@ -404,7 +404,7 @@ matrix. The round that followed fixed what a re-review of the refactor found.
 - **The admin panel really refuses a deleted tier.** sqladmin hands the form's selection over as a
   primary key, so the old check never fired: the panel now loads the tier and refuses a soft-deleted
   one, the picker lists only live tiers, and the Tiers listing counts what it shows.
-- **A soft-deleted tier or rate limit no longer reaches `GET /api/v1/users/{username}/rate-limits`.**
+- **A soft-deleted tier or rate limit no longer reaches `GET /api/users/{username}/rate-limits`.**
   Both joins exclude deleted rows, and a user left pointing at a deleted tier reports no tier and no
   limits instead of the deleted one's.
 - **The readiness checks name their servers more carefully.** Two checks pointed at one server are
@@ -420,8 +420,8 @@ matrix. The round that followed fixed what a re-review of the refactor found.
   `ADMIN_EMAIL` names the setting rather than the address.
 - **Creating an API key answers with its own schema.** The response carries the row as the read
   schema reports it plus the full key, with `key_metadata` and `last_used_ip` excluded;
-  `GET /api/v1/api-keys/{id}` still reports both.
-- **Another user's public profile carries the display fields only.** `GET /api/v1/users/{username}`
+  `GET /api/api-keys/{id}` still reports both.
+- **Another user's public profile carries the display fields only.** `GET /api/users/{username}`
   answers with `id`, `name`, `username` and `profile_image_url`; the fields features add to the read
   schemas, such as `tier_id`, stay on `/users/me`, on `/users/{username}/tier` for the owner or a
   superuser, and on the superuser endpoints.
@@ -462,7 +462,7 @@ matrix. The round that followed fixed what a re-review of the refactor found.
 - **The admin panel's login is throttled.** Failures are counted in a lockout of the panel's own,
   against the client address and the identifier `admin-panel:<address>`, and a locked address is
   refused before its password is compared. One address therefore has separate budgets at the two
-  doors, and nothing sent to `/api/v1/auth/login` can lock the panel; the cost is that the panel is
+  doors, and nothing sent to `/api/auth/login` can lock the panel; the cost is that the panel is
   no longer slowed by an address already failing at the API's door. The address comes from
   `get_client_ip(request, TRUSTED_PROXY_HOPS)`, so behind a proxy the caller is counted rather than
   the proxy.
@@ -574,7 +574,7 @@ matrix. The round that followed fixed what a re-review of the refactor found.
     points. Both columns default to `0`, so accounts and keys that exist today match until the
     first recovery.
 - **`FRESH_SIGN_IN_SECONDS`, and closing an account asks for one.**
-  `DELETE /api/v1/users/{username}` refuses a session that signed in longer ago than the window
+  `DELETE /api/users/{username}` refuses a session that signed in longer ago than the window
   with `403 Sign in again to continue.`, so a cookie someone else is holding cannot close the
   account on its own. Unset, closing an account asks nothing, and crudauth's `/set-password` and
   MFA-enrolment routes, where a project mounts them, keep crudauth's own 10-minute default; setting
@@ -691,8 +691,8 @@ matrix. The round that followed fixed what a re-review of the refactor found.
   `/admin` without setting `ADMIN_ENABLED` has to set it, along with both credentials, and gets a
   `404` until it does. Mounted without credentials, the panel served a login form that nothing
   could pass, to anyone who asked for it.
-- **`POST /api/v1/auth/refresh-csrf` is now `POST /api/v1/auth/csrf/refresh`**, and
-  `POST /api/v1/auth/logout-all` answers `{"detail": …, "revoked": N}` where it answered
+- **`POST /api/auth/refresh-csrf` is now `POST /api/auth/csrf/refresh`**, and
+  `POST /api/auth/logout-all` answers `{"detail": …, "revoked": N}` where it answered
   `{"message": …, "terminated_count": N}`. Both routes now come from crudauth's
   session-management router, with the device list, rather than being written here: the CSRF refresh
   gained a self-heal (a token that is still valid comes back unchanged) and a per-address rate
@@ -702,12 +702,12 @@ matrix. The round that followed fixed what a re-review of the refactor found.
   without touching existing rows, and every account and key starts in the same generation. Apply
   the migration before deploying this version: the models select both columns, so without them
   every request that loads an account or a key fails.
-- **Minting an API key needs a verified address.** `POST /api/v1/api-keys/` answers `403` until the
+- **Minting an API key needs a verified address.** `POST /api/api-keys/` answers `403` until the
   account has confirmed its email, because an unverified address may belong to somebody else: it is
   what lets an attacker register under a victim's address, mint a key, and keep API access after the
   victim claims the account through a provider. Accounts that signed in with a provider are verified
   already; a password signup confirms through
-  `POST /api/v1/auth/email/verify-request`. A deployment with unverified accounts that hold no keys
+  `POST /api/auth/email/verify-request`. A deployment with unverified accounts that hold no keys
   yet should expect those users to verify before they can mint one.
 - **`KeyType` and `KeyStatus` are no longer importable** from `src.modules.api_keys`. Neither was
   read anywhere: a project using them for its own bookkeeping should copy the enum it wants into its
@@ -733,7 +733,7 @@ matrix. The round that followed fixed what a re-review of the refactor found.
   a vocabulary of their own (`conversations`, `credits`, `user_profile`, `*`, …) that no route could
   check. Both are gone: `permissions` is now a `list[str]` of registered permission names —
   the same names a role carries and `require_permissions` gates on — validated on create and
-  update, where an unregistered name answers `422`. `GET`/`POST`/`PATCH /api/v1/api-keys/` all
+  update, where an unregistered name answers `422`. `GET`/`POST`/`PATCH /api/api-keys/` all
   speak the list; a client sending the old object gets `422`.
 
     Nothing translates the old vocabulary, since none of its values is a registered permission. Run
@@ -749,9 +749,9 @@ matrix. The round that followed fixed what a re-review of the refactor found.
     `APIKeyService.validate_api_key` no longer takes `resource` and `action` — it matches a key to
     a live row and reports its owner and its scope. `APIKeyValidationRequest` lost the same two
     fields.
-- **`PATCH /api/v1/users/{username}` no longer takes `email`** (or the `current_password` that
+- **`PATCH /api/users/{username}` no longer takes `email`** (or the `current_password` that
   gated it); both now answer `422`. An account moves its address through
-  `POST /api/v1/auth/email/change-request`, which confirms the new address and notifies the old one,
+  `POST /api/auth/email/change-request`, which confirms the new address and notifies the old one,
   and an administrator can still correct one from the admin panel, whose form carries the field. The
   password-gated direct change is gone, with its `EmailChangeNeedsPasswordError` /
   `ProviderAccountEmailChangeError` and the budget it counted against.
@@ -763,8 +763,8 @@ matrix. The round that followed fixed what a re-review of the refactor found.
   on that service any more either: run `docker compose --profile migrate run --rm migrate` and only
   then `docker compose up -d`.
 - **Changing your own email address now requires the account's current password** in the `PATCH
-  /api/v1/users/{username}` body (`current_password`), and answers `403` without it. Every change
-  that needs the password counts against the same budget as `POST /api/v1/auth/change-password`,
+  /api/users/{username}` body (`current_password`), and answers `403` without it. Every change
+  that needs the password counts against the same budget as `POST /api/auth/change-password`,
   correct passwords included: 5 per hour per account, then `429`. So an account can change its
   address at most five times an hour. An account with no usable password (provider sign-in only)
   can't change its address at all. A superuser changing someone else's address is unchanged: no
@@ -776,7 +776,7 @@ matrix. The round that followed fixed what a re-review of the refactor found.
 - **An empty `CORS_ORIGINS` now allows no cross-origin request**, where it used to mean "any origin".
   A `*` origin never gets credentials, and is refused outright in production.
 - **Rate-limit rows that name a concrete path stop matching.** Rewrite them as the route template
-  the router declares (`/api/v1/users/{username}`); a row for `/api/v1/users/42` will never apply.
+  the router declares (`/api/users/{username}`); a row for `/api/users/42` will never apply.
 - **`items_per_page` above 100 answers `422`** on every listing, including the API-key usage history,
   which allowed 1000, and `page` above `2147483647` answers `422` as well.
 - **An API key's id outside `1..2147483647` answers `422`**, where the request used to reach the
@@ -784,7 +784,7 @@ matrix. The round that followed fixed what a re-review of the refactor found.
 - **A credential the API throttle cannot resolve now spends the budget its address would have
   spent carrying none.** A junk `X-API-Key` or bearer token used to answer `401` as often as it was
   sent, unmetered, while the same requests without a header were throttled after the limit.
-- **A signup no longer says whether an address is registered.** `POST /api/v1/users/` answered
+- **A signup no longer says whether an address is registered.** `POST /api/users/` answered
   `409 Conflict` for a taken email, so anybody could ask it which addresses hold accounts, one
   request at a time, while the password-reset and verification routes were careful to answer
   uniformly. It now answers `201` with a fixed message whether the address was free or not, creates
@@ -792,7 +792,7 @@ matrix. The round that followed fixed what a re-review of the refactor found.
   sign up with it (crudauth's `notify_existing_account`, which is what its own register route
   does). A mail server that is down does not change the answer. **The created profile is no longer
   in the response**: a body carrying it would say the address was free, so a client that read
-  `response.json()["id"]` has to read the account from `GET /api/v1/users/{username}` after signing
+  `response.json()["id"]` has to read the account from `GET /api/users/{username}` after signing
   in. A taken **username** still answers `409`: a username is public, a profile URL reveals it, and
   a signup form has to be able to say so. A race decided by the database answers by the index that
   refused the row, read from the name asyncpg puts on the error, so a lost race for an address is
@@ -849,10 +849,10 @@ matrix. The round that followed fixed what a re-review of the refactor found.
   account, an API key or a usage row, waits for none of it.
 - **A tier limits a path with one rate-limit rule.** Nothing stopped a second row for the same
   `tier_id` and `path`, and the limit a caller got was whichever row the lookup read first, so two
-  rows saying `10` and `1000` for `/api/v1/users/` made the limit a toss-up that could land
+  rows saying `10` and `1000` for `/api/users/` made the limit a toss-up that could land
   differently after a restart. `rate_limits` now carries `uq_rate_limits_tier_path`, a unique index
   over `(tier_id, path)` for the rows a soft delete has not taken out, so a path whose rule was
-  deleted is free to configure again. `PATCH /api/v1/rate-limits/{name}` answers `409` where the
+  deleted is free to configure again. `PATCH /api/rate-limits/{name}` answers `409` where the
   new path is one the tier already limits, and `RateLimitService.create` the same, including where
   another request got there first. A rule for a tier deleted between the check and the insert
   answers `404` for the tier rather than a conflict: which constraint refused the row is read off
@@ -989,7 +989,7 @@ matrix. The round that followed fixed what a re-review of the refactor found.
   now spells out.
 - **A credential that carries a scope needs `user.update` to edit its owner's own profile.**
   Ownership was checked before the scope was consulted, so an API key scoped to nothing at all, or
-  to reading, could `PATCH /api/v1/users/{username}` for the account that minted it and change its
+  to reading, could `PATCH /api/users/{username}` for the account that minted it and change its
   name or its username. A key made for reading is not a licence to rename the account behind it, so
   a scoped credential now holds `user.update` as well or reaches no profile at all, its owner's
   included. A session is unchanged: an account editing its own profile needs no permission. The
@@ -1060,8 +1060,8 @@ matrix. The round that followed fixed what a re-review of the refactor found.
   while the limiter still holds it or cannot be reached, so a run that reports success is one the
   account can sign in after.
   [Login lockout](user-guide/authentication/index.md#login-lockout) documents the trade-off.
-- **`POST /api/v1/auth/email/change-request` now counts against the account's change-password
-  budget**, 5 an hour and shared with `POST /api/v1/auth/change-password`, correct passwords
+- **`POST /api/auth/email/change-request` now counts against the account's change-password
+  budget**, 5 an hour and shared with `POST /api/auth/change-password`, correct passwords
   included. crudauth caps that route per client address only, and the password it checks feeds no
   lockout, so a session holder could guess an account's password from one address after another:
   three answers per address, then a fresh three from the next. An account whose budget is spent now
@@ -1075,14 +1075,14 @@ matrix. The round that followed fixed what a re-review of the refactor found.
 - **A role carrying a permission the registry no longer knows can be edited again.** Its stored
   names went into the delegation check as they were, and that check refuses an unregistered name
   before it short-circuits for a superuser, so a role stranded by a removed feature answered `403`
-  on `PATCH`, on `PUT /api/v1/roles/{role_id}/permissions` and on `DELETE`, to every caller, a
+  on `PATCH`, on `PUT /api/roles/{role_id}/permissions` and on `DELETE`, to every caller, a
   superuser included. The check now reads only the names the registry still knows, as role
   assignment already did, and a `PUT` drops the stale ones. A name the request itself asks for is
   still refused with `422`.
 - **Deleting or emptying a role answers `403` while an account stronger than the caller holds it.**
   Both routes used to check only the permissions the role carries, so a caller who was refused
-  `DELETE /api/v1/roles/{role_id}/users/{user_id}` for an account could take the same permissions
-  away from it by deleting the role, or by emptying it with `PUT /api/v1/roles/{role_id}/permissions`.
+  `DELETE /api/roles/{role_id}/users/{user_id}` for an account could take the same permissions
+  away from it by deleting the role, or by emptying it with `PUT /api/roles/{role_id}/permissions`.
   Each holder is now held to the rule the assign routes already applied: not a superuser, and
   holding nothing the caller doesn't. An account a soft delete has taken out is not a holder for
   this, since its grants reach nobody while its assignment rows stay behind. Superusers reach every
@@ -1129,7 +1129,7 @@ matrix. The round that followed fixed what a re-review of the refactor found.
   boilerplate's own release, and `APP_DESCRIPTION` defaults to empty instead of the boilerplate's
   feature list, so a generated project's OpenAPI document describes itself or says nothing. Set
   `VERSION` and `APP_DESCRIPTION` (or `API_VERSION` and `API_DESCRIPTION`) to your own values.
-- **A duplicate signup answers `409`, not `422`.** `POST /api/v1/users/` with a taken email or
+- **A duplicate signup answers `409`, not `422`.** `POST /api/users/` with a taken email or
   username answers `409 Conflict` with the same body it used to send
   (`"A user with this email or username already exists."`), which is what the route always
   declared. A client that treats `422` as "already registered" has to read `409` as well. The same
@@ -1194,10 +1194,10 @@ matrix. The round that followed fixed what a re-review of the refactor found.
 - **Regenerate a local stack** (`bp deploy generate local`) to publish Postgres and Redis on
   `127.0.0.1` only. An existing `docker-compose.yml` keeps offering a password-less database to
   everyone on the network.
-- **`POST /api/v1/api-keys/` no longer returns `key_metadata` or `last_used_ip`.** Read them from
-  `GET /api/v1/api-keys/{id}`; a key that has just been created has no `last_used_ip` anyway.
-- **`GET /api/v1/users/{username}` no longer returns `tier_id`.** A user's tier is now visible only
-  to that user, through `/users/me` or `GET /api/v1/users/{username}/tier`, and to superusers, who
+- **`POST /api/api-keys/` no longer returns `key_metadata` or `last_used_ip`.** Read them from
+  `GET /api/api-keys/{id}`; a key that has just been created has no `last_used_ip` anyway.
+- **`GET /api/users/{username}` no longer returns `tier_id`.** A user's tier is now visible only
+  to that user, through `/users/me` or `GET /api/users/{username}/tier`, and to superusers, who
   can read any user's tier through the same route. A client that read another user's tier from their
   profile can no longer see it.
 

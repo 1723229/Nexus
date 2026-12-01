@@ -20,7 +20,7 @@ backend/src/infrastructure/auth/setup.py
 
 backend/src/modules/rate_limit/
 ├── models.py          RateLimit (tier_id, path, limit, period)
-├── routes.py          GET / GET-by-name / PATCH / DELETE on /api/v1/rate-limits/
+├── routes.py          GET / GET-by-name / PATCH / DELETE on /api/rate-limits/
 ├── crud.py / service.py
 └── schemas.py
 ```
@@ -124,14 +124,14 @@ declares it, including the API prefix. The samples below use the default `/api`;
 set `API_PREFIX=/service` stores its rows as `/service/v1/...`:
 
 ```text
-/api/v1/users/               # the listing route, trailing slash included
-/api/v1/users/{username}     # every user lookup, sharing one counter per caller
-/api/v1/items/{id:int}       # a converter, as the route declares it
-/api/v1/files/{path:path}    # a wildcard segment
+/api/users/               # the listing route, trailing slash included
+/api/users/{username}     # every user lookup, sharing one counter per caller
+/api/items/{id:int}       # a converter, as the route declares it
+/api/files/{path:path}    # a wildcard segment
 ```
 
-The trailing slash is part of the template: the listing route is declared as `/api/v1/users/`, so a
-row for `/api/v1/users` never matches it. Read the templates off the app rather than guessing:
+The trailing slash is part of the template: the listing route is declared as `/api/users/`, so a
+row for `/api/users` never matches it. Read the templates off the app rather than guessing:
 
 ```python
 from fastapi.routing import APIRoute
@@ -140,8 +140,8 @@ from src.interfaces.main import app
 print(sorted(route.path for route in app.routes if isinstance(route, APIRoute)))
 ```
 
-A row that names a concrete path such as `/api/v1/users/42` never matches, because the request
-resolves to `/api/v1/users/{username}`. One counter per caller per route also means a caller can't
+A row that names a concrete path such as `/api/users/42` never matches, because the request
+resolves to `/api/users/{username}`. One counter per caller per route also means a caller can't
 spend another route's budget by hitting one hot resource.
 
 The `path` column accepts a leading slash and segments of literal text, one `{name}` placeholder
@@ -181,7 +181,7 @@ same range, since Postgres refuses the statement otherwise.
 
 A tier limits a path with one rule. The index refuses a second row for the same `tier_id` and
 `path`, because the limit a caller got was whichever row the lookup read first: two rows saying
-`10` and `1000` for `/api/v1/users/` made the limit a toss-up. A `PATCH` that moves a rule onto a
+`10` and `1000` for `/api/users/` made the limit a toss-up. A `PATCH` that moves a rule onto a
 path the tier already limits answers `409`, and so does `RateLimitService.create`. Soft-deleted
 rows are outside the index, so a path whose rule was deleted is free to configure again.
 
@@ -195,10 +195,10 @@ driver gives none.
 
 | Method | Path                         | Auth        | Notes                                    |
 |--------|------------------------------|-------------|------------------------------------------|
-| GET    | `/api/v1/rate-limits/`       | Superuser   | Paginated list of all rate-limit rules   |
-| GET    | `/api/v1/rate-limits/{name}` | Superuser   | Get a rule by name                       |
-| PATCH  | `/api/v1/rate-limits/{name}` | Superuser   | Update an existing rule                  |
-| DELETE | `/api/v1/rate-limits/{name}` | Superuser   | Delete a rule                            |
+| GET    | `/api/rate-limits/`       | Superuser   | Paginated list of all rate-limit rules   |
+| GET    | `/api/rate-limits/{name}` | Superuser   | Get a rule by name                       |
+| PATCH  | `/api/rate-limits/{name}` | Superuser   | Update an existing rule                  |
+| DELETE | `/api/rate-limits/{name}` | Superuser   | Delete a rule                            |
 
 There's **no POST endpoint** for creating rate-limit rules. To seed initial rules, you have three
 options. Whichever you use, a seeded `path` is the route template with the API prefix in it,
@@ -215,8 +215,8 @@ def upgrade():
     op.execute("""
         INSERT INTO rate_limits (tier_id, name, path, "limit", period, created_at)
         VALUES
-            (1, 'free_widgets_create', '/api/v1/widgets/', 10, 60, NOW()),
-            (2, 'pro_widgets_create',  '/api/v1/widgets/', 100, 60, NOW())
+            (1, 'free_widgets_create', '/api/widgets/', 10, 60, NOW()),
+            (2, 'pro_widgets_create',  '/api/widgets/', 100, 60, NOW())
     """)
 ```
 
@@ -236,7 +236,7 @@ async def main():
     async with local_session() as db:
         await crud_rate_limits.create(db=db, object={
             "tier_id": 1, "name": "free_widgets_create",
-            "path": "/api/v1/widgets/", "limit": 10, "period": 60,
+            "path": "/api/widgets/", "limit": 10, "period": 60,
         })
         await db.commit()
 
@@ -247,7 +247,7 @@ if __name__ == "__main__":
 
 Run with `uv run --no-sync python -m scripts.setup_rate_limits` (from `backend/`).
 
-A row whose `path` leaves the prefix out, or spells a concrete path such as `/api/v1/widgets/42`,
+A row whose `path` leaves the prefix out, or spells a concrete path such as `/api/widgets/42`,
 is stored and then never matches anything. Read the templates off the app, as above, rather than
 typing them by hand. A second row for a tier and path that already has a rule is refused by
 `uq_rate_limits_tier_path`, whichever of the three you use.
@@ -270,10 +270,10 @@ the limiter counted it - a 401 from authentication, a 404, a 422 - still reports
 spent, through crudauth's `RateLimitHeadersMiddleware`, which the app factory installs.
 
 A per-action budget - the five password checks an hour an account gets for changing its password or
-its address - reports itself per route. On `POST /api/v1/auth/change-password`, crudauth's own guard
+its address - reports itself per route. On `POST /api/auth/change-password`, crudauth's own guard
 counts the request, and every response carries that budget: a wrong password answers `401` with
 `X-RateLimit-Limit: 5` and the checks left in the window. On the email change, `PATCH
-/api/v1/users/{username}`, the budget is counted beside the path's allowance: the `200` and the `403`
+/api/users/{username}`, the budget is counted beside the path's allowance: the `200` and the `403`
 for a wrong password report the path's limit, and only the `429` reports `5`, `0` and `Retry-After`.
 
 These are standard-ish (formatted like the GitHub / Stripe convention, not RFC 6585). Frontends can read them to surface graceful "you're approaching your limit" UI.
@@ -304,7 +304,7 @@ IP-based rate limits are easy to bypass with NAT / proxies / IPv6 rotation. They
 
 - Confirm `RATE_LIMITER_ENABLED=true`
 - Confirm the auth singleton initialized cleanly at startup
-- Confirm the `path` column on the rule is the route template, not a concrete path, including `/api/v1`
+- Confirm the `path` column on the rule is the route template, not a concrete path, including `/api`
 
 ### "All requests look anonymous even though users are logged in"
 

@@ -167,7 +167,7 @@ For models that reference other rows, just include the FK column on the create s
 new_rate_limit = RateLimitCreate(
     tier_id=tier.id,
     name="users_list",
-    path="/api/v1/users/",
+    path="/api/users/",
     limit=100,
     period=60,
 )

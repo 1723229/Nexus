@@ -55,7 +55,7 @@ Pick whichever workflow fits you:
 
     - [Docker](https://docs.docker.com/get-docker/) (20.10+)
     - [Docker Compose](https://docs.docker.com/compose/install/) (v2+)
-    - [uv](https://docs.astral.sh/uv/getting-started/installation/) (0.4+), which runs the CLI that writes the compose file
+    - [uv](https://docs.astral.sh/uv/getting-started/installation/) (0.4+), for local development
 
     ### 1. Get the Template
 
@@ -64,16 +64,14 @@ Pick whichever workflow fits you:
     cd your-project-name
     ```
 
-    ### 2. Generate the Compose File
+    ### 2. Install the Workspace
 
     ```bash
     uv sync --all-packages --all-extras
-    uv run --no-sync bp deploy generate local
     ```
 
-    `docker-compose.yml` is written at the repository root and is not committed, because the
-    stack you want depends on how you deploy. `local` is the hot-reload stack; the other modes
-    are `prod` and `nginx`, covered in [CLI → Commands](../cli/commands.md).
+    The production Docker stack lives in `deploy/`; see `deploy/README.md` for installing it
+    on a server.
 
     ### 3. Environment Setup
 
@@ -84,17 +82,19 @@ Pick whichever workflow fits you:
 
     ### 4. Start Everything
 
-    From the repository root:
+    On a server, from `deploy/`:
 
     ```bash
-    docker compose up
+    cd deploy
+    ./scripts/install.sh --registry harbor.example.com --namespace nexus --tag 0.1.0
+    docker compose ps
     ```
 
     This brings up:
 
-    - **FastAPI app** on port 8000
-    - **PostgreSQL** database
-    - **Redis** for cache, rate limiting, and sessions
+    - **FastAPI app**, a **Taskiq worker** and one **scheduler**
+    - **nginx** serving the frontend and proxying `/api`
+    - **PostgreSQL**, **Redis** and **MinIO**, with all data under `/data/nexus`
 
 ## Verify It's Running
 
@@ -127,7 +127,7 @@ curl http://localhost:8000/health
 ### 2. Create a User
 
 ```bash
-curl -X POST "http://localhost:8000/api/v1/users/" \
+curl -X POST "http://localhost:8000/api/users/" \
   -H "Content-Type: application/json" \
   -d '{
     "name": "John Doe",
@@ -140,7 +140,7 @@ curl -X POST "http://localhost:8000/api/v1/users/" \
 ### 3. Log In (Session Cookie)
 
 ```bash
-curl -X POST "http://localhost:8000/api/v1/auth/login" \
+curl -X POST "http://localhost:8000/api/auth/login" \
   -H "Content-Type: application/x-www-form-urlencoded" \
   -d "username=johndoe&password=securepassword" \
   -c cookies.txt
@@ -151,7 +151,7 @@ The response sets an HTTP-only session cookie and returns a CSRF token. Use `-b 
 ### 4. Get the Current User
 
 ```bash
-curl http://localhost:8000/api/v1/users/me -b cookies.txt
+curl http://localhost:8000/api/users/me -b cookies.txt
 ```
 
 ## Next Steps

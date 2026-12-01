@@ -350,7 +350,7 @@ See [Development Guide](development.md) for a full walkthrough.
 
 ```text
 HTTP Request
-    → interfaces/api/v1/__init__.py (mounting what wiring/app.py lists)
+    → interfaces/api/__init__.py (mounting what wiring/app.py lists)
     → modules/<feature>/routes.py
     → modules/<feature>/service.py
     → modules/<feature>/crud.py (FastCRUD)

@@ -253,7 +253,7 @@ backend/src/
     │   ├── schemas.py        # Pydantic UserCreate/UserRead/UserUpdate
     │   ├── crud.py           # crud_users = FastCRUD(User)
     │   ├── service.py        # UserService (business rules)
-    │   └── routes.py         # /api/v1/users endpoints
+    │   └── routes.py         # /api/users endpoints
     ├── tier/
     ├── rate_limit/
     └── api_keys/
