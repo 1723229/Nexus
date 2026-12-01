@@ -204,20 +204,20 @@ from tests.helpers.factories import build_user_create_payload
 async def test_register_login_and_fetch_me(client, db_session):
     # Register
     payload = build_user_create_payload(email="alice@example.com", username="alice")
-    register_response = await client.post("/api/v1/users/", json=payload)
+    register_response = await client.post("/api/users/", json=payload)
     assert register_response.status_code == 201
     user_data = register_response.json()
     assert user_data["username"] == "alice"
 
     # Log in — sets session cookie on the client
     login_response = await client.post(
-        "/api/v1/auth/login",
+        "/api/auth/login",
         json={"username": "alice", "password": payload["password"]},
     )
     assert login_response.status_code == 200
 
     # Authenticated request reuses the cookie automatically
-    me_response = await client.get("/api/v1/users/me/")
+    me_response = await client.get("/api/users/me/")
     assert me_response.status_code == 200
     assert me_response.json()["username"] == "alice"
 ```
@@ -262,7 +262,7 @@ async def superuser_client(client, db_session):
     # Manually flip is_superuser via crud_users.update if your service doesn't expose it
     await db_session.commit()
 
-    await client.post("/api/v1/auth/login",
+    await client.post("/api/auth/login",
                       json={"username": "super", "password": "SuperPass123!"})
     yield client
 ```
@@ -271,7 +271,7 @@ Then `superuser_client` is a logged-in `AsyncClient` for any test that needs adm
 
 ### Resetting the Session Between Tests
 
-By default, `httpx.AsyncClient` carries cookies for the lifetime of the client fixture. Since `client` is function-scoped, each test starts with no session. If you ever need to log out mid-test, call `await client.post("/api/v1/auth/logout/")` or clear cookies via `client.cookies.clear()`.
+By default, `httpx.AsyncClient` carries cookies for the lifetime of the client fixture. Since `client` is function-scoped, each test starts with no session. If you ever need to log out mid-test, call `await client.post("/api/auth/logout/")` or clear cookies via `client.cookies.clear()`.
 
 ## CSRF in Tests
 
@@ -283,10 +283,10 @@ Either:
 - **Honor the flow** for tests that need to assert it works:
   ```python
   # Hit a GET first so the server sets the CSRF cookie
-  await client.get("/api/v1/auth/me/")  # any safe endpoint
+  await client.get("/api/auth/me/")  # any safe endpoint
   csrf_token = client.cookies["csrf_token"]   # cookie name from your config
   response = await client.post(
-      "/api/v1/widgets/",
+      "/api/widgets/",
       json={...},
       headers={"X-CSRF-Token": csrf_token},
   )

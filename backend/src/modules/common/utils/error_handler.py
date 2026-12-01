@@ -37,6 +37,9 @@ def map_exception(error: DomainError) -> HTTPException:
             http_exception = mapper(str(error))
             if error.public_detail is not None:
                 http_exception.detail = error.public_detail
+            status_code = getattr(error, "status_code", None)
+            if isinstance(status_code, int) and 400 <= status_code <= 599:
+                http_exception.status_code = status_code
 
             return http_exception
 

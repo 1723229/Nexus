@@ -137,7 +137,7 @@ class UserAdminUpdate(UserUpdate):
 
     Adds the address, the OAuth identifiers and the verification flag, which the
     public profile update leaves out: an account moves its own address through
-    ``POST /api/v1/auth/email/change-request``, which confirms the new one.
+    ``POST /api/auth/email/change-request``, which confirms the new one.
     """
 
     email: Annotated[

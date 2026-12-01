@@ -20,7 +20,7 @@ def _create_app_with_middleware(
     if security:
         app.add_middleware(SecurityHeadersMiddleware, environment=environment)
 
-    @app.get("/api/v1/users")
+    @app.get("/api/users")
     async def api_route():
         return {"users": []}
 
@@ -55,7 +55,7 @@ def _create_app_with_middleware(
 async def test_api_paths_get_no_cache():
     app = _create_app_with_middleware(cache=True, max_age=120)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        resp = await client.get("/api/v1/users")
+        resp = await client.get("/api/users")
 
     assert resp.status_code == 200
     assert resp.headers["cache-control"] == "private, no-cache, no-store, must-revalidate"
@@ -71,13 +71,13 @@ async def test_the_api_wording_follows_a_configured_prefix():
     async def moved_api_route():
         return {"users": []}
 
-    @app.get("/api/v1/users")
+    @app.get("/api/users")
     async def vacated_api_route():
         return {"users": []}
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         moved = await client.get("/service/v1/users")
-        vacated = await client.get("/api/v1/users")
+        vacated = await client.get("/api/users")
 
     assert moved.headers["cache-control"] == "private, no-cache, no-store, must-revalidate"
     assert vacated.headers["cache-control"] == "private, no-store"
@@ -124,7 +124,7 @@ async def test_a_header_the_route_set_is_left_alone():
 async def test_security_headers_present_in_dev():
     app = _create_app_with_middleware(security=True, environment="development")
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        resp = await client.get("/api/v1/users")
+        resp = await client.get("/api/users")
 
     assert resp.headers["x-content-type-options"] == "nosniff"
     assert resp.headers["x-frame-options"] == "DENY"
@@ -139,7 +139,7 @@ async def test_security_headers_present_in_dev():
 async def test_hsts_set_in_production():
     app = _create_app_with_middleware(security=True, environment="production")
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        resp = await client.get("/api/v1/users")
+        resp = await client.get("/api/users")
 
     assert "strict-transport-security" in resp.headers
     assert "max-age=" in resp.headers["strict-transport-security"]
@@ -150,6 +150,6 @@ async def test_hsts_set_in_production():
 async def test_hsts_set_in_staging():
     app = _create_app_with_middleware(security=True, environment="staging")
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        resp = await client.get("/api/v1/users")
+        resp = await client.get("/api/users")
 
     assert "strict-transport-security" in resp.headers

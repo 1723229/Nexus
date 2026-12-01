@@ -24,7 +24,7 @@ pytestmark = pytest.mark.asyncio
 
 
 async def _create(client: AsyncClient, **body) -> dict[str, Any]:
-    response = await client.post("/api/v1/api-keys/", json={"name": "Scoped Key", **body})
+    response = await client.post("/api/api-keys/", json={"name": "Scoped Key", **body})
     assert response.status_code == 201, response.text
 
     created: dict[str, Any] = response.json()
@@ -37,13 +37,13 @@ async def test_a_key_is_created_with_the_names_it_is_scoped_to(superuser_auth_cl
 
     assert created["permissions"] == ["user.read", "user.update"]
 
-    read = await superuser_auth_client.get(f"/api/v1/api-keys/{created['id']}")
+    read = await superuser_auth_client.get(f"/api/api-keys/{created['id']}")
     assert read.json()["permissions"] == ["user.read", "user.update"]
 
 
 async def test_a_name_the_registry_does_not_know_is_refused_on_create(superuser_auth_client: AsyncClient):
     """The refusal carries the generic body, so it doesn't echo what was sent."""
-    response = await superuser_auth_client.post("/api/v1/api-keys/", json={"name": "Bad Scope", "permissions": [UNKNOWN]})
+    response = await superuser_auth_client.post("/api/api-keys/", json={"name": "Bad Scope", "permissions": [UNKNOWN]})
 
     assert response.status_code == 422
     body = response.json()
@@ -56,9 +56,9 @@ async def test_a_name_the_registry_does_not_know_is_refused_on_an_update(superus
     created = await _create(superuser_auth_client, permissions=["user.read"])
 
     response = await superuser_auth_client.patch(
-        f"/api/v1/api-keys/{created['id']}", json={"permissions": ["user.read", UNKNOWN]}
+        f"/api/api-keys/{created['id']}", json={"permissions": ["user.read", UNKNOWN]}
     )
-    read = await superuser_auth_client.get(f"/api/v1/api-keys/{created['id']}")
+    read = await superuser_auth_client.get(f"/api/api-keys/{created['id']}")
 
     assert response.status_code == 422
     assert UNKNOWN not in response.text
@@ -68,7 +68,7 @@ async def test_a_name_the_registry_does_not_know_is_refused_on_an_update(superus
 async def test_the_scope_an_older_version_stored_is_refused(superuser_auth_client: AsyncClient):
     """The object shape names nothing the registry knows, so it cannot be written."""
     response = await superuser_auth_client.post(
-        "/api/v1/api-keys/", json={"name": "Legacy Scope", "permissions": {"conversations": ["read"]}}
+        "/api/api-keys/", json={"name": "Legacy Scope", "permissions": {"conversations": ["read"]}}
     )
 
     assert response.status_code == 422
@@ -88,7 +88,7 @@ async def test_the_cleanup_makes_a_row_with_the_old_scope_readable_again(
     created = await _create(superuser_auth_client, permissions=["user.read"])
     await db_session.execute(update(APIKey).where(APIKey.id == created["id"]).values(permissions={"conversations": ["read"]}))
 
-    before = await superuser_auth_client.get("/api/v1/api-keys/")
+    before = await superuser_auth_client.get("/api/api-keys/")
 
     class _Session:
         async def __aenter__(self):
@@ -100,7 +100,7 @@ async def test_the_cleanup_makes_a_row_with_the_old_scope_readable_again(
     monkeypatch.setattr(cleanup_script, "local_session", _Session)
     await cleanup_api_key_json()
 
-    after = await superuser_auth_client.get("/api/v1/api-keys/")
+    after = await superuser_auth_client.get("/api/api-keys/")
 
     assert before.status_code == 500
     assert after.status_code == 200

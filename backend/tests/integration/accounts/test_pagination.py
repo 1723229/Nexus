@@ -30,8 +30,8 @@ async def test_a_listing_refuses_a_page_it_should_not_serve(superuser_auth_clien
 
 async def test_pages_do_not_overlap(superuser_auth_client: AsyncClient, test_user: dict, test_user_2: dict):
     """Without an order, rows can repeat or vanish between pages."""
-    first = await superuser_auth_client.get("/api/v1/users/", params={"page": 1, "items_per_page": 1})
-    second = await superuser_auth_client.get("/api/v1/users/", params={"page": 2, "items_per_page": 1})
+    first = await superuser_auth_client.get("/api/users/", params={"page": 1, "items_per_page": 1})
+    second = await superuser_auth_client.get("/api/users/", params={"page": 2, "items_per_page": 1})
 
     assert first.status_code == 200
     assert second.status_code == 200

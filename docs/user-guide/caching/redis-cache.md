@@ -128,7 +128,7 @@ safe.
 
 ### What ships cached
 
-`GET /api/v1/rate-limits/` is the one shipped route with the decorator on it: a superuser-only
+`GET /api/rate-limits/` is the one shipped route with the decorator on it: a superuser-only
 listing of tier configuration, the same for every caller (`per_caller=False`), cached for
 `RATE_LIMITS_CACHE_SECONDS`. Its `PATCH` and `DELETE` carry
 `pattern_to_invalidate_extra=["rate_limits:*"]`, so a change clears every cached page. Pattern

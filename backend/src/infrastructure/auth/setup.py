@@ -36,7 +36,7 @@ from .oauth_profile import refresh_the_provider_profile
 from .password_policy import password_policy
 from .store import database_store
 
-OAUTH_PREFIX = f"{settings.API_PREFIX}/v1/auth/oauth"
+OAUTH_PREFIX = f"{settings.API_PREFIX}/auth/oauth"
 OAUTH_PROVIDERS = ("google", "github")
 """The providers this project reads credentials for, each named as crudauth registers it."""
 

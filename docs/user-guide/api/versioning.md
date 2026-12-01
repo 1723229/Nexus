@@ -1,6 +1,6 @@
 # API Versioning
 
-The boilerplate ships a `v1` namespace under `/api/v1/`. This page documents the actual wiring and how to add `/api/v2/` when you need to make breaking changes.
+The boilerplate ships a `v1` namespace under `/api/`. This page documents the actual wiring and how to add `/api/v2/` when you need to make breaking changes.
 
 ## How It's Wired Today
 
@@ -22,7 +22,7 @@ router = APIRouter(prefix="/api")
 router.include_router(v1_router)
 ```
 
-`interfaces/api/v1/__init__.py`:
+`interfaces/api/__init__.py`:
 
 ```python
 from fastapi import APIRouter
@@ -51,17 +51,17 @@ from ..interfaces.api import router
 app.include_router(router)
 ```
 
-So `users_router → /users → /v1/users → /api/v1/users → /api/v1/users/me`, etc.
+So `users_router → /users → /v1/users → /api/users → /api/users/me`, etc.
 
 ## Endpoints Today
 
 | URL prefix | Source |
 |------------|--------|
-| `/api/v1/users/*` | `modules/user/routes.py` |
-| `/api/v1/tiers/*` | `modules/tier/routes.py` |
-| `/api/v1/rate-limits/*` | `modules/rate_limit/routes.py` |
-| `/api/v1/auth/*` | `infrastructure/auth/routes.py` |
-| `/api/v1/api-keys/*` | `modules/api_keys/routes.py` |
+| `/api/users/*` | `modules/user/routes.py` |
+| `/api/tiers/*` | `modules/tier/routes.py` |
+| `/api/rate-limits/*` | `modules/rate_limit/routes.py` |
+| `/api/auth/*` | `infrastructure/auth/routes.py` |
+| `/api/api-keys/*` | `modules/api_keys/routes.py` |
 
 ## Adding `v2`
 
@@ -151,7 +151,7 @@ router.include_router(v1_router)
 router.include_router(v2_router)
 ```
 
-Both `/api/v1/users/` and `/api/v2/users/` are now live.
+Both `/api/users/` and `/api/v2/users/` are now live.
 
 ## Schema Versioning
 
@@ -226,13 +226,13 @@ The `deprecated=True` flag also marks the endpoint in `/docs`.
 
 ### 2. Track v1 usage
 
-If you have logging middleware or observability, slice request counts by `request.url.path.startswith("/api/v1/")` to know when v1 traffic is low enough to retire.
+If you have logging middleware or observability, slice request counts by `request.url.path.startswith("/api/")` to know when v1 traffic is low enough to retire.
 
 ### 3. Remove v1 after sunset
 
 When the sunset date passes and traffic is gone:
 
-1. Delete `interfaces/api/v1/`
+1. Delete `interfaces/api/`
 2. Delete the v1-only `schemas.py` blocks (or rename `schemas_v2.py` → `schemas.py`)
 3. Delete v1-only service methods
 4. Update `interfaces/api/__init__.py` to mount only v2
@@ -252,14 +252,14 @@ main = FastAPI(title="My API")
 
 v1 = FastAPI(title="My API v1", version="1.0.0")
 v1.include_router(v1_router)
-main.mount("/api/v1", v1)
+main.mount("/api", v1)
 
 v2 = FastAPI(title="My API v2", version="2.0.0")
 v2.include_router(v2_router)
 main.mount("/api/v2", v2)
 ```
 
-You'll get `/api/v1/docs` and `/api/v2/docs` independently. Note the boilerplate ships a single mounted app today — adopt this only when you genuinely need separate docs.
+You'll get `/api/docs` and `/api/v2/docs` independently. Note the boilerplate ships a single mounted app today — adopt this only when you genuinely need separate docs.
 
 ## Testing Multiple Versions
 
@@ -272,7 +272,7 @@ from httpx import AsyncClient
 
 @pytest.mark.asyncio
 async def test_v1_users_returns_list(client: AsyncClient):
-    resp = await client.get("/api/v1/users/")
+    resp = await client.get("/api/users/")
     # whatever v1's contract is — list, paginated, etc.
     assert resp.status_code in {200, 401, 403}
 

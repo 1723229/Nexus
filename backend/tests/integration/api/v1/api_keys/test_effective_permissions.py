@@ -19,7 +19,7 @@ from src.modules.api_keys.transport import API_KEY_HEADER
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("fresh_login_lockout")]
 
-READABLE = "/api/v1/users/"
+READABLE = "/api/users/"
 
 
 async def key_for(db_session: AsyncSession, user_id: int, *scope: str, held: frozenset[str] | None = None) -> dict[str, Any]:
@@ -40,12 +40,12 @@ def with_key(key: dict[str, Any]) -> dict[str, str]:
 
 def superuser_only(username: str) -> str:
     """A route only a superuser reaches, owned by the accounts feature."""
-    return f"/api/v1/users/active-and-inactive/{username}"
+    return f"/api/users/active-and-inactive/{username}"
 
 
 async def sign_in(client: AsyncClient, account: dict) -> str:
     """Sign in for real and return the CSRF token for unsafe requests."""
-    response = await client.post("/api/v1/auth/login", data={"username": account["username"], "password": account["password"]})
+    response = await client.post("/api/auth/login", data={"username": account["username"], "password": account["password"]})
     assert response.status_code == 200, response.text
     token: str = response.json()["csrf_token"]
 
@@ -64,7 +64,7 @@ async def test_a_key_that_names_nothing_cannot_edit_its_own_account(
     """
     key = await key_for(db_session, test_user["id"])
 
-    updating = await client.patch(f"/api/v1/users/{test_user['username']}", json={"name": "Renamed"}, headers=with_key(key))
+    updating = await client.patch(f"/api/users/{test_user['username']}", json={"name": "Renamed"}, headers=with_key(key))
 
     assert updating.status_code == 403
 
@@ -80,7 +80,7 @@ async def test_a_key_scoped_to_the_permission_may_edit_its_own_account(
     key = await key_for(db_session, test_superuser["id"], "user.update", held=frozenset({"user.update"}))
 
     updating = await client.patch(
-        f"/api/v1/users/{test_superuser['username']}", json={"name": "Renamed"}, headers=with_key(key)
+        f"/api/users/{test_superuser['username']}", json={"name": "Renamed"}, headers=with_key(key)
     )
 
     assert updating.status_code == 200
@@ -113,7 +113,7 @@ class TestAKeyCannotEscalateThroughOwnership:
         key = await key_for(db_session, test_superuser["id"], "user.read", held=frozenset({"user.read"}))
 
         edited = await client.patch(
-            f"/api/v1/users/{test_user['username']}", json={"name": "Taken Over"}, headers=with_key(key)
+            f"/api/users/{test_user['username']}", json={"name": "Taken Over"}, headers=with_key(key)
         )
 
         assert edited.status_code == 403
@@ -123,7 +123,7 @@ class TestAKeyCannotEscalateThroughOwnership:
         csrf = await sign_in(client, test_superuser)
 
         edited = await client.patch(
-            f"/api/v1/users/{test_user['username']}", json={"name": "Renamed"}, headers={"X-CSRF-Token": csrf}
+            f"/api/users/{test_user['username']}", json={"name": "Renamed"}, headers={"X-CSRF-Token": csrf}
         )
 
         assert edited.status_code == 200

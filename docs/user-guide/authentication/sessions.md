@@ -121,7 +121,7 @@ Note: router-level dependencies don't inject values into handlers. If you need t
 
 ## How Sessions Work
 
-The login route delegates to the `crudauth` `auth` singleton (see [Auth Architecture](#auth-architecture)). When a user hits `POST /api/v1/auth/login`, crudauth:
+The login route delegates to the `crudauth` `auth` singleton (see [Auth Architecture](#auth-architecture)). When a user hits `POST /api/auth/login`, crudauth:
 
 1. Applies its per-IP / per-identifier login lockout (returns `429` + `Retry-After` if tripped)
 2. Validates the credentials against the user row (soft-deleted users — `is_active == False` — are rejected)
@@ -150,11 +150,11 @@ crudauth's session-management routes are mounted beside the project's own: `GET 
 `DELETE /sessions/{handle}`, `POST /logout-all` and `POST /csrf/refresh` — see
 [Manage Devices](#manage-devices).
 
-Logout (`POST /api/v1/auth/logout`) hands the request to the session transport's
+Logout (`POST /api/auth/logout`) hands the request to the session transport's
 `complete_logout`, which terminates the session record, clears the cookies of every configured
 transport and runs the `on_after_logout` hook with the ended session's handle — so an audit log
 registered through `AuthHooks` sees a logout the same way it sees a login. To end every session the
-user holds on all devices (e.g. after a suspected compromise), use `POST /api/v1/auth/logout-all`.
+user holds on all devices (e.g. after a suspected compromise), use `POST /api/auth/logout-all`.
 See [Logout All Sessions](#logout-all-sessions).
 
 Two credential changes end sessions on their own: a completed password reset, and a confirmed email
@@ -177,14 +177,14 @@ the next request answers `401`.
 Some actions want proof that whoever holds the cookie is still at the keyboard. Set
 `FRESH_SIGN_IN_SECONDS` and the routes that ask for one refuse a session that signed in longer ago
 than that, with `403 Sign in again to continue.`; the client sends the user back through
-`/api/v1/auth/login` and retries. Only a session can be fresh, so an API key or any other
+`/api/auth/login` and retries. Only a session can be fresh, so an API key or any other
 credential never is.
 
 Unset, closing an account asks nothing, while crudauth's own `/set-password` and MFA-enrolment
 routes — where a project mounts them; this one mounts neither — keep crudauth's 10-minute default.
 Setting it applies one window to all of them.
 
-`DELETE /api/v1/users/{username}`, closing an account, is the route this project gates on it. To ask
+`DELETE /api/users/{username}`, closing an account, is the route this project gates on it. To ask
 it of one of your own, take `FreshSessionPrincipalDep` instead of `SessionPrincipalDep`:
 
 ```python
@@ -205,7 +205,7 @@ Session auth ships with CSRF protection. For non-GET requests, send the CSRF tok
 ```javascript
 const csrfToken = getCookie('csrf_token');
 
-await fetch('/api/v1/users/', {
+await fetch('/api/users/', {
     method: 'POST',
     credentials: 'include',          // include cookies cross-origin
     headers: {
@@ -216,19 +216,19 @@ await fetch('/api/v1/users/', {
 });
 ```
 
-Need a fresh token mid-session? Hit `POST /api/v1/auth/csrf/refresh` — it returns the session's token, minting a new one only when the old is gone or expired, and sets the cookie.
+Need a fresh token mid-session? Hit `POST /api/auth/csrf/refresh` — it returns the session's token, minting a new one only when the old is gone or expired, and sets the cookie.
 
 ## Passwords
 
-crudauth's account routes are mounted under `/api/v1/auth`:
+crudauth's account routes are mounted under `/api/auth`:
 
 | Route | What it does |
 |---|---|
-| `POST /api/v1/auth/change-password` | Verifies `current_password`, sets `new_password`, bumps `token_version` and revokes the account's **other** sessions, keeping the current one. At most 5 calls per hour per account, successes included |
-| `GET /api/v1/auth/me` | The identity crudauth resolved: id, username, email, superuser, scopes, transport |
+| `POST /api/auth/change-password` | Verifies `current_password`, sets `new_password`, bumps `token_version` and revokes the account's **other** sessions, keeping the current one. At most 5 calls per hour per account, successes included |
+| `GET /api/auth/me` | The identity crudauth resolved: id, username, email, superuser, scopes, transport |
 
 ```bash
-curl -X POST http://localhost:8000/api/v1/auth/change-password \
+curl -X POST http://localhost:8000/api/auth/change-password \
   -b cookies.txt \
   -H "Content-Type: application/json" \
   -H "X-CSRF-Token: <token>" \
@@ -247,9 +247,9 @@ password the same way anyone recovers a forgotten one — through the reset link
 address before it accepts a new password:
 
 ```bash
-curl -X POST http://localhost:8000/api/v1/auth/password/reset-request \
+curl -X POST http://localhost:8000/api/auth/password/reset-request \
   -H "Content-Type: application/json" -d '{"email": "you@example.com"}'
-# then POST the token from the link to /api/v1/auth/password/reset-confirm
+# then POST the token from the link to /api/auth/password/reset-confirm
 ```
 
 After that the account can sign in with either the provider or its password. See
@@ -266,7 +266,7 @@ For dev/test environments where CSRF gets in the way, set `CSRF_ENABLED=false`.
 
 ## Login Lockout
 
-Failed login attempts are throttled by `crudauth` itself. It applies an **escalating per-IP / per-identifier lockout** and, once tripped, returns `429 Too Many Requests` with a `Retry-After` header on `/api/v1/auth/login`. The thresholds are four settings, passed to crudauth as a `LockoutConfig` in `infrastructure/auth/setup.py`:
+Failed login attempts are throttled by `crudauth` itself. It applies an **escalating per-IP / per-identifier lockout** and, once tripped, returns `429 Too Many Requests` with a `Retry-After` header on `/api/auth/login`. The thresholds are four settings, passed to crudauth as a `LockoutConfig` in `infrastructure/auth/setup.py`:
 
 ```env
 LOGIN_MAX_ATTEMPTS=5             # failures allowed inside the window, per address and per account
@@ -368,7 +368,7 @@ unless both hold the same `SECRET_KEY`.
     own — `admin_session`, signed with `SECRET_KEY` and scoped to the panel's mount — and it counts
     its login failures in two lockouts of its own, under key prefixes of its own: one against the
     identifier `admin-panel:<address>`, one against every address together. So one address has
-    separate budgets at the two doors, and nothing submitted to `/api/v1/auth/login` can lock the
+    separate budgets at the two doors, and nothing submitted to `/api/auth/login` can lock the
     panel out; the cost is that an address already failing at the API's door arrives at the panel
     unslowed. None of the prefixes above apply to it.
 
@@ -429,7 +429,7 @@ For development you'll typically set `SESSION_SECURE_COOKIES=false` and `CSRF_EN
 ### Login
 
 ```bash
-curl -X POST http://localhost:8000/api/v1/auth/login \
+curl -X POST http://localhost:8000/api/auth/login \
   -H "Content-Type: application/x-www-form-urlencoded" \
   -d "username=admin&password=your_admin_password" \
   -c cookies.txt
@@ -451,13 +451,13 @@ header, such as `curl` or a mobile app, are unaffected.
 ### Authenticated Request
 
 ```bash
-curl http://localhost:8000/api/v1/users/me -b cookies.txt
+curl http://localhost:8000/api/users/me -b cookies.txt
 ```
 
 For mutating requests, add the CSRF header:
 
 ```bash
-curl -X POST http://localhost:8000/api/v1/users/ \
+curl -X POST http://localhost:8000/api/users/ \
   -b cookies.txt \
   -H "Content-Type: application/json" \
   -H "X-CSRF-Token: <token-from-login-response>" \
@@ -467,7 +467,7 @@ curl -X POST http://localhost:8000/api/v1/users/ \
 ### Refresh CSRF Token
 
 ```bash
-curl -X POST http://localhost:8000/api/v1/auth/csrf/refresh -b cookies.txt
+curl -X POST http://localhost:8000/api/auth/csrf/refresh -b cookies.txt
 ```
 
 It self-heals: a token that is still valid comes back unchanged, so a client that calls it on every
@@ -477,7 +477,7 @@ page load doesn't rotate a healthy one. Rate limited per address (crudauth's `cs
 ### Logout
 
 ```bash
-curl -X POST http://localhost:8000/api/v1/auth/logout -b cookies.txt
+curl -X POST http://localhost:8000/api/auth/logout -b cookies.txt
 ```
 
 Terminates the session and clears the cookies.
@@ -485,7 +485,7 @@ Terminates the session and clears the cookies.
 ### Logout All Sessions
 
 ```bash
-curl -X POST http://localhost:8000/api/v1/auth/logout-all \
+curl -X POST http://localhost:8000/api/auth/logout-all \
   -b cookies.txt \
   -H "X-CSRF-Token: <token-from-login-response>"
 ```
@@ -499,7 +499,7 @@ Terminates **every** session for the current user across all devices, including 
 To sign out only the *other* devices and stay logged in here, pass `keep_current=true`:
 
 ```bash
-curl -X POST "http://localhost:8000/api/v1/auth/logout-all?keep_current=true" \
+curl -X POST "http://localhost:8000/api/auth/logout-all?keep_current=true" \
   -b cookies.txt \
   -H "X-CSRF-Token: <token-from-login-response>"
 ```
@@ -509,7 +509,7 @@ No re-authentication step is required, because this is the action a user needs w
 ### Manage Devices
 
 ```bash
-curl http://localhost:8000/api/v1/auth/sessions -b cookies.txt
+curl http://localhost:8000/api/auth/sessions -b cookies.txt
 ```
 
 ```json
@@ -524,7 +524,7 @@ Every session the account holds, with the caller's flagged `current`. `id` is th
 Sign one device out with it:
 
 ```bash
-curl -X DELETE http://localhost:8000/api/v1/auth/sessions/7f3c… \
+curl -X DELETE http://localhost:8000/api/auth/sessions/7f3c… \
   -b cookies.txt \
   -H "X-CSRF-Token: <token-from-login-response>"
 ```

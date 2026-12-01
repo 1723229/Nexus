@@ -16,7 +16,7 @@ from tests.integration.api.v1.api_keys.test_effective_permissions import key_for
 
 pytestmark = pytest.mark.asyncio
 
-THROTTLED_READ = "/api/v1/users/me"
+THROTTLED_READ = "/api/users/me"
 JUNK_KEY = {API_KEY_HEADER: "fai_xxxxxxxx_junk"}
 
 _addresses = (f"198.51.100.{n}" for n in itertools.count(150))
@@ -70,6 +70,6 @@ async def test_a_junk_key_never_passes_as_an_anonymous_caller(client: AsyncClien
         "password": "Password123!",
     }
 
-    answer = await client.post("/api/v1/users/", json=signup, headers={**limits, **JUNK_KEY})
+    answer = await client.post("/api/users/", json=signup, headers={**limits, **JUNK_KEY})
 
     assert answer.status_code == 401

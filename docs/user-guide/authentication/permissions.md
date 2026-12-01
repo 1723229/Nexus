@@ -147,30 +147,30 @@ await db.commit()
 
 ## Managing Roles
 
-The rbac feature mounts a role API under `/api/v1/roles`. Every route is gated by its own
+The rbac feature mounts a role API under `/api/roles`. Every route is gated by its own
 `role.*` permission **and** by the delegation checks: a caller can neither grant a permission nor
 assign a role carrying one unless they hold it themselves. Superusers pass both.
 
 | Route | Permission | Also checked |
 |---|---|---|
-| `GET /api/v1/roles/` | `role.read` | — |
-| `GET /api/v1/roles/{role_id}` | `role.read` | — |
-| `POST /api/v1/roles/` | `role.create` | the caller holds every permission the new role carries |
-| `PATCH /api/v1/roles/{role_id}` | `role.update` | the caller holds everything the role carries |
-| `PUT /api/v1/roles/{role_id}/permissions` | `role.update` | the caller holds every permission the change adds **or removes**, **and** no live account holding the role is a superuser or holds anything the caller doesn't |
-| `DELETE /api/v1/roles/{role_id}` | `role.delete` | the caller holds everything the role carries, **and** no live account holding the role is a superuser or holds anything the caller doesn't |
-| `POST /api/v1/roles/{role_id}/users/{user_id}` | `role.assign` | the caller holds everything the role carries, **and** the account is not a superuser and holds nothing the caller doesn't |
-| `DELETE /api/v1/roles/{role_id}/users/{user_id}` | `role.assign` | the same |
-| `GET /api/v1/users/{user_id}/roles` | `role.read` | — |
+| `GET /api/roles/` | `role.read` | — |
+| `GET /api/roles/{role_id}` | `role.read` | — |
+| `POST /api/roles/` | `role.create` | the caller holds every permission the new role carries |
+| `PATCH /api/roles/{role_id}` | `role.update` | the caller holds everything the role carries |
+| `PUT /api/roles/{role_id}/permissions` | `role.update` | the caller holds every permission the change adds **or removes**, **and** no live account holding the role is a superuser or holds anything the caller doesn't |
+| `DELETE /api/roles/{role_id}` | `role.delete` | the caller holds everything the role carries, **and** no live account holding the role is a superuser or holds anything the caller doesn't |
+| `POST /api/roles/{role_id}/users/{user_id}` | `role.assign` | the caller holds everything the role carries, **and** the account is not a superuser and holds nothing the caller doesn't |
+| `DELETE /api/roles/{role_id}/users/{user_id}` | `role.assign` | the same |
+| `GET /api/users/{user_id}/roles` | `role.read` | — |
 
 ```bash
 # Create a role carrying permissions you hold
-curl -X POST http://localhost:8000/api/v1/roles/ -b cookies.txt \
+curl -X POST http://localhost:8000/api/roles/ -b cookies.txt \
   -H "Content-Type: application/json" -H "X-CSRF-Token: <token>" \
   -d '{"name": "editor", "description": "Edits profiles", "permissions": ["user.read", "user.update"]}'
 
 # Hand it to somebody
-curl -X POST http://localhost:8000/api/v1/roles/3/users/42 -b cookies.txt -H "X-CSRF-Token: <token>"
+curl -X POST http://localhost:8000/api/roles/3/users/42 -b cookies.txt -H "X-CSRF-Token: <token>"
 ```
 
 Only registered permission names are accepted: anything else answers `422`, and the refusal doesn't
@@ -222,11 +222,11 @@ Two routes read them, both needing a session (the rbac feature mounts them):
 ```bash
 # Every permission the running project has, grouped by the resource that declared it —
 # what a UI offers when it builds a role, since a role may carry nothing else.
-curl http://localhost:8000/api/v1/permissions -b cookies.txt
+curl http://localhost:8000/api/permissions -b cookies.txt
 # → {"permissions": {"api_key": ["api_key.read", ...], "role": ["role.read", ...], ...}}
 
 # What the caller holds, from every source the project wired.
-curl http://localhost:8000/api/v1/permissions/me -b cookies.txt
+curl http://localhost:8000/api/permissions/me -b cookies.txt
 # → {"permissions": ["user.update"]}
 ```
 
@@ -273,8 +273,8 @@ The leading `_:` is the codebase convention for dependency-only parameters whose
 ### When to Use the Superuser Flag
 
 - User management (create/delete other users)
-- Tier assignment (`PATCH /api/v1/users/{username}/tier`)
-- Rate limit configuration (`PATCH /api/v1/rate-limits/{name}`)
+- Tier assignment (`PATCH /api/users/{username}/tier`)
+- Rate limit configuration (`PATCH /api/rate-limits/{name}`)
 - GDPR data anonymization
 - System configuration changes
 
@@ -314,7 +314,7 @@ async def verify_user_permission(
 
 Routes call this before dispatching the operation.
 
-Where ownership and a role permission both apply, the service takes the permission set too. `PATCH /api/v1/users/{username}` is the example that ships:
+Where ownership and a role permission both apply, the service takes the permission set too. `PATCH /api/users/{username}` is the example that ships:
 
 ```python
 # modules/user/routes.py
@@ -420,14 +420,14 @@ To configure rate limits for a tier:
 
 ```bash
 # Create a rate limit (admin only)
-curl -X POST http://localhost:8000/api/v1/rate-limits/ \
+curl -X POST http://localhost:8000/api/rate-limits/ \
   -b superuser_cookies.txt \
   -H "Content-Type: application/json" \
   -H "X-CSRF-Token: <token>" \
   -d '{
     "tier_id": 2,
     "name": "pro_users",
-    "path": "/api/v1/widgets/",
+    "path": "/api/widgets/",
     "limit": 1000,
     "period": 60
   }'
@@ -452,7 +452,7 @@ names come back deduplicated and sorted. A key created without `permissions` is 
 names its owner and carries no permission at all.
 
 ```bash
-curl -X POST http://localhost:8000/api/v1/api-keys/ \
+curl -X POST http://localhost:8000/api/api-keys/ \
   -b cookies.txt \
   -H "Content-Type: application/json" \
   -H "X-CSRF-Token: <token>" \
@@ -468,10 +468,10 @@ older version wrote, is not read back at all: the key answers `401` with a warni
 
 A key-authenticated request holds **its owner's permissions, narrowed to the key's scope**. The scope
 never grants: a permission the owner loses disappears from the key at the next request, and a key
-scoped to nothing holds nothing — it names its owner and that is all. `GET /api/v1/permissions/me`
+scoped to nothing holds nothing — it names its owner and that is all. `GET /api/permissions/me`
 answers with the narrowed set, so a client can read exactly what its key can do.
 
-A key's scope may name only permissions its creator holds at the time: `POST /api/v1/api-keys/` and
+A key's scope may name only permissions its creator holds at the time: `POST /api/api-keys/` and
 a `PATCH` that widens one answer `403` otherwise, so a key can never be minted stronger than the
 credential minting it.
 

@@ -7,13 +7,13 @@ own. Keys come with the api_keys feature; a project without that feature has no 
 
 ## Creating a key
 
-Minting a key is something an account does while signed in: every `/api/v1/api-keys/` route takes a
+Minting a key is something an account does while signed in: every `/api/api-keys/` route takes a
 session and refuses a key, so no key can mint another. The account's address must be verified as
 well, since an unverified one may belong to somebody else; an account that hasn't confirmed its
 address answers `403` ([recovery flows](index.md#recovery-flows-email) sends the link).
 
 ```bash
-curl -X POST http://localhost:8000/api/v1/api-keys/ \
+curl -X POST http://localhost:8000/api/api-keys/ \
   -b cookies.txt \
   -H "Content-Type: application/json" \
   -H "X-CSRF-Token: <token-from-login-response>" \
@@ -54,7 +54,7 @@ a listing without being a credential.
 ## Calling with a key
 
 ```bash
-curl http://localhost:8000/api/v1/auth/me -H "X-API-Key: fai_7Qd3kP0r_…"
+curl http://localhost:8000/api/auth/me -H "X-API-Key: fai_7Qd3kP0r_…"
 ```
 
 ```json
@@ -77,7 +77,7 @@ scope only ever narrows: a permission the owner loses disappears from the key at
 and a key scoped to nothing holds nothing beyond naming its owner.
 
 ```bash
-curl http://localhost:8000/api/v1/permissions/me -H "X-API-Key: fai_…"
+curl http://localhost:8000/api/permissions/me -H "X-API-Key: fai_…"
 # → {"permissions": ["user.read"]}
 ```
 
@@ -93,12 +93,12 @@ its own tracks:
 
 | Route | Why |
 |---|---|
-| `POST /api/v1/auth/change-password` | an account changes its own password while signed in |
-| `POST /api/v1/auth/email/change-request` | the same, for the address a recovery flow would use |
-| `POST /api/v1/auth/logout`, `/logout-all` | a key holds no session to end |
-| `GET /api/v1/auth/sessions`, `DELETE /api/v1/auth/sessions/{handle}` | a key holds no device to list or sign out |
-| `DELETE /api/v1/users/{username}` | a key must not close the account that issued it |
-| every `/api/v1/api-keys/` route | a key must not mint, read, rescope or revoke a key, its own included |
+| `POST /api/auth/change-password` | an account changes its own password while signed in |
+| `POST /api/auth/email/change-request` | the same, for the address a recovery flow would use |
+| `POST /api/auth/logout`, `/logout-all` | a key holds no session to end |
+| `GET /api/auth/sessions`, `DELETE /api/auth/sessions/{handle}` | a key holds no device to list or sign out |
+| `DELETE /api/users/{username}` | a key must not close the account that issued it |
+| every `/api/api-keys/` route | a key must not mint, read, rescope or revoke a key, its own included |
 
 Ownership is a separate axis from the scope: a key acts on what its owner owns. That is not a
 licence of its own, though. Editing the owner's own profile takes `user.update` in the key's scope
@@ -160,9 +160,9 @@ Every request a key authenticates writes one row, and so does the first refusal 
 windows answers:
 
 ```bash
-curl http://localhost:8000/api/v1/api-keys/1/usage -b cookies.txt
-curl http://localhost:8000/api/v1/api-keys/1/analytics -b cookies.txt
-curl http://localhost:8000/api/v1/api-keys/summary/user -b cookies.txt
+curl http://localhost:8000/api/api-keys/1/usage -b cookies.txt
+curl http://localhost:8000/api/api-keys/1/analytics -b cookies.txt
+curl http://localhost:8000/api/api-keys/summary/user -b cookies.txt
 ```
 
 The row carries the path, the method, the status the client actually got, how long the request took,
@@ -235,12 +235,12 @@ nothing is configured to prune.
 
 ```bash
 # Narrow a key, or bring its expiry forward
-curl -X PATCH http://localhost:8000/api/v1/api-keys/1 \
+curl -X PATCH http://localhost:8000/api/api-keys/1 \
   -b cookies.txt -H "Content-Type: application/json" -H "X-CSRF-Token: <token>" \
   -d '{"permissions": [], "expires_at": "2026-11-01T00:00:00Z"}'
 
 # Revoke it
-curl -X DELETE http://localhost:8000/api/v1/api-keys/1 -b cookies.txt -H "X-CSRF-Token: <token>"
+curl -X DELETE http://localhost:8000/api/api-keys/1 -b cookies.txt -H "X-CSRF-Token: <token>"
 ```
 
 Revoking is one way: a revoked key cannot be reactivated, and an expiry can be brought forward but

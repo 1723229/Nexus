@@ -250,9 +250,9 @@ async def test_the_index_is_read_from_the_driver_rather_than_the_message(user_se
 @pytest.mark.parametrize(
     ("index", "expected"),
     [
-        ("ix_user_email", EmailAlreadyRegisteredError),
+        ("ix_user_accounts_email", EmailAlreadyRegisteredError),
         ("ix_user_email_lower", EmailAlreadyRegisteredError),
-        ("ix_user_username", UserExistsError),
+        ("ix_user_accounts_username", UserExistsError),
         ("ix_user_email_of_some_later_table", UserExistsError),
     ],
 )

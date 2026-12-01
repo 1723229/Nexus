@@ -140,15 +140,15 @@ class TestOAuthWiring:
     """The callback URI crudauth sends to the provider matches the route that serves it."""
 
     def test_the_callback_lives_under_the_api_prefix(self):
-        assert setup.OAUTH_PREFIX == "/api/v1/auth/oauth"
+        assert setup.OAUTH_PREFIX == "/api/auth/oauth"
 
     def test_a_configured_api_prefix_moves_the_oauth_routes(self):
         """The prefix was written out here, so a moved API served its OAuth routes nowhere."""
         prefix, paths = _oauth_routes(API_PREFIX="/service")
 
-        assert prefix == "/service/v1/auth/oauth"
+        assert prefix == "/service/auth/oauth"
         assert paths
-        assert [path for path in paths if not path.startswith("/service/v1/auth/oauth")] == []
+        assert [path for path in paths if not path.startswith("/service/auth/oauth")] == []
 
 
 class TestOAuthProviderSelection:
@@ -206,7 +206,7 @@ class TestOAuthProviderSelection:
     def test_a_project_that_configured_none_mounts_no_oauth_router(self):
         prefix, paths = _oauth_routes(OAUTH_GOOGLE_CLIENT_ID="", OAUTH_GOOGLE_CLIENT_SECRET="")
 
-        assert prefix == "/api/v1/auth/oauth"
+        assert prefix == "/api/auth/oauth"
         assert paths == []
 
     @pytest.mark.parametrize(
@@ -219,7 +219,7 @@ class TestOAuthProviderSelection:
     def test_one_configured_provider_mounts_the_oauth_router(self, configured: dict[str, str]):
         _, paths = _oauth_routes(**{"OAUTH_GOOGLE_CLIENT_ID": "", "OAUTH_GOOGLE_CLIENT_SECRET": "", **configured})
 
-        assert paths == ["/api/v1/auth/oauth/{provider}", "/api/v1/auth/oauth/callback/{provider}"]
+        assert paths == ["/api/auth/oauth/{provider}", "/api/auth/oauth/callback/{provider}"]
 
 
 class TestNewUserFields:

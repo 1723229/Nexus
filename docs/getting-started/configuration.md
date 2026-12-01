@@ -210,8 +210,8 @@ OAUTH_GITHUB_CLIENT_SECRET=
 
 A provider is wired when both of its settings are set, so you can run Google, GitHub, both or neither; leave a pair empty to disable that provider. See [Authentication](../user-guide/authentication/index.md) for the OAuth setup walkthrough.
 
-The built-in crudauth OAuth router keeps the existing paths (`/api/v1/auth/oauth/{provider}` and
-`/api/v1/auth/oauth/callback/{provider}`), returns JSON, sets session cookies, binds state to the
+The built-in crudauth OAuth router keeps the existing paths (`/api/auth/oauth/{provider}` and
+`/api/auth/oauth/callback/{provider}`), returns JSON, sets session cookies, binds state to the
 browser, and validates post-login redirects as same-origin relative paths.
 
 ### Admin Interface

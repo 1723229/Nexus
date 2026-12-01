@@ -22,19 +22,19 @@ from tests.fixtures.accounts import reset_recovery_budgets
 pytestmark = pytest.mark.asyncio
 
 SESSION_ONLY_ROUTES = [
-    ("POST", "/api/v1/auth/change-password", {"current_password": "Password123!", "new_password": "Password456!"}),
-    ("POST", "/api/v1/auth/email/change-request", {"email": "moved@example.com", "current_password": "Password123!"}),
-    ("POST", "/api/v1/auth/logout", None),
-    ("POST", "/api/v1/auth/logout-all", None),
-    ("POST", "/api/v1/auth/csrf/refresh", None),
-    ("GET", "/api/v1/auth/sessions", None),
-    ("DELETE", "/api/v1/users/{username}", None),
+    ("POST", "/api/auth/change-password", {"current_password": "Password123!", "new_password": "Password456!"}),
+    ("POST", "/api/auth/email/change-request", {"email": "moved@example.com", "current_password": "Password123!"}),
+    ("POST", "/api/auth/logout", None),
+    ("POST", "/api/auth/logout-all", None),
+    ("POST", "/api/auth/csrf/refresh", None),
+    ("GET", "/api/auth/sessions", None),
+    ("DELETE", "/api/users/{username}", None),
 ]
 
 KEY_ROUTES = sorted(
     (method, route.path)
     for route in app.routes
-    if isinstance(route, APIRoute) and route.path.startswith("/api/v1/api-keys")
+    if isinstance(route, APIRoute) and route.path.startswith("/api/api-keys")
     for method in route.methods - {"HEAD", "OPTIONS"}
 )
 """Every route the key router mounts, read off the app so a route added later is covered too."""
@@ -66,7 +66,7 @@ async def signed_in(client: AsyncClient, test_user: dict, fresh_login_lockout) -
     """The same client with a real session on it, cookies and CSRF token included."""
     await reset_recovery_budgets(test_user["email"])
     response = await client.post(
-        "/api/v1/auth/login", data={"username": test_user["username"], "password": test_user["password"]}
+        "/api/auth/login", data={"username": test_user["username"], "password": test_user["password"]}
     )
     assert response.status_code == 200, response.text
     client.headers["X-CSRF-Token"] = response.json()["csrf_token"]
@@ -78,7 +78,7 @@ async def test_a_key_cannot_close_the_account_that_issued_it(
     client: AsyncClient, db_session: AsyncSession, test_user: dict, key: dict[str, Any]
 ):
     """A deactivated account would take its keys down with it, so a key must not do it."""
-    response = await client.delete(f"/api/v1/users/{test_user['username']}", headers=_with(key))
+    response = await client.delete(f"/api/users/{test_user['username']}", headers=_with(key))
 
     assert response.status_code == 401
     stored = await db_session.get_one(User, test_user["id"])
@@ -99,7 +99,7 @@ async def test_a_key_authenticates_a_protected_route_without_a_csrf_token(
     key = await _mint(db_session, test_superuser["id"], held=updating, permissions=sorted(updating))
 
     response = await client.patch(
-        f"/api/v1/users/{test_superuser['username']}", json={"name": "Renamed By A Key"}, headers=_with(key)
+        f"/api/users/{test_superuser['username']}", json={"name": "Renamed By A Key"}, headers=_with(key)
     )
 
     assert response.status_code == 200, response.text
@@ -110,7 +110,7 @@ async def test_a_key_authenticates_a_protected_route_without_a_csrf_token(
 
 async def test_a_key_request_is_answered_without_a_cookie(client: AsyncClient, test_user: dict, key: dict[str, Any]):
     """Nothing about a key request is remembered in the client, so none of it is a session."""
-    response = await client.get("/api/v1/auth/me", headers=_with(key))
+    response = await client.get("/api/auth/me", headers=_with(key))
 
     assert response.status_code == 200
     assert "set-cookie" not in response.headers
@@ -120,7 +120,7 @@ async def test_a_key_request_is_answered_without_a_cookie(client: AsyncClient, t
 async def test_the_principal_a_key_resolves_names_its_owner_and_its_transport(
     client: AsyncClient, test_user: dict, key: dict[str, Any]
 ):
-    response = await client.get("/api/v1/auth/me", headers=_with(key))
+    response = await client.get("/api/auth/me", headers=_with(key))
 
     body = response.json()
     assert body["user_id"] == test_user["id"]
@@ -130,7 +130,7 @@ async def test_the_principal_a_key_resolves_names_its_owner_and_its_transport(
 
 async def test_a_session_wins_when_a_request_carries_both(signed_in: AsyncClient, key: dict[str, Any]):
     """The session transport is registered first, so a browser's stray key header changes nothing."""
-    response = await signed_in.get("/api/v1/auth/me", headers=_with(key))
+    response = await signed_in.get("/api/auth/me", headers=_with(key))
 
     assert response.json()["via"] == "session"
 
@@ -139,7 +139,7 @@ async def test_an_anonymous_route_reports_a_key_holder_as_authenticated(
     client: AsyncClient, test_user: dict, key: dict[str, Any]
 ):
     """The route reads a session out of the principal's metadata, and a key has none."""
-    response = await client.get("/api/v1/auth/check-auth", headers=_with(key))
+    response = await client.get("/api/auth/check-auth", headers=_with(key))
 
     assert response.status_code == 200
     body = response.json()
@@ -150,7 +150,7 @@ async def test_an_anonymous_route_reports_a_key_holder_as_authenticated(
 
 async def test_every_reserved_path_is_a_route_that_exists():
     """A path the gate names and crudauth doesn't mount would gate nothing, quietly."""
-    mounted = {route.path.removeprefix("/api/v1/auth") for route in app.routes if hasattr(route, "path")}
+    mounted = {route.path.removeprefix("/api/auth") for route in app.routes if hasattr(route, "path")}
 
     assert set(SESSION_ONLY_PATHS) <= mounted
 
@@ -159,14 +159,14 @@ class TestAKeyThatMustNotAuthenticate:
     """Each one answers 401, and none of them falls through to anonymous."""
 
     async def test_a_malformed_key(self, client: AsyncClient, test_user: dict):
-        response = await client.get("/api/v1/auth/me", headers={API_KEY_HEADER: "not-a-key"})
+        response = await client.get("/api/auth/me", headers={API_KEY_HEADER: "not-a-key"})
 
         assert response.status_code == 401
 
     async def test_a_key_that_matches_no_row(self, client: AsyncClient, test_user: dict, key: dict[str, Any]):
         presented = key["api_key"][:-4] + "beef"
 
-        response = await client.get("/api/v1/auth/me", headers={API_KEY_HEADER: presented})
+        response = await client.get("/api/auth/me", headers={API_KEY_HEADER: presented})
 
         assert response.status_code == 401
 
@@ -174,7 +174,7 @@ class TestAKeyThatMustNotAuthenticate:
         await db_session.execute(update(APIKey).where(APIKey.id == key["id"]).values(is_active=False))
         await db_session.commit()
 
-        response = await client.get("/api/v1/auth/me", headers=_with(key))
+        response = await client.get("/api/auth/me", headers=_with(key))
 
         assert response.status_code == 401
 
@@ -185,7 +185,7 @@ class TestAKeyThatMustNotAuthenticate:
         )
         await db_session.commit()
 
-        response = await client.get("/api/v1/auth/me", headers=_with(expired))
+        response = await client.get("/api/auth/me", headers=_with(expired))
 
         assert response.status_code == 401
 
@@ -195,7 +195,7 @@ class TestAKeyThatMustNotAuthenticate:
         await db_session.execute(update(User).where(User.id == test_user["id"]).values(is_deleted=True))
         await db_session.commit()
 
-        response = await client.get("/api/v1/auth/me", headers=_with(key))
+        response = await client.get("/api/auth/me", headers=_with(key))
 
         assert response.status_code == 401
 
@@ -208,7 +208,7 @@ class TestAKeyThatMustNotAuthenticate:
         await db_session.commit()
 
         with caplog.at_level(logging.DEBUG):
-            response = await client.get("/api/v1/auth/me", headers=_with(key))
+            response = await client.get("/api/auth/me", headers=_with(key))
 
         assert response.status_code == 401
         warned = [record for record in caplog.records if record.levelno == logging.WARNING]
@@ -217,9 +217,9 @@ class TestAKeyThatMustNotAuthenticate:
 
     async def test_a_route_that_answers_anonymous_callers_still_refuses_it(self, client: AsyncClient):
         """A credential that is present and wrong is an attack signal, not an absent one."""
-        anonymous = await client.get("/api/v1/auth/check-auth")
+        anonymous = await client.get("/api/auth/check-auth")
 
-        response = await client.get("/api/v1/auth/check-auth", headers={API_KEY_HEADER: "not-a-key"})
+        response = await client.get("/api/auth/check-auth", headers={API_KEY_HEADER: "not-a-key"})
 
         assert anonymous.status_code == 200
         assert anonymous.json()["authenticated"] is False

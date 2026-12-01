@@ -47,7 +47,7 @@ async def test_the_tier_row_comes_from_the_session_override(monkeypatch):
     monkeypatch.setattr(crud_rate_limits, "get", fake_get)
     principal = Principal(user_id=1, user=SimpleNamespace(tier_id=7), transport="session")
 
-    result = await tier_rate_limit(_request_for("/api/v1/tiers/", override_session), principal)
+    result = await tier_rate_limit(_request_for("/api/tiers/", override_session), principal)
 
     assert entered == [True]
     assert seen["db"] is _SENTINEL_DB
@@ -77,7 +77,7 @@ async def test_a_tier_without_a_row_for_the_path_declines(monkeypatch):
     monkeypatch.setattr(crud_rate_limits, "get", fake_get)
     principal = Principal(user_id=1, user=SimpleNamespace(tier_id=7), transport="session")
 
-    assert await tier_rate_limit(_request_for("/api/v1/tiers/", override_session), principal) is None
+    assert await tier_rate_limit(_request_for("/api/tiers/", override_session), principal) is None
 
 
 async def test_the_lookup_uses_the_route_template(monkeypatch):
@@ -94,11 +94,11 @@ async def test_the_lookup_uses_the_route_template(monkeypatch):
 
     monkeypatch.setattr(crud_rate_limits, "get", fake_get)
     principal = Principal(user_id=1, user=SimpleNamespace(tier_id=7), transport="session")
-    request = _request_for("/api/v1/users/alice", override_session, template="/api/v1/users/{username}")
+    request = _request_for("/api/users/alice", override_session, template="/api/users/{username}")
 
     result = await tier_rate_limit(request, principal)
 
-    assert seen["path"] == "/api/v1/users/{username}"
+    assert seen["path"] == "/api/users/{username}"
     assert result is not None
     assert (result.times, result.seconds) == (2, 3600)
 
@@ -116,7 +116,7 @@ async def test_the_lookup_ignores_soft_deleted_rows(monkeypatch):
     monkeypatch.setattr(crud_rate_limits, "get", fake_get)
     principal = Principal(user_id=1, user=SimpleNamespace(tier_id=7), transport="session")
 
-    assert await tier_rate_limit(_request_for("/api/v1/tiers/", override_session), principal) is None
+    assert await tier_rate_limit(_request_for("/api/tiers/", override_session), principal) is None
     assert seen["is_deleted"] is False
 
 
@@ -124,7 +124,7 @@ class TestWhatHoldsATierBack:
     """The guard a tier delete asks, and which rows it counts."""
 
     async def test_a_live_rate_limit_holds_the_tier(self, db_session: AsyncSession, test_tier: dict):
-        db_session.add(RateLimit(tier_id=test_tier["id"], name="live", path="/api/v1/users/", limit=2, period=3600))
+        db_session.add(RateLimit(tier_id=test_tier["id"], name="live", path="/api/users/", limit=2, period=3600))
         await db_session.commit()
 
         refusal = await rate_limits_reference_tier(test_tier, db_session)
@@ -133,7 +133,7 @@ class TestWhatHoldsATierBack:
         assert "rate limits" in refusal
 
     async def test_a_soft_deleted_rate_limit_does_not(self, db_session: AsyncSession, test_tier: dict):
-        db_session.add(RateLimit(tier_id=test_tier["id"], name="gone", path="/api/v1/users/", limit=2, period=3600))
+        db_session.add(RateLimit(tier_id=test_tier["id"], name="gone", path="/api/users/", limit=2, period=3600))
         await db_session.commit()
         await crud_rate_limits.delete(db=db_session, name="gone")
 

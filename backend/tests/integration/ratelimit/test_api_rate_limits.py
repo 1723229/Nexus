@@ -80,7 +80,7 @@ async def test_disabling_rate_limits_lets_every_request_through(client: AsyncCli
 
 async def test_a_path_parameter_does_not_hand_out_a_fresh_budget(client: AsyncClient, limits: dict):
     """Every value of a path parameter is the same route, so they share one allowance."""
-    responses = [(await client.get(f"/api/v1/users/{name}", headers=limits)).status_code for name in "abcd"]
+    responses = [(await client.get(f"/api/users/{name}", headers=limits)).status_code for name in "abcd"]
 
     assert responses[3] == 429
 
@@ -99,13 +99,13 @@ class TestTheHeadersOnAPasswordChange:
 
     async def test_a_wrong_password_reports_the_budget(self, client: AsyncClient, test_user: dict, throttled: None):
         login = await client.post(
-            "/api/v1/auth/login",
+            "/api/auth/login",
             data={"username": test_user["username"], "password": test_user["password"]},
         )
         assert login.status_code == 200
 
         refused = await client.post(
-            "/api/v1/auth/change-password",
+            "/api/auth/change-password",
             json={"current_password": "WrongPassword1!", "new_password": "An0therPassword!"},
             headers={"X-CSRF-Token": login.json()["csrf_token"]},
         )

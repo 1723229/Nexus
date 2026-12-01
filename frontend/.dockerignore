@@ -1,0 +1,10 @@
+node_modules
+dist
+coverage
+playwright-report
+playwright-artifacts
+test-results
+junit.xml
+tsconfig.tsbuildinfo
+*.log
+.git

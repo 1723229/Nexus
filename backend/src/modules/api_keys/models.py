@@ -18,10 +18,10 @@ from ...infrastructure.database.session import Base
 class APIKey(Base, TimestampMixin):
     """API key for programmatic access."""
 
-    __tablename__ = "api_keys"
+    __tablename__ = "user_api_keys"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True, init=False)
-    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("user.id"), index=True)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("user_accounts.id"), index=True)
     name: Mapped[str] = mapped_column(String(100))
     key_hash: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     key_prefix: Mapped[str] = mapped_column(String(20))
@@ -35,20 +35,20 @@ class APIKey(Base, TimestampMixin):
     key_metadata: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
 
     __table_args__ = (
-        Index("idx_api_keys_user_active", "user_id", "is_active"),
-        Index("idx_api_keys_prefix", "key_prefix"),
-        Index("idx_api_keys_expires_at", "expires_at"),
+        Index("idx_user_api_keys_user_active", "user_id", "is_active"),
+        Index("idx_user_api_keys_prefix", "key_prefix"),
+        Index("idx_user_api_keys_expires_at", "expires_at"),
     )
 
 
 class KeyUsage(Base, TimestampMixin):
     """API key usage tracking for analytics and billing."""
 
-    __tablename__ = "key_usage"
+    __tablename__ = "user_api_key_usage"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True, init=False)
-    api_key_id: Mapped[int] = mapped_column(Integer, ForeignKey("api_keys.id", ondelete="CASCADE"), index=True)
-    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("user.id"), index=True)
+    api_key_id: Mapped[int] = mapped_column(Integer, ForeignKey("user_api_keys.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("user_accounts.id"), index=True)
     endpoint: Mapped[str] = mapped_column(String(255))
     method: Mapped[str] = mapped_column(String(10))
     status_code: Mapped[int] = mapped_column(Integer)
@@ -61,9 +61,9 @@ class KeyUsage(Base, TimestampMixin):
     usage_metadata: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
 
     __table_args__ = (
-        Index("idx_key_usage_key_created", "api_key_id", "created_at"),
-        Index("idx_key_usage_user_created", "user_id", "created_at"),
-        Index("idx_key_usage_endpoint", "endpoint"),
-        Index("idx_key_usage_status", "status_code"),
-        Index("idx_key_usage_created", "created_at"),
+        Index("idx_user_api_key_usage_key_created", "api_key_id", "created_at"),
+        Index("idx_user_api_key_usage_user_created", "user_id", "created_at"),
+        Index("idx_user_api_key_usage_endpoint", "endpoint"),
+        Index("idx_user_api_key_usage_status", "status_code"),
+        Index("idx_user_api_key_usage_created", "created_at"),
     )

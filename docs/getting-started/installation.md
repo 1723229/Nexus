@@ -34,35 +34,33 @@ Docker Compose handles every service for you (Postgres + Redis + the app).
     uv sync --all-packages --all-extras
     ```
 
-3. **Generate the compose file**:
+3. **Pick how to run it**:
 
-    ```bash
-    uv run --no-sync bp deploy generate local
-    ```
-
-    `docker-compose.yml` is written at the repo root and is not committed, because the stack
-    you want depends on how you deploy. `local` is the hot-reload stack: API, Taskiq worker,
-    scheduler, Postgres and Redis. The other modes are `prod` and `nginx`, covered in
-    [CLI → Commands](../cli/commands.md).
+    The Docker stack lives in `deploy/` and pulls prebuilt images from your private registry;
+    `deploy/scripts/build-push.sh` builds and pushes them. See `deploy/README.md` for the full
+    install, update, backup and restore flow. For local development without Docker, follow
+    the manual installation below.
 
 4. **Set up the environment file**:
 
     ```bash
     cp backend/.env.example backend/.env
-    # Edit backend/.env: set SECRET_KEY (`uv run --no-sync bp env gen-secret` prints one),
+    # Edit backend/.env: set SECRET_KEY (`openssl rand -hex 32` prints one),
     # change ADMIN_PASSWORD and the default DB password.
     ```
 
-5. **Bring up the stack**, from the repo root:
+5. **Bring up the stack** on a server, from `deploy/`:
 
     ```bash
-    docker compose up
+    cd deploy
+    ./scripts/install.sh --registry harbor.example.com --namespace nexus --tag 0.1.0
+    docker compose ps
     ```
 
 6. **Verify it's running**:
 
     ```bash
-    curl http://localhost:8000/health
+    curl http://localhost/health/ready
     ```
 
 ### What Gets Installed
@@ -128,7 +126,7 @@ For development on your host machine. You provide PostgreSQL and Redis yourself.
     cd fastapi-boilerplate
     ```
 
-    The repo is a [uv workspace](https://docs.astral.sh/uv/concepts/projects/workspaces/) — the deployable application lives in `backend/` and the developer CLI (`bp`) lives in `cli/`. Both share a single virtual environment at the repo root.
+    The repo is a [uv workspace](https://docs.astral.sh/uv/concepts/projects/workspaces/) — the deployable application lives in `backend/`, and the repo root holds the shared virtual environment.
 
 2. **Install Python dependencies**:
 
@@ -136,22 +134,17 @@ For development on your host machine. You provide PostgreSQL and Redis yourself.
     uv sync --all-packages --all-extras
     ```
 
-    This syncs the whole workspace — backend, CLI, and dev tools — into one `.venv/` at the repo root. From here on, `uv run --no-sync <cmd>` works from any subdirectory; the flag skips uv's implicit sync, so a command starts immediately and leaves the environment and the lockfile alone. Re-running a plain `uv sync` without `--all-extras` is what removes ruff, mypy and pytest again.
+    This syncs the whole workspace — the backend and its dev tools — into one `.venv/` at the repo root. From here on, `uv run --no-sync <cmd>` works from any subdirectory; the flag skips uv's implicit sync, so a command starts immediately and leaves the environment and the lockfile alone. Re-running a plain `uv sync` without `--all-extras` is what removes ruff, mypy and pytest again.
 
 3. **Set up environment variables**:
 
     ```bash
     cp backend/.env.example backend/.env
     # Edit backend/.env: point POSTGRES_SERVER and CACHE_REDIS_HOST at localhost,
-    # set a strong SECRET_KEY (or run `uv run --no-sync bp env gen-secret`), etc.
+    # set a strong SECRET_KEY (`openssl rand -hex 32` prints one), etc.
     ```
 
-    The CLI ships a few helpers for this step — see [CLI → Commands](../cli/commands.md):
-
-    ```bash
-    uv run --no-sync bp env gen-secret      # print a fresh SECRET_KEY
-    uv run --no-sync bp env validate        # audit the .env against the production validator
-    ```
+    With `ENVIRONMENT=production` the app audits these settings at startup (`PRODUCTION_SECURITY_VALIDATION_ENABLED`).
 
 4. **Set up PostgreSQL** (if not already configured):
 

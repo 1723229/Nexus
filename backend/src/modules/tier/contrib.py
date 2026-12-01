@@ -19,7 +19,7 @@ class UserTierColumns(MappedAsDataclass):
 
     tier_id: Mapped[int | None] = mapped_column(
         Integer,
-        ForeignKey("tiers.id"),
+        ForeignKey("user_tiers.id"),
         index=True,
         default=None,
         kw_only=True,

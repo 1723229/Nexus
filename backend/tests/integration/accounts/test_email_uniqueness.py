@@ -18,7 +18,7 @@ def _user(username: str, email: str) -> User:
 
 async def test_the_index_is_built_with_the_tables(test_db_engine):
     async with test_db_engine.connect() as connection:
-        indexes = await connection.run_sync(lambda sync: inspect(sync).get_indexes("user"))
+        indexes = await connection.run_sync(lambda sync: inspect(sync).get_indexes("user_accounts"))
 
     built = next((index for index in indexes if index["name"] == INDEX), None)
 

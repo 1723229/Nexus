@@ -39,25 +39,25 @@ class TestApiRateLimitKey:
     def test_signed_in_callers_are_keyed_by_user_and_path(self):
         principal = Principal(user_id=42, transport="session")
 
-        assert dependency.api_rate_limit_key(_request("/api/v1/tiers/"), principal) == "user:42:/api/v1/tiers/"
+        assert dependency.api_rate_limit_key(_request("/api/tiers/"), principal) == "user:42:/api/tiers/"
 
     def test_anonymous_callers_are_keyed_by_ip_and_path(self):
-        assert dependency.api_rate_limit_key(_request("/api/v1/tiers/"), None) == "ip:203.0.113.7:/api/v1/tiers/"
+        assert dependency.api_rate_limit_key(_request("/api/tiers/"), None) == "ip:203.0.113.7:/api/tiers/"
 
     def test_different_paths_get_different_budgets(self):
         principal = Principal(user_id=42, transport="session")
 
-        assert dependency.api_rate_limit_key(_request("/api/v1/tiers/"), principal) != dependency.api_rate_limit_key(
-            _request("/api/v1/rate-limits/"), principal
+        assert dependency.api_rate_limit_key(_request("/api/tiers/"), principal) != dependency.api_rate_limit_key(
+            _request("/api/rate-limits/"), principal
         )
 
     def test_ipv6_callers_are_keyed_by_their_network(self, monkeypatch):
         """Rotating addresses inside one /64 must not mint fresh budgets."""
         monkeypatch.setattr(settings, "TRUSTED_PROXY_HOPS", 0)
 
-        key = dependency.api_rate_limit_key(_request("/api/v1/tiers/", "2001:db8:1:2:3:4:5:6"), None)
+        key = dependency.api_rate_limit_key(_request("/api/tiers/", "2001:db8:1:2:3:4:5:6"), None)
 
-        assert key == "ip:2001:db8:1:2::/64:/api/v1/tiers/"
+        assert key == "ip:2001:db8:1:2::/64:/api/tiers/"
 
 
 class TestResolveApiRateLimit:

@@ -143,7 +143,7 @@ GUARDED_ROUTES = [
     route
     for route in app.routes
     if isinstance(route, APIRoute) and route.body_field is not None and not route.path.endswith("/auth/login")
-    if route.path.startswith("/api/v1/auth/")
+    if route.path.startswith("/api/auth/")
 ]
 """The account routes that take a body, which is where the library's own models are."""
 
@@ -151,9 +151,9 @@ GUARDED_ROUTES = [
 def test_the_project_mounts_a_route_with_a_body_from_the_library():
     """The sweep below says nothing where nothing is mounted."""
     assert {route.path for route in GUARDED_ROUTES} >= {
-        "/api/v1/auth/change-password",
-        "/api/v1/auth/email/verify-confirm",
-        "/api/v1/auth/password/reset-confirm",
+        "/api/auth/change-password",
+        "/api/auth/email/verify-confirm",
+        "/api/auth/password/reset-confirm",
     }
 
 

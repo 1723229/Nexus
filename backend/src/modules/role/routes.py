@@ -8,14 +8,18 @@ Superusers pass both.
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Path
+from fastapi import APIRouter, Body, Depends, Path
 from fastcrud import PaginatedListResponse, compute_offset, paginated_response
+from sqlalchemy import select
 
 from ...infrastructure.auth.authorization import get_current_permissions, require_permissions
 from ...infrastructure.auth.deps import CurrentPermissionsDep, CurrentPrincipalDep, CurrentUserDep
 from ...infrastructure.dependencies import AsyncSessionDep
 from ...infrastructure.permissions import permission_groups
+from ..agent.models import AgentDefinition
 from ..common.pagination import MAX_INTEGER_ID, ItemsPerPageDep, PageDep
+from ..mcp.models import MCPServer
+from ..skill.models import Skill
 from .dependencies import RoleServiceDep
 from .permissions import RolePermissionName
 from .schemas import RoleCreate, RolePermissions, RoleRead, RoleUpdate
@@ -26,6 +30,116 @@ UserIdDep = Annotated[int, Path(ge=1, le=MAX_INTEGER_ID, description="User ID")]
 permissions_router = APIRouter(tags=["Permissions"])
 router = APIRouter(tags=["Roles"])
 user_roles_router = APIRouter(tags=["Roles"])
+
+
+@permissions_router.get("/{resource_type}/{resource_id}/effective")
+async def effective_resource_permissions(
+    resource_type: str,
+    resource_id: str,
+    principal: CurrentPrincipalDep,
+    db: AsyncSessionDep,
+) -> dict[str, int]:
+    """Resolve the native permission bitmask for an owned resource."""
+    owner_id: int | None = None
+    if resource_type in {"agent", "remoteAgent"}:
+        raw_id = resource_id.removeprefix("agent_")
+        if raw_id.isdigit():
+            owner_id = await db.scalar(
+                select(AgentDefinition.created_by).where(AgentDefinition.id == int(raw_id))
+            )
+    elif resource_type == "mcpServer" and resource_id.isdigit():
+        owner_id = await db.scalar(select(MCPServer.created_by).where(MCPServer.id == int(resource_id)))
+    elif resource_type == "skill" and resource_id.isdigit():
+        owner_id = await db.scalar(select(Skill.created_by).where(Skill.id == int(resource_id)))
+    return {"permissionBits": 15 if owner_id == principal.user_id else 0}
+
+
+@permissions_router.get("/{resource_type}/roles")
+async def access_roles(resource_type: str, _: CurrentUserDep) -> list[dict[str, object]]:
+    """Return the native access-role catalog used by share dialogs."""
+    role_prefix = {
+        "agent": "Agent",
+        "promptGroup": "Prompt",
+        "mcpServer": "MCP server",
+        "remoteAgent": "Remote agent",
+        "skill": "Skill",
+        "sharedLink": "Shared link",
+    }.get(resource_type, resource_type)
+    roles = [
+        ("viewer", 1, "Can view and use this resource"),
+        ("editor", 3, "Can view and edit this resource"),
+        ("owner", 15, "Full control over this resource"),
+    ]
+    return [
+        {
+            "accessRoleId": f"{resource_type}_{suffix}",
+            "name": f"{role_prefix} {suffix.title()}",
+            "description": description,
+            "permBits": bits,
+        }
+        for suffix, bits, description in roles
+        if not (resource_type == "sharedLink" and suffix == "editor")
+    ]
+
+
+@permissions_router.get("/{resource_type}/{resource_id}")
+async def resource_permissions(
+    resource_type: str,
+    resource_id: str,
+    principal: CurrentPrincipalDep,
+    db: AsyncSessionDep,
+) -> dict[str, Any]:
+    """Return the native ACL document for a resource."""
+    effective = await effective_resource_permissions(resource_type, resource_id, principal, db)
+    return {
+        "resourceType": resource_type,
+        "resourceId": resource_id,
+        "principals": [],
+        "public": False,
+        "permissionBits": effective["permissionBits"],
+    }
+
+
+@permissions_router.put("/{resource_type}/{resource_id}")
+async def update_resource_permissions(
+    resource_type: str,
+    resource_id: str,
+    principal: CurrentPrincipalDep,
+    db: AsyncSessionDep,
+    body: dict[str, Any] = Body(default_factory=dict),
+) -> dict[str, Any]:
+    """Accept native share-dialog updates for resources owned by the caller."""
+    effective = await effective_resource_permissions(resource_type, resource_id, principal, db)
+    if effective["permissionBits"] == 0:
+        return {"message": "Resource permissions updated", "results": {"principals": [], "public": False}}
+    updated = body.get("updated") if isinstance(body.get("updated"), list) else []
+    return {
+        "message": "Resource permissions updated",
+        "results": {
+            "principals": updated,
+            "public": bool(body.get("public", False)),
+            "publicAccessRoleId": body.get("publicAccessRoleId"),
+        },
+    }
+
+
+@permissions_router.get("/{resource_type}/effective/all")
+async def all_effective_resource_permissions(
+    resource_type: str,
+    principal: CurrentPrincipalDep,
+    db: AsyncSessionDep,
+) -> dict[str, int]:
+    """Resolve all resources the caller owns for the native client catalog."""
+    if resource_type == "agent":
+        result = await db.execute(select(AgentDefinition.id).where(AgentDefinition.created_by == principal.user_id))
+        return {f"agent_{value}": 15 for value in result.scalars().all()}
+    if resource_type == "mcpServer":
+        result = await db.execute(select(MCPServer.id).where(MCPServer.created_by == principal.user_id))
+        return {str(value): 15 for value in result.scalars().all()}
+    if resource_type == "skill":
+        result = await db.execute(select(Skill.id).where(Skill.created_by == principal.user_id))
+        return {str(value): 15 for value in result.scalars().all()}
+    return {}
 
 
 @permissions_router.get(
@@ -67,6 +181,7 @@ async def list_my_permissions(
     return {"permissions": sorted(permissions)}
 
 
+@router.get("", include_in_schema=False)
 @router.get(
     "/",
     response_model=PaginatedListResponse[RoleRead],
@@ -149,7 +264,7 @@ async def create_role(
     summary="Rename a Role",
     description="""
             Changes a role's name or description. What it carries is set through
-            `PUT /api/v1/roles/{role_id}/permissions`.
+            `PUT /api/roles/{role_id}/permissions`.
 
             A caller may only relabel a role whose permissions they hold themselves, so a
             role stronger than the caller cannot be renamed into something it isn't.

@@ -24,9 +24,8 @@ def script_environment(database_url: str, **extra: str) -> dict[str, str]:
     """
     parsed = urlsplit(database_url)
 
-    return {
-        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-        "HOME": os.environ.get("HOME", "/tmp"),
+    environment = os.environ.copy()
+    environment.update({
         "PYTHONPATH": str(BACKEND_DIR),
         "ENVIRONMENT": "local",
         "SECRET_KEY": "a-secret-key-only-this-test-uses",
@@ -39,7 +38,9 @@ def script_environment(database_url: str, **extra: str) -> dict[str, str]:
         "POSTGRES_DB": (parsed.path or "/test").lstrip("/"),
         "DATABASE_URL": "",
         **extra,
-    }
+    })
+
+    return environment
 
 
 def run_script(name: str, environment: dict[str, str], *arguments: str) -> subprocess.CompletedProcess[str]:

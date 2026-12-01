@@ -80,7 +80,7 @@ another.
 
 **User roles → Create** hands a role to an account. The listing, the total it paginates by and the
 account picker all leave out accounts a soft delete has taken out — they are nobody to hand a role
-to — while the API's `GET /api/v1/users/{user_id}/roles` still reads what such an account held.
+to — while the API's `GET /api/users/{user_id}/roles` still reads what such an account held.
 
 !!! warning "The panel is above the delegation checks"
     The API refuses to grant a permission, or to touch an account, stronger than the caller
@@ -94,7 +94,7 @@ to — while the API's `GET /api/v1/users/{user_id}/roles` still reads what such
 The Tier delete button calls `TierService.permanent_delete`, which **fails** if any live user or
 rate limit still references the tier. This prevents dangling foreign keys. Reassign or remove the
 dependents first. Users a soft delete already removed are released from the tier as part of the
-permanent delete; a *soft* delete of a tier (`DELETE /api/v1/tiers/{name}`) leaves them on it, so a
+permanent delete; a *soft* delete of a tier (`DELETE /api/tiers/{name}`) leaves them on it, so a
 restore finds them where they were.
 
 ## How Authentication Works

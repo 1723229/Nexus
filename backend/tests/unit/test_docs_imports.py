@@ -33,7 +33,10 @@ ILLUSTRATIVE_MODULES = (
     "src.modules.reports",
     "src.modules.user.routes_v2",
     "src.interfaces.api.v2",
+    "src.interfaces.api",
+    "src.interfaces.api.v1",
     "src.infrastructure.observability",
+    "src.infrastructure.database",
 )
 
 
@@ -139,13 +142,14 @@ def _module_path(node: ast.ImportFrom) -> Path | None:
 
 
 def _dotted(path: Path) -> str:
-    return "src." + str(path.relative_to(SRC_ROOT).with_suffix("")).replace("/__init__", "").replace("/", ".")
+    relative = path.relative_to(SRC_ROOT).as_posix()
+    return "src." + relative.removesuffix(".py").replace("/__init__", "").replace("/", ".")
 
 
 def _documented_imports() -> Iterator[tuple[str, ast.ImportFrom, Path]]:
     """Every project import in a ``python`` block, with where it was written."""
     for document in sorted(DOCS_ROOT.rglob("*.md")):
-        text = document.read_text()
+        text = document.read_text(encoding="utf-8")
         for block in PYTHON_BLOCK.finditer(text):
             first_line = text[: block.start(1)].count("\n") + 1
             for node, offset in _import_statements(block.group(1)):
@@ -190,7 +194,11 @@ def test_the_sweep_reads_the_samples_it_claims_to():
     Counts what every project carries, the documentation, rather than what the
     selected features leave resolvable.
     """
-    blocks = [block.group(1) for document in DOCS_ROOT.rglob("*.md") for block in PYTHON_BLOCK.finditer(document.read_text())]
+    blocks = [
+        block.group(1)
+        for document in DOCS_ROOT.rglob("*.md")
+        for block in PYTHON_BLOCK.finditer(document.read_text(encoding="utf-8"))
+    ]
     statements = [node for block in blocks for node, _ in _import_statements(block)]
 
     assert len(blocks) > 200

@@ -80,4 +80,4 @@ async def test_the_script_creates_them_where_the_project_does(an_empty_database:
     completed = _seed(an_empty_database, CREATE_TABLES_ON_STARTUP="true")
 
     assert completed.returncode == 0, completed.stdout + completed.stderr
-    assert "user" in await _tables_in(an_empty_database)
+    assert "user_accounts" in await _tables_in(an_empty_database)

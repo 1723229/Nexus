@@ -21,13 +21,13 @@ async def test_soft_delete_success(
     username = test_user["username"]
 
     logger.info(f"Testing soft deletion for user: {username}")
-    response = await auth_client.delete(f"/api/v1/users/{username}")
+    response = await auth_client.delete(f"/api/users/{username}")
 
     assert response.status_code == 200
     data = response.json()
     assert data["message"] == "User account deactivated"
 
-    get_response = await auth_client.get(f"/api/v1/users/{username}")
+    get_response = await auth_client.get(f"/api/users/{username}")
     assert get_response.status_code == 404
 
 
@@ -39,7 +39,7 @@ async def test_soft_delete_unauthorized(
     """Test soft deletion without authentication."""
     username = test_user["username"]
 
-    response = await client.delete(f"/api/v1/users/{username}")
+    response = await client.delete(f"/api/users/{username}")
 
     assert response.status_code == 401
     data = response.json()
@@ -54,11 +54,11 @@ async def test_soft_delete_wrong_user(
 ):
     """Test that users cannot delete other users' accounts."""
     other_user_data = generate_unique_user_data("other")
-    create_response = await client.post("/api/v1/users/", json=other_user_data)
+    create_response = await client.post("/api/users/", json=other_user_data)
     assert create_response.status_code == 201
     other_username = other_user_data["username"]
 
-    response = await auth_client.delete(f"/api/v1/users/{other_username}")
+    response = await auth_client.delete(f"/api/users/{other_username}")
 
     assert response.status_code == 403
     data = response.json()
@@ -70,7 +70,7 @@ async def test_soft_delete_nonexistent_user(
     db_session: AsyncSession,
 ):
     """Test that deleting a non-existent user returns 403 (permission is checked first)."""
-    response = await auth_client.delete("/api/v1/users/nonexistentuser")
+    response = await auth_client.delete("/api/users/nonexistentuser")
 
     assert response.status_code == 403
 
@@ -84,13 +84,13 @@ async def test_permanent_delete_success(
     username = test_user["username"]
 
     logger.info(f"Testing permanent deletion for user: {username}")
-    response = await superuser_auth_client.delete(f"/api/v1/users/db/{username}")
+    response = await superuser_auth_client.delete(f"/api/users/db/{username}")
 
     assert response.status_code == 200
     data = response.json()
     assert data["message"] == "User data anonymized in compliance with GDPR"
 
-    get_response = await superuser_auth_client.get(f"/api/v1/users/{username}")
+    get_response = await superuser_auth_client.get(f"/api/users/{username}")
     assert get_response.status_code == 404
 
 
@@ -102,7 +102,7 @@ async def test_permanent_delete_unauthorized(
     """Test that non-admin users cannot permanently delete accounts."""
     username = test_user["username"]
 
-    response = await auth_client.delete(f"/api/v1/users/db/{username}")
+    response = await auth_client.delete(f"/api/users/db/{username}")
 
     assert response.status_code == 403
     data = response.json()
@@ -119,7 +119,7 @@ async def test_permanent_delete_inactive_user(
 
     logger.info(f"Testing soft deletion for user: {username}")
 
-    response_soft_delete = await superuser_auth_client.delete(f"/api/v1/users/{username}")
+    response_soft_delete = await superuser_auth_client.delete(f"/api/users/{username}")
 
     assert response_soft_delete.status_code == 200
     data_soft = response_soft_delete.json()
@@ -127,12 +127,12 @@ async def test_permanent_delete_inactive_user(
 
     logger.info(f"Testing permanent deletion for user: {username}")
 
-    response_perma_delete = await superuser_auth_client.delete(f"/api/v1/users/db/{username}")
+    response_perma_delete = await superuser_auth_client.delete(f"/api/users/db/{username}")
     assert response_perma_delete.status_code == 200
     data_perma = response_perma_delete.json()
     assert data_perma["message"] == "User data anonymized in compliance with GDPR"
 
-    get_response = await superuser_auth_client.get(f"/api/v1/users/active-and-inactive/{username}")
+    get_response = await superuser_auth_client.get(f"/api/users/active-and-inactive/{username}")
     assert get_response.status_code == 404
 
 
@@ -141,7 +141,7 @@ async def test_permanent_delete_nonexistent_user(
     db_session: AsyncSession,
 ):
     """Test permanent deletion of non-existent user."""
-    response = await superuser_auth_client.delete("/api/v1/users/db/nonexistentuser")
+    response = await superuser_auth_client.delete("/api/users/db/nonexistentuser")
 
     assert response.status_code == 404
     data = response.json()
@@ -157,11 +157,11 @@ async def test_delete_cascade_effects(
     """Test cascade effects of user deletion."""
     username = test_user["username"]
 
-    profile = await auth_client.get(f"/api/v1/users/{username}")
+    profile = await auth_client.get(f"/api/users/{username}")
     assert profile.status_code == 200
 
-    delete_response = await auth_client.delete(f"/api/v1/users/{username}")
+    delete_response = await auth_client.delete(f"/api/users/{username}")
     assert delete_response.status_code == 200
 
-    gone = await superuser_auth_client.get(f"/api/v1/users/{username}")
+    gone = await superuser_auth_client.get(f"/api/users/{username}")
     assert gone.status_code == 404

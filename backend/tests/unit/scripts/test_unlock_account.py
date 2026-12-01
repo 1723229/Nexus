@@ -44,7 +44,7 @@ def behind_a_proxy(monkeypatch):
 
 async def _login(client: AsyncClient, identifier: str, password: str) -> int:
     response = await client.post(
-        "/api/v1/auth/login",
+        "/api/auth/login",
         data={"username": identifier, "password": password},
         headers={"X-Forwarded-For": next(_addresses)},
     )

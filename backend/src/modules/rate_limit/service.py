@@ -32,7 +32,7 @@ from .schemas import (
     RateLimitUpdateInternal,
 )
 
-TIER_FOREIGN_KEY = "fk_rate_limits_tier_id_tiers"
+TIER_FOREIGN_KEY = "fk_user_rate_limits_tier_id_user_tiers"
 """The key a rule's tier holds up, which refuses a rule for a tier that is no longer there."""
 
 

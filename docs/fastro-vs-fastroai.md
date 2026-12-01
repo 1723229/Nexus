@@ -9,7 +9,7 @@ This boilerplate - **Fastro** - is the free, open-source **foundation**: everyth
 | FastCRUD · SQLAdmin · Alembic | ✓ | ✓ |
 | Caching · rate limiting · Taskiq jobs | ✓ | ✓ |
 | Docker (local / prod / nginx) | ✓ | ✓ |
-| `bp` CLI - scaffolding, env audit, plugins | ✓ |  |
+| `deploy/` - install, update, backup, restore scripts | ✓ |  |
 | **Payments** - Stripe: subscriptions, credits, discounts, webhooks |  | ✓ |
 | **Entitlements** - feature gating by plan/tier |  | ✓ |
 | **Transactional email** & notifications |  | ✓ |

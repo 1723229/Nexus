@@ -18,8 +18,8 @@ async def test_a_superusers_key_cannot_read_another_accounts_tier_or_limits(
     """Both routes read the acting credential's flag, not the account's row."""
     key = await key_for(db_session, test_superuser["id"], "user.read", held=frozenset({"user.read"}))
 
-    tier = await client.get(f"/api/v1/users/{test_user['username']}/tier", headers=with_key(key))
-    limits = await client.get(f"/api/v1/users/{test_user['username']}/rate-limits", headers=with_key(key))
+    tier = await client.get(f"/api/users/{test_user['username']}/tier", headers=with_key(key))
+    limits = await client.get(f"/api/users/{test_user['username']}/rate-limits", headers=with_key(key))
 
     assert tier.status_code == 403
     assert limits.status_code == 403
@@ -29,8 +29,8 @@ async def test_the_superusers_own_session_can_read_them(client: AsyncClient, tes
     """The control."""
     await sign_in(client, test_superuser)
 
-    tier = await client.get(f"/api/v1/users/{test_user['username']}/tier")
-    limits = await client.get(f"/api/v1/users/{test_user['username']}/rate-limits")
+    tier = await client.get(f"/api/users/{test_user['username']}/tier")
+    limits = await client.get(f"/api/users/{test_user['username']}/rate-limits")
 
     assert tier.status_code == 200
     assert limits.status_code == 200

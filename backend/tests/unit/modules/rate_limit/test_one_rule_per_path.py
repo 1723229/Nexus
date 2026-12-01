@@ -16,7 +16,7 @@ from src.modules.rate_limit.service import RateLimitService
 from src.modules.tier.exceptions import TierNotFoundError
 from src.modules.tier.models import Tier
 
-USERS = "/api/v1/users/"
+USERS = "/api/users/"
 
 
 @pytest.fixture
@@ -61,7 +61,7 @@ async def test_moving_a_rule_onto_a_configured_path_is_a_conflict(
     rate_limit_service: RateLimitService, db_session: AsyncSession, test_tier: dict
 ):
     db_session.add(_a_rule(test_tier["id"], "users"))
-    db_session.add(_a_rule(test_tier["id"], "tiers", path="/api/v1/tiers/"))
+    db_session.add(_a_rule(test_tier["id"], "tiers", path="/api/tiers/"))
     await db_session.commit()
 
     with pytest.raises(ResourceExistsError, match="already limits"):

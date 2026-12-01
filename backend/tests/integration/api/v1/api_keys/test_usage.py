@@ -22,7 +22,7 @@ from src.modules.user.service import UserService
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("usage_through_the_test_database")]
 
-READABLE = "/api/v1/auth/me"
+READABLE = "/api/auth/me"
 
 
 async def _key(db_session: AsyncSession, user_id: int, *, held: frozenset[str] = frozenset(), **fields: Any) -> dict[str, Any]:
@@ -141,7 +141,7 @@ class TestTheUsageRow:
         """
         key = await _key(db_session, test_user["id"])
 
-        refused = await client.get("/api/v1/users/", headers=_with(key))
+        refused = await client.get("/api/users/", headers=_with(key))
 
         assert refused.status_code == 403
         assert [row.status_code for row in await _rows(db_session, key["id"])] == [403]
@@ -158,14 +158,14 @@ class TestTheUsageRow:
         """
         key = await _key(db_session, test_user["id"])
 
-        refused = await client.get("/api/v1/api-keys/", headers=_with(key))
+        refused = await client.get("/api/api-keys/", headers=_with(key))
 
         assert refused.status_code == 401
 
     async def test_a_session_request_records_nothing(
         self, client: AsyncClient, db_session: AsyncSession, test_user: dict, fresh_login_lockout
     ):
-        await client.post("/api/v1/auth/login", data={"username": test_user["username"], "password": test_user["password"]})
+        await client.post("/api/auth/login", data={"username": test_user["username"], "password": test_user["password"]})
 
         answered = await client.get(READABLE)
 
@@ -238,7 +238,7 @@ class TestARowForEveryAnswer:
         monkeypatch.setattr(UserService, "get_paginated", explode)
         key = await _key(db_session, test_superuser["id"], permissions=["user.read"], held=frozenset({"user.read"}))
 
-        answered = await client.get("/api/v1/users/", headers=_with(key))
+        answered = await client.get("/api/users/", headers=_with(key))
 
         assert answered.status_code == 500
         assert [row.status_code for row in await _rows(db_session, key["id"])] == [500]
@@ -274,7 +274,7 @@ class TestTheAddressRecorded:
         monkeypatch.setattr(crud_auth.runtime, "trusted_proxy_hops", 1)
         updating = frozenset({"user.update"})
         key = await _key(db_session, test_superuser["id"], held=updating, permissions=sorted(updating))
-        owned = f"/api/v1/users/{test_superuser['username']}"
+        owned = f"/api/users/{test_superuser['username']}"
 
         answered = await client.patch(owned, json={"name": "Renamed"}, headers={**_with(key), "X-Forwarded-For": "a" * 60})
 
@@ -327,7 +327,7 @@ class TestALimitStoredBeforeTheVocabulary:
         await db_session.execute(update(APIKey).where(APIKey.id == key["id"]).values(usage_limits={"requests_per_day": "1000"}))
         await db_session.commit()
 
-        listed = await auth_client.get("/api/v1/api-keys/")
+        listed = await auth_client.get("/api/api-keys/")
 
         assert listed.status_code == 200
         assert [entry["usage_limits"] for entry in listed.json()["data"]] == [{"requests_per_day": "1000"}]
@@ -373,7 +373,7 @@ class TestTheUsageLimits:
         key = await _key(db_session, test_user["id"], usage_limits={"requests_per_minute": 1})
         await client.get(READABLE, headers=_with(key))
 
-        unthrottled = await client.get("/api/v1/auth/check-auth", headers=_with(key))
+        unthrottled = await client.get("/api/auth/check-auth", headers=_with(key))
 
         assert unthrottled.status_code == 429
 

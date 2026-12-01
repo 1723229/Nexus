@@ -102,7 +102,7 @@ This boilerplate uses **server-side sessions** with HTTP-only cookies — no JWT
 #### 1. Log In
 
 ```bash
-curl -X POST "http://localhost:8000/api/v1/auth/login" \
+curl -X POST "http://localhost:8000/api/auth/login" \
   -H "Content-Type: application/x-www-form-urlencoded" \
   -d "username=admin&password=your_admin_password" \
   -c cookies.txt
@@ -119,13 +119,13 @@ Response sets an HTTP-only `session_id` cookie and returns a CSRF token:
 #### 2. Get the Current User
 
 ```bash
-curl http://localhost:8000/api/v1/users/me -b cookies.txt
+curl http://localhost:8000/api/users/me -b cookies.txt
 ```
 
 #### 3. Create a New User
 
 ```bash
-curl -X POST "http://localhost:8000/api/v1/users/" \
+curl -X POST "http://localhost:8000/api/users/" \
   -H "Content-Type: application/json" \
   -d '{
     "name": "John Doe",
@@ -140,7 +140,7 @@ curl -X POST "http://localhost:8000/api/v1/users/" \
 #### 4. Check Auth Status
 
 ```bash
-curl http://localhost:8000/api/v1/auth/check-auth -b cookies.txt
+curl http://localhost:8000/api/auth/check-auth -b cookies.txt
 ```
 
 Returns `{"authenticated": true, "user": {...}, "session": {...}}` when logged in.
@@ -148,7 +148,7 @@ Returns `{"authenticated": true, "user": {...}, "session": {...}}` when logged i
 #### 5. Log Out
 
 ```bash
-curl -X POST "http://localhost:8000/api/v1/auth/logout" -b cookies.txt -c cookies.txt
+curl -X POST "http://localhost:8000/api/auth/logout" -b cookies.txt -c cookies.txt
 ```
 
 ### API Keys
@@ -156,7 +156,7 @@ curl -X POST "http://localhost:8000/api/v1/auth/logout" -b cookies.txt -c cookie
 For programmatic access (machine-to-machine clients), create an API key while logged in:
 
 ```bash
-curl -X POST "http://localhost:8000/api/v1/api-keys/" \
+curl -X POST "http://localhost:8000/api/api-keys/" \
   -H "Content-Type: application/json" \
   -b cookies.txt \
   -d '{
@@ -171,26 +171,26 @@ curl -X POST "http://localhost:8000/api/v1/api-keys/" \
 Call with it in the `X-API-Key` header, which authenticates the request as the key's owner:
 
 ```bash
-curl http://localhost:8000/api/v1/auth/me -H "X-API-Key: fai_..."
+curl http://localhost:8000/api/auth/me -H "X-API-Key: fai_..."
 ```
 
 List your keys:
 
 ```bash
-curl http://localhost:8000/api/v1/api-keys/ -b cookies.txt
+curl http://localhost:8000/api/api-keys/ -b cookies.txt
 ```
 
 ### Tiers and Rate Limits
 
 ```bash
 # List tiers
-curl http://localhost:8000/api/v1/tiers/
+curl http://localhost:8000/api/tiers/
 
 # Get a tier by name
-curl http://localhost:8000/api/v1/tiers/free
+curl http://localhost:8000/api/tiers/free
 
 # List rate limits
-curl http://localhost:8000/api/v1/rate-limits/
+curl http://localhost:8000/api/rate-limits/
 ```
 
 ### Caching
@@ -198,8 +198,8 @@ curl http://localhost:8000/api/v1/rate-limits/
 Repeat a request twice and watch the timing — the second one should hit Redis:
 
 ```bash
-curl http://localhost:8000/api/v1/users/johndoe -b cookies.txt -w "\nTime: %{time_total}s\n"
-curl http://localhost:8000/api/v1/users/johndoe -b cookies.txt -w "\nTime: %{time_total}s\n"
+curl http://localhost:8000/api/users/johndoe -b cookies.txt -w "\nTime: %{time_total}s\n"
+curl http://localhost:8000/api/users/johndoe -b cookies.txt -w "\nTime: %{time_total}s\n"
 ```
 
 ### Background Tasks (Taskiq)

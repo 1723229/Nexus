@@ -102,7 +102,7 @@ async def get_widget(
     return widget
 ```
 
-Register the router in `interfaces/api/v1/__init__.py`:
+Register the router in `interfaces/api/__init__.py`:
 
 ```python
 from ....modules.widgets.routes import router as widgets_router
@@ -110,7 +110,7 @@ from ....modules.widgets.routes import router as widgets_router
 router.include_router(widgets_router, prefix="/widgets")
 ```
 
-The endpoint is now live at `GET /api/v1/widgets/{widget_id}`.
+The endpoint is now live at `GET /api/widgets/{widget_id}`.
 
 ## Common Patterns
 
@@ -306,7 +306,7 @@ The permission names must be registered in the `role` module's registry, or `req
 
 ### API Key Authentication
 
-For machine-to-machine clients, see [Authentication](../authentication/index.md). API keys are managed via the `/api/v1/api-keys/*` endpoints in `modules/api_keys/routes.py`.
+For machine-to-machine clients, see [Authentication](../authentication/index.md). API keys are managed via the `/api/api-keys/*` endpoints in `modules/api_keys/routes.py`.
 
 ## Path & Query Parameters
 
@@ -468,7 +468,7 @@ __all__ = [..., "Widget"]
 
 ### 4. Mount the Router
 
-In `backend/src/interfaces/api/v1/__init__.py`:
+In `backend/src/interfaces/api/__init__.py`:
 
 ```python
 from ....modules.widgets.routes import router as widgets_router
@@ -487,7 +487,7 @@ uv run --no-sync alembic upgrade head
 ### 6. Test
 
 ```bash
-curl http://localhost:8000/api/v1/widgets/
+curl http://localhost:8000/api/widgets/
 ```
 
 Your routes are now visible in `/docs`.
@@ -506,5 +506,5 @@ Your routes are now visible in `/docs`.
 
 - **[Pagination](pagination.md)** — Paginate list endpoints with `PaginatedListResponse`
 - **[Exceptions](exceptions.md)** — The full exception model
-- **[API Versioning](versioning.md)** — How `/api/v1/` is wired and how to add `/api/v2/`
+- **[API Versioning](versioning.md)** — How `/api/` is wired and how to add `/api/v2/`
 - **[CRUD Operations](../database/crud.md)** — The data layer below your service

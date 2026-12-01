@@ -12,6 +12,7 @@ This guide covers all aspects of working with the FastAPI Boilerplate:
 - **[Configuration](configuration/index.md)** - Configure your application for different environments
 
 ### Core Components
+- **[Platform Core](platform-core.md)** - Teams, projects, agents, conversations, ACP runs, MCP, skills, files, schedules and notifications
 
 ### Database Operations
 - **[Database Overview](database/index.md)** - Understand the data layer architecture

@@ -65,6 +65,12 @@ class TestSettings:
         assert hasattr(settings, "DATABASE_URL")
         assert hasattr(settings, "SECRET_KEY")
 
+    def test_acp_provider_settings_default_to_dsh(self):
+        settings = Settings()
+
+        assert settings.ACP_DEFAULT_PROVIDER == "dsh"
+        assert settings.ACP_ENABLED_PROVIDERS == "dsh"
+
     def test_get_settings_singleton(self):
         """Test that get_settings returns the same instance."""
         settings1 = get_settings()

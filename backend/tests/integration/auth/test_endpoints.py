@@ -32,7 +32,7 @@ pytestmark = pytest.mark.usefixtures("fresh_login_lockout")
 async def test_a_username_carrying_a_nul_is_refused(client: AsyncClient, caplog):
     """The identifier reaches a query Postgres refuses outright, so this answered 500."""
     with caplog.at_level(logging.WARNING):
-        response = await client.post("/api/v1/auth/login", data={"username": "a\x00b", "password": "x"})
+        response = await client.post("/api/auth/login", data={"username": "a\x00b", "password": "x"})
 
     assert response.status_code == 422
     assert not [record for record in caplog.records if record.levelno >= logging.ERROR]
@@ -42,7 +42,7 @@ async def test_a_username_carrying_a_nul_is_refused(client: AsyncClient, caplog)
 async def test_a_password_carrying_a_nul_is_refused(client: AsyncClient, test_user: dict):
     """No stored password can hold one, since the schemas refuse it at signup."""
     response = await client.post(
-        "/api/v1/auth/login",
+        "/api/auth/login",
         data={"username": test_user["username"], "password": f"{test_user['password']}\x00"},
     )
 
@@ -57,7 +57,7 @@ async def test_login_success(client: AsyncClient, test_user: dict):
     test DB, create_session on the in-memory backend, set_session_cookies).
     """
     response = await client.post(
-        "/api/v1/auth/login",
+        "/api/auth/login",
         data={"username": test_user["username"], "password": test_user["password"]},
     )
 
@@ -70,7 +70,7 @@ async def test_login_success(client: AsyncClient, test_user: dict):
 async def test_login_wrong_password(client: AsyncClient, test_user: dict):
     """An incorrect password is rejected with 401."""
     response = await client.post(
-        "/api/v1/auth/login",
+        "/api/auth/login",
         data={"username": test_user["username"], "password": "wrong-password"},
     )
 
@@ -81,13 +81,13 @@ async def test_login_wrong_password(client: AsyncClient, test_user: dict):
 async def test_login_then_logout(client: AsyncClient, test_user: dict):
     """Logging in then logging out (echoing the CSRF token) succeeds and clears the session."""
     login = await client.post(
-        "/api/v1/auth/login",
+        "/api/auth/login",
         data={"username": test_user["username"], "password": test_user["password"]},
     )
     assert login.status_code == 200
     csrf_token = login.json()["csrf_token"]
 
-    logout = await client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": csrf_token})
+    logout = await client.post("/api/auth/logout", headers={"X-CSRF-Token": csrf_token})
 
     assert logout.status_code == 200
     assert logout.json()["message"] == "Logged out successfully"
@@ -108,7 +108,7 @@ async def test_check_auth_authenticated(client: AsyncClient):
         app.dependency_overrides[get_optional_principal] = lambda: Principal(user_id=1, metadata={"session_id": "test-session"})
 
         with patch("src.modules.user.crud.crud_users.get", return_value=mock_user):
-            response = await client.get("/api/v1/auth/check-auth")
+            response = await client.get("/api/auth/check-auth")
 
         assert response.status_code == 200
         body = response.json()
@@ -128,7 +128,7 @@ async def test_check_auth_not_authenticated(client: AsyncClient):
     try:
         app.dependency_overrides[get_optional_principal] = lambda: None
 
-        response = await client.get("/api/v1/auth/check-auth")
+        response = await client.get("/api/auth/check-auth")
 
         assert response.status_code == 200
         assert response.json()["authenticated"] is False
@@ -145,7 +145,7 @@ async def test_check_auth_no_session_cookie_returns_unauthenticated(client: Asyn
     resolution runs against a request that carries no session cookie, proving the
     endpoint answers anonymous callers rather than raising 401.
     """
-    response = await client.get("/api/v1/auth/check-auth")
+    response = await client.get("/api/auth/check-auth")
 
     assert response.status_code == 200
     assert response.json()["authenticated"] is False
@@ -169,7 +169,7 @@ async def test_login_soft_deleted_user_rejected(client: AsyncClient, db_session:
     await db_session.commit()
 
     response = await client.post(
-        "/api/v1/auth/login",
+        "/api/auth/login",
         data={"username": "deleted_user", "password": "Password123!"},
     )
 
@@ -184,7 +184,7 @@ class TestTheDeviceList:
         async with _another_browser(test_user) as (other, other_session_id):
             own_session_id, _ = await _login(client, test_user)
 
-            listed = await client.get("/api/v1/auth/sessions")
+            listed = await client.get("/api/auth/sessions")
 
             assert listed.status_code == 200
             sessions = listed.json()
@@ -201,7 +201,7 @@ class TestTheDeviceList:
         await _clear_sessions(test_user)
         session_id, _ = await _login(client, test_user)
 
-        sessions = (await client.get("/api/v1/auth/sessions")).json()
+        sessions = (await client.get("/api/auth/sessions")).json()
 
         assert session_id not in str(sessions)
 
@@ -211,11 +211,11 @@ class TestTheDeviceList:
             _, csrf_token = await _login(client, test_user)
             handle = crud_auth.sessions.session_handle(other_session_id)
 
-            revoked = await client.delete(f"/api/v1/auth/sessions/{handle}", headers={"X-CSRF-Token": csrf_token})
+            revoked = await client.delete(f"/api/auth/sessions/{handle}", headers={"X-CSRF-Token": csrf_token})
 
             assert revoked.status_code == 200
             assert await _is_authenticated(other, other_session_id) is False
-            assert [entry["current"] for entry in (await client.get("/api/v1/auth/sessions")).json()] == [True]
+            assert [entry["current"] for entry in (await client.get("/api/auth/sessions")).json()] == [True]
 
     async def test_somebody_elses_session_is_not_found(
         self, client: AsyncClient, test_user: dict, test_user_2: dict, fresh_login_lockout
@@ -226,7 +226,7 @@ class TestTheDeviceList:
         _, csrf_token = await _login(client, test_user)
 
         response = await client.delete(
-            f"/api/v1/auth/sessions/{crud_auth.sessions.session_handle(theirs)}",
+            f"/api/auth/sessions/{crud_auth.sessions.session_handle(theirs)}",
             headers={"X-CSRF-Token": csrf_token},
         )
 
@@ -237,7 +237,7 @@ class TestTheDeviceList:
         session_id, _ = await _login(client, test_user)
         handle = crud_auth.sessions.session_handle(session_id)
 
-        response = await client.delete(f"/api/v1/auth/sessions/{handle}")
+        response = await client.delete(f"/api/auth/sessions/{handle}")
 
         assert response.status_code in (401, 403)
         assert await crud_auth.sessions.validate_session(session_id) is not None
@@ -277,7 +277,7 @@ class TestAFreshSignInBeforeClosingAnAccount:
         monkeypatch.setattr(crud_auth, "fresh_sign_in_seconds", 600)
 
     async def _close(self, client: AsyncClient, user: dict, csrf_token: str) -> Response:
-        return await client.delete(f"/api/v1/users/{user['username']}", headers={"X-CSRF-Token": csrf_token})
+        return await client.delete(f"/api/users/{user['username']}", headers={"X-CSRF-Token": csrf_token})
 
     async def test_a_session_that_just_signed_in_closes_the_account(
         self, client: AsyncClient, test_user: dict, fresh_for_ten_minutes
@@ -322,7 +322,7 @@ async def test_logout_runs_the_after_logout_hook(client: AsyncClient, test_user:
     monkeypatch.setattr(crud_auth.hooks, "on_after_logout", record)
     session_id, csrf_token = await _login(client, test_user)
 
-    response = await client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": csrf_token})
+    response = await client.post("/api/auth/logout", headers={"X-CSRF-Token": csrf_token})
 
     assert response.status_code == 200
     assert [(user["username"], handle) for user, handle in logged] == [
@@ -333,7 +333,7 @@ async def test_logout_runs_the_after_logout_hook(client: AsyncClient, test_user:
 @pytest.mark.asyncio
 async def test_logout_unauthenticated_returns_401(client: AsyncClient):
     """Logout with no session is rejected (the route depends on get_session_principal)."""
-    response = await client.post("/api/v1/auth/logout")
+    response = await client.post("/api/auth/logout")
     assert response.status_code == 401
 
 
@@ -341,13 +341,13 @@ async def test_logout_unauthenticated_returns_401(client: AsyncClient):
 async def test_logout_without_csrf_token_rejected(client: AsyncClient, test_user: dict):
     """A logged-in session still can't mutate without the CSRF header (403)."""
     login = await client.post(
-        "/api/v1/auth/login",
+        "/api/auth/login",
         data={"username": test_user["username"], "password": test_user["password"]},
     )
     assert login.status_code == 200
 
     # POST without the X-CSRF-Token header → crudauth CSRF guard rejects with 403.
-    response = await client.post("/api/v1/auth/logout")
+    response = await client.post("/api/auth/logout")
     assert response.status_code == 403
 
 
@@ -363,7 +363,7 @@ async def _clear_sessions(user: dict) -> None:
 async def _login(client: AsyncClient, user: dict) -> tuple[str, str]:
     """Log in and return the new session's ``(session_id, csrf_token)``."""
     response = await client.post(
-        "/api/v1/auth/login",
+        "/api/auth/login",
         data={"username": user["username"], "password": user["password"]},
     )
     assert response.status_code == 200
@@ -398,7 +398,7 @@ async def _is_authenticated(client: AsyncClient, session_id: str | None = None) 
     if session_id is not None:
         client.cookies.clear()
         client.cookies.set("session_id", session_id)
-    response = await client.get("/api/v1/auth/check-auth")
+    response = await client.get("/api/auth/check-auth")
     assert response.status_code == 200
     authenticated: bool = response.json()["authenticated"]
 
@@ -412,7 +412,7 @@ async def test_logout_all_terminates_every_session(client: AsyncClient, test_use
     async with _another_browser(test_user) as (other, other_session_id):
         _, csrf_token = await _login(client, test_user)
 
-        response = await client.post("/api/v1/auth/logout-all", headers={"X-CSRF-Token": csrf_token})
+        response = await client.post("/api/auth/logout-all", headers={"X-CSRF-Token": csrf_token})
 
         assert response.status_code == 200
         assert response.json()["revoked"] == 2
@@ -428,7 +428,7 @@ async def test_logout_all_keep_current_spares_calling_session(client: AsyncClien
         own_session_id, csrf_token = await _login(client, test_user)
 
         response = await client.post(
-            "/api/v1/auth/logout-all",
+            "/api/auth/logout-all",
             params={"keep_current": "true"},
             headers={"X-CSRF-Token": csrf_token},
         )
@@ -456,7 +456,7 @@ async def test_signing_in_again_ends_the_session_the_browser_presented(client: A
 @pytest.mark.asyncio
 async def test_logout_all_unauthenticated_returns_401(client: AsyncClient):
     """logout-all with no session is rejected."""
-    response = await client.post("/api/v1/auth/logout-all")
+    response = await client.post("/api/auth/logout-all")
     assert response.status_code == 401
 
 
@@ -465,7 +465,7 @@ async def test_logout_all_without_csrf_token_rejected(client: AsyncClient, test_
     """A logged-in session can't log out everywhere without the CSRF header (403)."""
     await _login(client, test_user)
 
-    response = await client.post("/api/v1/auth/logout-all")
+    response = await client.post("/api/auth/logout-all")
     assert response.status_code == 403
 
 
@@ -473,12 +473,12 @@ async def test_logout_all_without_csrf_token_rejected(client: AsyncClient, test_
 async def test_refresh_csrf_token_success(client: AsyncClient, test_user: dict):
     """With a valid session cookie, /csrf/refresh mints a fresh token (no CSRF header needed)."""
     login = await client.post(
-        "/api/v1/auth/login",
+        "/api/auth/login",
         data={"username": test_user["username"], "password": test_user["password"]},
     )
     assert login.status_code == 200
 
-    response = await client.post("/api/v1/auth/csrf/refresh")
+    response = await client.post("/api/auth/csrf/refresh")
 
     assert response.status_code == 200
     assert response.json()["csrf_token"]
@@ -487,7 +487,7 @@ async def test_refresh_csrf_token_success(client: AsyncClient, test_user: dict):
 @pytest.mark.asyncio
 async def test_refresh_csrf_token_no_session_returns_401(client: AsyncClient):
     """/csrf/refresh with no session cookie is unauthorized."""
-    response = await client.post("/api/v1/auth/csrf/refresh")
+    response = await client.post("/api/auth/csrf/refresh")
     assert response.status_code == 401
 
 
@@ -496,7 +496,7 @@ async def test_refreshing_a_token_that_is_still_valid_hands_the_same_one_back(cl
     """crudauth's route self-heals: a healthy token is returned, not rotated."""
     _, csrf_token = await _login(client, test_user)
 
-    response = await client.post("/api/v1/auth/csrf/refresh")
+    response = await client.post("/api/auth/csrf/refresh")
 
     assert response.status_code == 200
     assert response.json()["csrf_token"] == csrf_token
@@ -510,7 +510,7 @@ async def test_check_auth_user_not_found(client: AsyncClient):
         app.dependency_overrides[get_optional_principal] = lambda: Principal(user_id=999999, metadata={"session_id": "x"})
 
         with patch("src.modules.user.crud.crud_users.get", return_value=None):
-            response = await client.get("/api/v1/auth/check-auth")
+            response = await client.get("/api/auth/check-auth")
 
         assert response.status_code == 200
         assert response.json()["authenticated"] is False
@@ -525,7 +525,7 @@ def _credentials(user: dict) -> dict:
 
 @pytest.mark.asyncio
 async def test_login_returns_the_user_and_the_csrf_token(client: AsyncClient, test_user: dict):
-    response = await client.post("/api/v1/auth/login", data=_credentials(test_user))
+    response = await client.post("/api/auth/login", data=_credentials(test_user))
 
     body = response.json()
     assert body["id"] == test_user["id"]
@@ -536,7 +536,7 @@ async def test_login_returns_the_user_and_the_csrf_token(client: AsyncClient, te
 @pytest.mark.asyncio
 async def test_a_cross_site_login_is_refused(client: AsyncClient, test_user: dict):
     """Another site can't sign the visitor into an account it controls (login CSRF)."""
-    response = await client.post("/api/v1/auth/login", data=_credentials(test_user), headers={"Sec-Fetch-Site": "cross-site"})
+    response = await client.post("/api/auth/login", data=_credentials(test_user), headers={"Sec-Fetch-Site": "cross-site"})
 
     assert response.status_code == 403
     assert "session_id" not in response.cookies
@@ -545,16 +545,16 @@ async def test_a_cross_site_login_is_refused(client: AsyncClient, test_user: dic
 @pytest.mark.asyncio
 @pytest.mark.parametrize("fetch_site", ["same-origin", "same-site", "none"])
 async def test_a_first_party_login_is_accepted(client: AsyncClient, test_user: dict, fetch_site: str):
-    response = await client.post("/api/v1/auth/login", data=_credentials(test_user), headers={"Sec-Fetch-Site": fetch_site})
+    response = await client.post("/api/auth/login", data=_credentials(test_user), headers={"Sec-Fetch-Site": fetch_site})
 
     assert response.status_code == 200
 
 
 @pytest.mark.asyncio
 async def test_remember_me_makes_the_session_cookie_persistent(client: AsyncClient, test_user: dict):
-    remembered = await client.post("/api/v1/auth/login", data={**_credentials(test_user), "remember_me": "true"})
+    remembered = await client.post("/api/auth/login", data={**_credentials(test_user), "remember_me": "true"})
     client.cookies.clear()
-    forgotten = await client.post("/api/v1/auth/login", data=_credentials(test_user))
+    forgotten = await client.post("/api/auth/login", data=_credentials(test_user))
 
     def session_cookie(response: Response) -> str:
         cookie: str = next(c for c in response.headers.get_list("set-cookie") if c.startswith("session_id="))
@@ -577,7 +577,7 @@ async def test_signup_hashes_the_password_off_the_event_loop(client: AsyncClient
 
     with patch.object(bcrypt, "hashpw", recording_hashpw):
         response = await client.post(
-            "/api/v1/users/",
+            "/api/users/",
             json={"name": "Off Loop", "username": "offloop", "email": "off.loop@example.com", "password": "Str1ngst!"},
         )
 
@@ -598,7 +598,7 @@ async def test_login_finishes_through_the_session_transport(client: AsyncClient,
 
     with patch.object(routes.session_transport, "complete_login", spy):
         response = await client.post(
-            "/api/v1/auth/login",
+            "/api/auth/login",
             data={**_credentials(test_user), "remember_me": "true"},
         )
 
@@ -624,7 +624,7 @@ async def test_a_login_is_refused_while_the_lockout_backend_is_down(client: Asyn
     monkeypatch.setattr(crud_auth.runtime.lockout, "backend", UnreachableBackend())
 
     response = await client.post(
-        "/api/v1/auth/login",
+        "/api/auth/login",
         data={"username": test_user["username"], "password": test_user["password"]},
     )
 
@@ -638,13 +638,13 @@ async def test_a_sixth_failure_inside_the_window_locks_the_login(client: AsyncCl
     """Five failures, then the right password answers 429 with the configured base duration."""
     for _ in range(5):
         refused = await client.post(
-            "/api/v1/auth/login",
+            "/api/auth/login",
             data={"username": test_user["username"], "password": "wrong-password"},
         )
         assert refused.status_code == 401
 
     locked = await client.post(
-        "/api/v1/auth/login",
+        "/api/auth/login",
         data={"username": test_user["username"], "password": test_user["password"]},
     )
 
@@ -658,7 +658,7 @@ async def test_a_wrong_password_is_recorded_with_the_identifier_it_was_tried_on(
     """The audit hook runs on the real login path, not only when called directly."""
     with caplog.at_level(logging.WARNING, logger="src.infrastructure.auth.audit"):
         refused = await client.post(
-            "/api/v1/auth/login",
+            "/api/auth/login",
             data={"username": test_user["username"], "password": "wrong-password"},
         )
 
@@ -672,7 +672,7 @@ async def test_a_login_on_an_identifier_no_account_has_keeps_it_out_of_the_log(c
     """Whatever was typed into the username field never reaches the log."""
     with caplog.at_level(logging.WARNING, logger="src.infrastructure.auth.audit"):
         refused = await client.post(
-            "/api/v1/auth/login",
+            "/api/auth/login",
             data={"username": "hunter2!", "password": "hunter2!"},
         )
 
@@ -685,13 +685,13 @@ async def test_a_login_on_an_identifier_no_account_has_keeps_it_out_of_the_log(c
 async def test_the_lockout_engaging_is_recorded(client: AsyncClient, test_user: dict, caplog):
     for _ in range(settings.LOGIN_MAX_ATTEMPTS):
         await client.post(
-            "/api/v1/auth/login",
+            "/api/auth/login",
             data={"username": test_user["username"], "password": "wrong-password"},
         )
 
     with caplog.at_level(logging.WARNING, logger="src.infrastructure.auth.audit"):
         locked = await client.post(
-            "/api/v1/auth/login",
+            "/api/auth/login",
             data={"username": test_user["username"], "password": test_user["password"]},
         )
 
@@ -707,10 +707,10 @@ async def test_a_successful_login_clears_the_failures(client: AsyncClient, test_
     credentials = {"username": test_user["username"], "password": test_user["password"]}
 
     for _ in range(settings.LOGIN_MAX_ATTEMPTS - 1):
-        assert (await client.post("/api/v1/auth/login", data={**credentials, "password": "wrong"})).status_code == 401
-    assert (await client.post("/api/v1/auth/login", data=credentials)).status_code == 200
+        assert (await client.post("/api/auth/login", data={**credentials, "password": "wrong"})).status_code == 401
+    assert (await client.post("/api/auth/login", data=credentials)).status_code == 200
 
     for _ in range(settings.LOGIN_MAX_ATTEMPTS - 1):
-        assert (await client.post("/api/v1/auth/login", data={**credentials, "password": "wrong"})).status_code == 401
+        assert (await client.post("/api/auth/login", data={**credentials, "password": "wrong"})).status_code == 401
 
-    assert (await client.post("/api/v1/auth/login", data=credentials)).status_code == 200
+    assert (await client.post("/api/auth/login", data=credentials)).status_code == 200

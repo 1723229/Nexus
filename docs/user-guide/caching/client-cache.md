@@ -172,7 +172,7 @@ After restart, no `Cache-Control` header is set by the boilerplate. Your routes 
 Confirm the response actually carries the no-cache header:
 
 ```bash
-curl -I http://localhost:8000/api/v1/users/me \
+curl -I http://localhost:8000/api/users/me \
     -H "Cookie: session_id=..."
 # look for: Cache-Control: private, no-cache, no-store, must-revalidate
 ```

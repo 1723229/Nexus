@@ -50,10 +50,10 @@ The boilerplate maintains two completely separate concepts of "user". Don't conf
 | **Storage** | Environment variables | Database (`user` table) |
 | **Auth method** | Plaintext compare against `ADMIN_PASSWORD` | bcrypt-hashed password verified by sessions |
 | **Multiple accounts?** | No (single `ADMIN_USERNAME`) | Yes (one row per user) |
-| **Used by** | `/admin` only | `/api/v1/*` and `/admin` (the User model itself) |
-| **Login URL** | `/admin/login` | `/api/v1/auth/login` |
+| **Used by** | `/admin` only | `/api/*` and `/admin` (the User model itself) |
+| **Login URL** | `/admin/login` | `/api/auth/login` |
 
-A user with `is_superuser=true` in the application database can call superuser-only API endpoints (e.g. `DELETE /api/v1/users/db/{username}`). They **cannot** log into the admin panel unless their credentials happen to match `ADMIN_USERNAME` / `ADMIN_PASSWORD`. The two systems don't share state.
+A user with `is_superuser=true` in the application database can call superuser-only API endpoints (e.g. `DELETE /api/users/db/{username}`). They **cannot** log into the admin panel unless their credentials happen to match `ADMIN_USERNAME` / `ADMIN_PASSWORD`. The two systems don't share state.
 
 ## Managing Application Users via the Admin
 
@@ -120,7 +120,7 @@ from starlette.requests import Request
 # Pseudocode — wire to your existing session backend
 class AdminAuth(AuthenticationBackend):
     async def login(self, request: Request) -> bool:
-        # Reuse your /api/v1/auth/login flow:
+        # Reuse your /api/auth/login flow:
         # validate credentials, look up the user, check is_superuser
         ...
 

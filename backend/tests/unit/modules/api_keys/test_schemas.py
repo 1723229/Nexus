@@ -37,7 +37,7 @@ STORED_USAGE = {
     "id": 1,
     "api_key_id": 2,
     "user_id": 3,
-    "endpoint": "/api/v1/users/",
+    "endpoint": "/api/users/",
     "method": "GET",
     "status_code": 200,
     "tokens_used": None,
@@ -168,18 +168,18 @@ class TestTheInputSchemasKeepTheirRules:
 
     def test_a_method_outside_the_enum_is_still_refused_on_create(self):
         with pytest.raises(ValidationError, match="method must be one of"):
-            KeyUsageCreate(api_key_id=1, user_id=2, endpoint="/api/v1/users/", method="TRACE", status_code=200)
+            KeyUsageCreate(api_key_id=1, user_id=2, endpoint="/api/users/", method="TRACE", status_code=200)
 
     def test_a_status_code_outside_the_range_is_still_refused_on_create(self):
         with pytest.raises(ValidationError):
-            KeyUsageCreate(api_key_id=1, user_id=2, endpoint="/api/v1/users/", method="GET", status_code=0)
+            KeyUsageCreate(api_key_id=1, user_id=2, endpoint="/api/users/", method="GET", status_code=0)
 
     def test_a_user_agent_past_what_a_row_keeps_is_still_refused_on_create(self):
         with pytest.raises(ValidationError):
             KeyUsageCreate(
                 api_key_id=1,
                 user_id=2,
-                endpoint="/api/v1/users/",
+                endpoint="/api/users/",
                 method="GET",
                 status_code=200,
                 user_agent="a" * (USER_AGENT_MAX_LENGTH + 1),
@@ -198,7 +198,7 @@ def test_a_read_schema_keeps_the_descriptions_the_document_shows(described, read
 @pytest.mark.parametrize(
     ("field", "value"),
     [
-        ("endpoint", "/api/v1/" + "p" * 400),
+        ("endpoint", "/api/" + "p" * 400),
         ("ip_address", "x" * 60),
         ("user_agent", "a" * (USER_AGENT_MAX_LENGTH + 64)),
         ("tokens_used", -1),

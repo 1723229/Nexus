@@ -15,7 +15,7 @@ NEW_PASSWORD = "An0therPassword!"
 
 async def _login(client: AsyncClient, user: dict, password: str | None = None) -> str:
     response = await client.post(
-        "/api/v1/auth/login",
+        "/api/auth/login",
         data={"username": user["username"], "password": password or user["password"]},
     )
     assert response.status_code == 200, response.text
@@ -35,13 +35,13 @@ async def test_changing_the_password_replaces_the_one_that_logs_in(client: Async
     csrf = await _login(client, test_user)
 
     changed = await client.post(
-        "/api/v1/auth/change-password",
+        "/api/auth/change-password",
         json={"current_password": test_user["password"], "new_password": NEW_PASSWORD},
         headers={"X-CSRF-Token": csrf},
     )
     client.cookies.clear()
     with_the_old = await client.post(
-        "/api/v1/auth/login",
+        "/api/auth/login",
         data={"username": test_user["username"], "password": test_user["password"]},
     )
 
@@ -54,15 +54,15 @@ async def test_changing_the_password_revokes_the_other_sessions(client: AsyncCli
     other, _ = await _second_session(test_user)
     csrf = await _login(client, test_user)
 
-    assert (await other.get("/api/v1/users/me")).status_code == 200
+    assert (await other.get("/api/users/me")).status_code == 200
 
     changed = await client.post(
-        "/api/v1/auth/change-password",
+        "/api/auth/change-password",
         json={"current_password": test_user["password"], "new_password": NEW_PASSWORD},
         headers={"X-CSRF-Token": csrf},
     )
-    with_the_other_session = await other.get("/api/v1/users/me")
-    with_the_changing_session = await client.get("/api/v1/users/me")
+    with_the_other_session = await other.get("/api/users/me")
+    with_the_changing_session = await client.get("/api/users/me")
     await other.aclose()
 
     assert changed.status_code == 200
@@ -74,7 +74,7 @@ async def test_the_wrong_current_password_changes_nothing(client: AsyncClient, t
     csrf = await _login(client, test_user)
 
     response = await client.post(
-        "/api/v1/auth/change-password",
+        "/api/auth/change-password",
         json={"current_password": "NotTheOne123!", "new_password": NEW_PASSWORD},
         headers={"X-CSRF-Token": csrf},
     )
@@ -88,7 +88,7 @@ async def test_a_new_password_that_breaks_the_policy_is_refused(client: AsyncCli
     csrf = await _login(client, test_user)
 
     response = await client.post(
-        "/api/v1/auth/change-password",
+        "/api/auth/change-password",
         json={"current_password": test_user["password"], "new_password": "short"},
         headers={"X-CSRF-Token": csrf},
     )
@@ -99,7 +99,7 @@ async def test_a_new_password_that_breaks_the_policy_is_refused(client: AsyncCli
 
 async def test_changing_a_password_needs_a_session(client: AsyncClient, test_user: dict):
     response = await client.post(
-        "/api/v1/auth/change-password",
+        "/api/auth/change-password",
         json={"current_password": test_user["password"], "new_password": NEW_PASSWORD},
     )
 
@@ -111,7 +111,7 @@ class TestTheChangePasswordBudget:
 
     async def _change_password_with(self, client: AsyncClient, csrf: str, password: str) -> int:
         response = await client.post(
-            "/api/v1/auth/change-password",
+            "/api/auth/change-password",
             json={"current_password": password, "new_password": NEW_PASSWORD},
             headers={"X-CSRF-Token": csrf},
         )
@@ -137,7 +137,7 @@ async def test_setting_a_password_is_not_a_route_this_app_exposes(client: AsyncC
     csrf = await _login(client, test_user)
 
     response = await client.post(
-        "/api/v1/auth/set-password",
+        "/api/auth/set-password",
         json={"new_password": NEW_PASSWORD},
         headers={"X-CSRF-Token": csrf},
     )
@@ -149,7 +149,7 @@ async def test_changing_a_password_needs_the_csrf_header(client: AsyncClient, te
     await _login(client, test_user)
 
     response = await client.post(
-        "/api/v1/auth/change-password",
+        "/api/auth/change-password",
         json={"current_password": test_user["password"], "new_password": NEW_PASSWORD},
     )
 
@@ -159,7 +159,7 @@ async def test_changing_a_password_needs_the_csrf_header(client: AsyncClient, te
 async def test_me_answers_the_callers_identity(client: AsyncClient, test_user: dict):
     await _login(client, test_user)
 
-    response = await client.get("/api/v1/auth/me")
+    response = await client.get("/api/auth/me")
 
     assert response.status_code == 200
     assert response.json()["username"] == test_user["username"]
@@ -168,7 +168,7 @@ async def test_me_answers_the_callers_identity(client: AsyncClient, test_user: d
 
 
 async def test_me_needs_a_session(client: AsyncClient):
-    response = await client.get("/api/v1/auth/me")
+    response = await client.get("/api/auth/me")
 
     assert response.status_code == 401
 
@@ -177,12 +177,12 @@ async def test_the_account_routes_appear_once_in_the_api_docs():
     mounted = {
         route.path: list(route.tags)
         for route in app.routes
-        if isinstance(route, APIRoute) and route.path in {"/api/v1/auth/me", "/api/v1/auth/change-password"}
+        if isinstance(route, APIRoute) and route.path in {"/api/auth/me", "/api/auth/change-password"}
     }
 
     assert mounted == {
-        "/api/v1/auth/me": ["Authentication"],
-        "/api/v1/auth/change-password": ["Authentication"],
+        "/api/auth/me": ["Authentication"],
+        "/api/auth/change-password": ["Authentication"],
     }
 
 
@@ -194,7 +194,7 @@ class TestTextTheDatabaseCannotStore:
 
         with caplog.at_level(logging.WARNING):
             answer = await client.post(
-                "/api/v1/auth/change-password",
+                "/api/auth/change-password",
                 content='{"current_password": "' + test_user["password"] + '", "new_password": "An0ther\\ud800Pass!"}',
                 headers={"X-CSRF-Token": csrf, "Content-Type": "application/json"},
             )
@@ -208,7 +208,7 @@ class TestTextTheDatabaseCannotStore:
         csrf = await _login(client, test_user)
 
         answer = await client.post(
-            "/api/v1/auth/change-password",
+            "/api/auth/change-password",
             json={"current_password": test_user["password"], "new_password": "An0ther\x00Pass!"},
             headers={"X-CSRF-Token": csrf},
         )

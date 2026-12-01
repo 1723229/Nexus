@@ -1,28 +1,28 @@
 # Workspace root.
 #
 # This file exists so `uv` recognizes the repo as a workspace and can resolve
-# both the `backend/` (deployable application) and `cli/` (developer/operator
-# tool) packages from a single venv. It is NOT a deployable package itself —
+# the `backend/` package (the deployable application) from a single venv and
+# one uv.lock. It is NOT a deployable package itself —
 # nothing here ships to production.
 #
 # Most commands work from anywhere in the repo:
 #
 #     uv sync --all-packages --all-extras   # one venv shared by all members
-#     uv run bp ...                         # runs the CLI from cli/, from any cwd
+#     uv lock                               # refresh the single uv.lock
 #     cd backend && uv run --no-sync pytest # runs the backend test suite
 #
-# To install `bp` machine-wide so it works outside this repo:
+# Deployment tooling lives in deploy/ (see deploy/README.md):
 #
-#     uv tool install --editable ./cli
+#     ./deploy/scripts/install.sh --help
 
 [project]
 name = "fastapi-boilerplate-workspace"
 version = "0"
-description = "Workspace root — see backend/ and cli/ for actual packages."
+description = "Workspace root — see backend/ for the actual package."
 requires-python = ">=3.11"
 
 [tool.uv.workspace]
-members = ["backend", "cli"]
+members = ["backend"]
 
 [tool.ruff]
 line-length = 128

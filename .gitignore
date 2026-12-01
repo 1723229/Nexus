@@ -16,7 +16,7 @@ eggs/
 .eggs/
 /lib/
 /lib64/
-parts/
+/parts/
 sdist/
 var/
 wheels/
@@ -96,6 +96,7 @@ celerybeat.pid
 
 # Environments
 .env
+.data/
 .venv
 env/
 venv/
@@ -145,3 +146,29 @@ src/.env
 
 # Don't ignore files inside of script folder:
 !scripts/*
+
+# Frontend dependencies and generated reports:
+frontend/node_modules/
+frontend/dist/
+frontend/coverage/
+frontend/playwright-report/
+frontend/test-results/
+frontend/*.log
+frontend/junit.xml
+frontend/tsconfig.tsbuildinfo
+frontend/playwright-artifacts/
+
+# Local run output, scratch files and test artifacts:
+backend/*.out
+backend/*.err
+backend/test.db
+backend/.tmp-work/
+playwright-artifacts/
+/*openapi*.json
+/openapi-paths.txt
+/modelscope-*.json
+/*.tgz
+
+# Deployment: the real .env holds generated secrets and never goes into git.
+deploy/.env
+deploy/.env.pre-restore

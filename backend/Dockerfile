@@ -10,7 +10,6 @@ COPY --from=ghcr.io/astral-sh/uv:0.9.9 /uv /usr/local/bin/uv
 # Copy the workspace manifests and uv.lock for deterministic export
 COPY pyproject.toml uv.lock ./
 COPY backend/pyproject.toml backend/pyproject.toml
-COPY cli/pyproject.toml cli/pyproject.toml
 
 # Export from lock file (not re-resolving dependencies!)
 # Filter out the local project line and keep only external dependencies
@@ -61,7 +60,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 COPY backend/tests ./tests
 
 # Create non-root user for security (same as production)
-RUN groupadd -r appuser && useradd -r -m -g appuser appuser
+RUN groupadd -r -g 10001 appuser && useradd -r -m -u 10001 -g appuser appuser
 RUN chown -R appuser:appuser /app
 USER appuser
 
@@ -75,7 +74,7 @@ CMD ["fastapi", "dev", "interfaces/main.py", "--host", "0.0.0.0", "--port", "800
 FROM base AS migrate
 
 # Create non-root user for security
-RUN groupadd -r appuser && useradd -r -m -g appuser appuser
+RUN groupadd -r -g 10001 appuser && useradd -r -m -u 10001 -g appuser appuser
 RUN chown -R appuser:appuser /app
 USER appuser
 
@@ -89,7 +88,7 @@ FROM base AS prod
 WORKDIR /app/src
 
 # Create non-root user for security
-RUN groupadd -r appuser && useradd -r -m -g appuser appuser
+RUN groupadd -r -g 10001 appuser && useradd -r -m -u 10001 -g appuser appuser
 RUN chown -R appuser:appuser /app
 USER appuser
 

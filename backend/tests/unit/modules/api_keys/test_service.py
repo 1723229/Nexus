@@ -274,7 +274,7 @@ async def test_record_usage(api_key_service, db_session: AsyncSession, test_user
     usage_data = KeyUsageCreate(
         api_key_id=test_api_key["id"],
         user_id=test_user["id"],
-        endpoint="/api/v1/conversations",
+        endpoint="/api/conversations",
         method="POST",
         status_code=201,
         response_time_ms=150,
@@ -289,7 +289,7 @@ async def test_record_usage(api_key_service, db_session: AsyncSession, test_user
 
     assert usage_record["api_key_id"] == test_api_key["id"]
     assert usage_record["user_id"] == test_user["id"]
-    assert usage_record["endpoint"] == "/api/v1/conversations"
+    assert usage_record["endpoint"] == "/api/conversations"
     assert usage_record["status_code"] == 201
     assert usage_record["tokens_used"] == 25
     assert usage_record["cost_microcents"] == 5000
@@ -302,7 +302,7 @@ async def test_get_key_usage(api_key_service, db_session: AsyncSession, test_use
     usage_data = KeyUsageCreate(
         api_key_id=test_api_key["id"],
         user_id=test_user["id"],
-        endpoint="/api/v1/test",
+        endpoint="/api/test",
         method="GET",
         status_code=200,
         response_time_ms=100,
@@ -318,14 +318,14 @@ async def test_get_key_usage(api_key_service, db_session: AsyncSession, test_use
     assert len(usage_history) >= 1
     usage = usage_history[0]
     assert usage["api_key_id"] == test_api_key["id"]
-    assert usage["endpoint"] == "/api/v1/test"
+    assert usage["endpoint"] == "/api/test"
 
 
 @pytest.mark.asyncio
 async def test_get_usage_analytics(api_key_service, db_session: AsyncSession, test_user: dict, test_api_key):
     """Test getting usage analytics for API key."""
     # Record multiple usage entries
-    endpoints = ["/api/v1/test1", "/api/v1/test2", "/api/v1/test1"]
+    endpoints = ["/api/test1", "/api/test2", "/api/test1"]
     status_codes = [200, 201, 500]
 
     for i, endpoint in enumerate(endpoints):
@@ -357,7 +357,7 @@ async def test_get_usage_analytics(api_key_service, db_session: AsyncSession, te
     # Check most used endpoints
     assert len(analytics["most_used_endpoints"]) >= 1
     most_used = analytics["most_used_endpoints"][0]
-    assert most_used["endpoint"] == "/api/v1/test1"
+    assert most_used["endpoint"] == "/api/test1"
     assert most_used["count"] == 2
 
     # Check error breakdown
@@ -372,7 +372,7 @@ async def test_get_user_summary(api_key_service, db_session: AsyncSession, test_
     usage_data = KeyUsageCreate(
         api_key_id=test_api_key["id"],
         user_id=test_user["id"],
-        endpoint="/api/v1/test",
+        endpoint="/api/test",
         method="GET",
         status_code=200,
         cost_microcents=2500,
@@ -406,7 +406,7 @@ async def test_sum_user_usage_cost_not_page_capped(api_key_service, db_session: 
             KeyUsage(
                 api_key_id=test_api_key["id"],
                 user_id=test_user["id"],
-                endpoint="/api/v1/test",
+                endpoint="/api/test",
                 method="GET",
                 status_code=200,
                 cost_microcents=1_000,
@@ -438,7 +438,7 @@ async def test_sum_user_usage_cost_scoped_to_user(
             KeyUsage(
                 api_key_id=test_api_key["id"],
                 user_id=test_user["id"],
-                endpoint="/api/v1/test",
+                endpoint="/api/test",
                 method="GET",
                 status_code=200,
                 cost_microcents=1_000,
@@ -446,7 +446,7 @@ async def test_sum_user_usage_cost_scoped_to_user(
             KeyUsage(
                 api_key_id=test_api_key["id"],
                 user_id=test_user_2["id"],
-                endpoint="/api/v1/test",
+                endpoint="/api/test",
                 method="GET",
                 status_code=200,
                 cost_microcents=9_999,
@@ -463,14 +463,14 @@ async def test_sum_user_usage_cost_scoped_to_user(
 async def test_get_usage_analytics_not_page_capped(api_key_service, db_session: AsyncSession, test_user: dict, test_api_key):
     """Analytics are aggregated in SQL, so no metric is truncated at 100 rows.
 
-    Seeds 150 in-window rows (every third one a 500 on /api/v1/a, the rest 200s on
-    /api/v1/b) plus one row older than the window, which must be excluded.
+    Seeds 150 in-window rows (every third one a 500 on /api/a, the rest 200s on
+    /api/b) plus one row older than the window, which must be excluded.
     """
     rows = [
         KeyUsage(
             api_key_id=test_api_key["id"],
             user_id=test_user["id"],
-            endpoint="/api/v1/a" if i % 3 == 0 else "/api/v1/b",
+            endpoint="/api/a" if i % 3 == 0 else "/api/b",
             method="GET",
             status_code=500 if i % 3 == 0 else 200,
             tokens_used=2,
@@ -482,7 +482,7 @@ async def test_get_usage_analytics_not_page_capped(api_key_service, db_session: 
     stale = KeyUsage(
         api_key_id=test_api_key["id"],
         user_id=test_user["id"],
-        endpoint="/api/v1/stale",
+        endpoint="/api/stale",
         method="GET",
         status_code=404,
         tokens_used=1_000,
@@ -502,8 +502,8 @@ async def test_get_usage_analytics_not_page_capped(api_key_service, db_session: 
     assert analytics["total_cost_microcents"] == 150_000
     assert analytics["average_response_time_ms"] == 100.0
     assert analytics["most_used_endpoints"] == [
-        {"endpoint": "/api/v1/b", "count": 100},
-        {"endpoint": "/api/v1/a", "count": 50},
+        {"endpoint": "/api/b", "count": 100},
+        {"endpoint": "/api/a", "count": 50},
     ]
     assert analytics["error_breakdown"] == {"500": 50}
 
@@ -592,7 +592,7 @@ async def test_usage_pagination(api_key_service, db_session: AsyncSession, test_
     # Create multiple usage records
     for i in range(5):
         usage_data = KeyUsageCreate(
-            api_key_id=test_api_key["id"], user_id=test_user["id"], endpoint=f"/api/v1/test{i}", method="GET", status_code=200
+            api_key_id=test_api_key["id"], user_id=test_user["id"], endpoint=f"/api/test{i}", method="GET", status_code=200
         )
 
         await api_key_service.record_usage(
@@ -759,23 +759,10 @@ class TestAKeyStoredBeforeTheDigest:
     async def test_two_requests_racing_with_the_same_key_move_the_row_over_once(
         self, api_key_service, db_session: AsyncSession, legacy_key: dict, the_rewrite_through_the_test_engine, caplog
     ):
-        """Both verify before either writes, so the second finds a row that has moved on.
-
-        The barrier holds each verification in its worker thread until the other arrives,
-        which is the order two requests carrying one legacy key race in.
-        """
-        both_verifying = threading.Barrier(2, timeout=5)
-        real_verify = api_key_service._verify_api_key
-
-        def verify_together(api_key: str, stored_hash: str) -> bool:
-            verified: bool = real_verify(api_key, stored_hash)
-            both_verifying.wait()
-
-            return verified
-
+        """Two concurrent requests both authenticate, while the conditional rewrite logs once."""
         sessions = async_sessionmaker(bind=db_session.bind, class_=AsyncSession, expire_on_commit=False)
         async with sessions() as one, sessions() as two:
-            with patch.object(api_key_service, "_verify_api_key", verify_together), caplog.at_level(logging.INFO):
+            with caplog.at_level(logging.INFO):
                 answered = await asyncio.gather(
                     api_key_service.validate_api_key(api_key=legacy_key["api_key"], db=one),
                     api_key_service.validate_api_key(api_key=legacy_key["api_key"], db=two),

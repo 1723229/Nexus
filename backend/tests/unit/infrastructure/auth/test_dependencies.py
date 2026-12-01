@@ -4,7 +4,7 @@ The auth fixtures in ``tests/conftest.py`` override ``get_current_user`` and
 ``get_current_principal`` rather than carrying a real session, so a route that
 reads the principal keeps working under them. The authorization interface lives
 in ``authorization.py`` and is tested beside it; the rules against real grants
-sign in for real, in ``tests/integration/api/v1/users/test_permissions.py``.
+sign in for real, in ``tests/integration/api/users/test_permissions.py``.
 """
 
 from unittest.mock import AsyncMock, MagicMock, patch
