@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 class Role(Base, TimestampMixin):
     """Reusable named role that holds a set of permission strings."""
 
-    __tablename__ = "roles"
+    __tablename__ = "role_definitions"
 
     id: Mapped[int] = mapped_column(
         Integer,
@@ -62,7 +62,7 @@ class RolePermission(Base, TimestampMixin):
 
     role_id: Mapped[int] = mapped_column(
         Integer,
-        ForeignKey("roles.id", ondelete="CASCADE"),
+        ForeignKey("role_definitions.id", ondelete="CASCADE"),
         primary_key=True,
     )
     permission_name: Mapped[str] = mapped_column(
@@ -97,12 +97,12 @@ class UserRole(Base, TimestampMixin):
 
     user_id: Mapped[int] = mapped_column(
         Integer,
-        ForeignKey("user.id", ondelete="CASCADE"),
+        ForeignKey("user_accounts.id", ondelete="CASCADE"),
         primary_key=True,
     )
     role_id: Mapped[int] = mapped_column(
         Integer,
-        ForeignKey("roles.id", ondelete="CASCADE"),
+        ForeignKey("role_definitions.id", ondelete="CASCADE"),
         primary_key=True,
     )
 

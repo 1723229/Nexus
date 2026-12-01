@@ -74,6 +74,9 @@ async def _silent_port():
 
 def _broker_pointed_at(monkeypatch, host: str, port: int) -> AsyncBroker:
     """The broker this project builds for RabbitMQ, as the wiring's lifecycle sees it."""
+    # Docker Desktop returns ``localhost`` here. On Windows, aio-pika may resolve that
+    # to ``::1`` while the published container port is bound on IPv4 only.
+    host = "127.0.0.1" if host == "localhost" else host
     monkeypatch.setattr(brokers.settings, "TASKIQ_BROKER_TYPE", TaskiqBrokerType.RABBITMQ.value)
     monkeypatch.setattr(brokers.settings, "TASKIQ_RABBITMQ_HOST", host)
     monkeypatch.setattr(brokers.settings, "TASKIQ_RABBITMQ_PORT", port)

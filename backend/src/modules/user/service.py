@@ -36,10 +36,10 @@ from .schemas import (
 
 logger = get_logger()
 
-ADDRESS_INDEXES = frozenset({"ix_user_email", "ix_user_email_lower"})
+ADDRESS_INDEXES = frozenset({"ix_user_accounts_email", "ix_user_email_lower"})
 """The indexes that hold an address, which a signup for a taken one is refused by."""
 
-USERNAME_INDEX = "ix_user_username"
+USERNAME_INDEX = "ix_user_accounts_username"
 """The index that holds a username, which a row taking one already held is refused by."""
 
 ANONYMIZATION_ATTEMPTS = 3

@@ -12,11 +12,14 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "aiomcache>=0.8.2",
+    "agent-client-protocol>=1.1.0,<2.0.0",
     "aiosqlite>=0.21.0",
+    "aioboto3>=13.0.0",
     "alembic>=1.16.4",
     "anyio>=4.15.1",
     "asyncpg>=0.30.0",
     "crudauth[all]>=0.8.2,<0.9.0",
+    "croniter>=6.0.0",
     "cryptography>=42.0.0",
     "faker>=37.1.0",
     "fastapi[standard]>=0.115.8",
@@ -66,6 +69,7 @@ markers = [
     "integration: Integration tests that may require external services",
     "asyncio: Tests that use asyncio",
     "slow: marks tests as slow running",
+    "dsh: runs the real dsh agent against the configured model; slow and spends tokens",
 ]
 
 [tool.mypy]
@@ -92,6 +96,18 @@ disable_error_code = ["misc"]
 
 [[tool.mypy.overrides]]
 module = "aiomcache"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "aioboto3"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "aiofiles"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "croniter"
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

@@ -19,18 +19,20 @@ from typing import Annotated, Any, cast
 from crudauth import Principal
 from crudauth.account import build_account_router
 from crudauth.email.router import build_email_router
-from crudauth.exceptions import ForbiddenException
+from crudauth.exceptions import ForbiddenException, UnauthorizedException
 from crudauth.ratelimit import KeyBy
+from crudauth.transports.bearer.routes import TOKEN_VERSION_CLAIM, TokenType, verify_token
 from crudauth.transports.session.management import build_session_management_router
 from crudauth.utils import is_cross_site
-from fastapi import APIRouter, Depends, Form, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.routing import APIRoute
 
 from ...modules.user.crud import crud_users
+from ...wiring.transports import BEARER_TRANSPORT
 from ..dependencies import AsyncSessionDep
 from ..logging import get_logger
 from .dependencies import get_optional_principal, get_session_principal
-from .deps import OAuth2FormDep, a_redirect_a_link_can_carry, body_a_database_can_hold
+from .deps import a_redirect_a_link_can_carry, body_a_database_can_hold, credentials_a_database_can_hold
 from .setup import auth as crud_auth
 from .setup import session_transport
 
@@ -71,7 +73,9 @@ def _mount(source: APIRouter) -> None:
 
 _account_router = build_account_router(crud_auth, crud_auth.sessions)
 _account_router.routes = [
-    route for route in _account_router.routes if isinstance(route, APIRoute) and route.path != "/set-password"
+    route
+    for route in _account_router.routes
+    if isinstance(route, APIRoute) and route.path not in {"/set-password", "/token", "/refresh"}
 ]
 _mount(_account_router)
 
@@ -94,6 +98,7 @@ root_routers: tuple[APIRouter, ...] = (_with_the_redirect_guard(crud_auth.oauth_
 
 @router.post(
     "/login",
+    dependencies=[Depends(credentials_a_database_can_hold)],
     summary="User Login",
     description="""
             Authenticates a user and creates a new session.
@@ -120,13 +125,7 @@ root_routers: tuple[APIRouter, ...] = (_with_the_redirect_guard(crud_auth.oauth_
     },
     response_description="The signed-in user's id and username, and the CSRF token for subsequent requests",
 )
-async def login(
-    request: Request,
-    response: Response,
-    form_data: OAuth2FormDep,
-    db: AsyncSessionDep,
-    remember_me: Annotated[bool, Form()] = False,
-) -> dict[str, Any]:
+async def login(request: Request, response: Response, db: AsyncSessionDep) -> dict[str, Any]:
     """Login endpoint to get session cookies.
 
     Credentials go through crudauth's ``authenticate_password`` (timing-equalized
@@ -137,8 +136,25 @@ async def login(
     if is_cross_site(request):
         raise ForbiddenException("Cross-site login requests are not allowed.")
 
-    user = await crud_auth.authenticate_password(db, form_data.username, form_data.password, request=request)
-    return await session_transport.complete_login(
+    content_type = request.headers.get("content-type", "")
+    if content_type.startswith("application/json"):
+        payload = await request.json()
+        username = payload.get("username") or payload.get("email") if isinstance(payload, dict) else None
+        password = payload.get("password") if isinstance(payload, dict) else None
+        remember_me = bool(payload.get("remember_me", False)) if isinstance(payload, dict) else False
+    else:
+        form = await request.form()
+        username = form.get("username") or form.get("email")
+        password = form.get("password")
+        remember_me = str(form.get("remember_me", "false")).lower() in {"1", "true", "on", "yes"}
+
+    if not isinstance(username, str) or not isinstance(password, str) or not username or not password:
+        raise HTTPException(status_code=422, detail="username and password are required")
+    if "\x00" in username or "\x00" in password:
+        raise HTTPException(status_code=422, detail="Credentials cannot contain NUL characters")
+
+    user = await crud_auth.authenticate_password(db, username, password, request=request)
+    session_body = await session_transport.complete_login(
         request,
         response,
         user,
@@ -147,6 +163,45 @@ async def login(
             "metadata": {"login_type": "password", "username": crud_auth.repo.get(user, "username")},
         },
     )
+    bearer_body = BEARER_TRANSPORT.issue_tokens(user, response=response)
+    user_dict = crud_auth.repo.to_dict(user)
+    return {
+        **session_body,
+        "token": bearer_body["access_token"],
+        "user": _public_user(user_dict),
+    }
+
+
+def _public_user(user: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": str(user.get("id")),
+        "username": user.get("username", ""),
+        "email": user.get("email", ""),
+        "name": user.get("name") or user.get("username", ""),
+        "avatar": user.get("profile_image_url") or "",
+        "role": "ADMIN" if user.get("is_superuser") else "USER",
+        "provider": "local",
+        "type": "managed",
+    }
+
+
+@router.post("/refresh")
+async def refresh(request: Request, db: AsyncSessionDep) -> dict[str, Any]:
+    token = await BEARER_TRANSPORT.read_refresh(request)
+    if not token:
+        raise UnauthorizedException("Refresh token missing")
+    runtime = BEARER_TRANSPORT.runtime
+    payload = verify_token(token, runtime.secret_key, TokenType.REFRESH, algorithm=runtime.algorithm)
+    if payload is None:
+        raise UnauthorizedException("Invalid or expired refresh token")
+    user = await runtime.repo.get_by_id(db, payload["sub"])
+    if user is None or not runtime.repo.is_active(user):
+        raise UnauthorizedException("Invalid or expired refresh token")
+    if payload.get(TOKEN_VERSION_CLAIM, 0) != runtime.repo.token_version(user):
+        raise UnauthorizedException("Invalid or expired refresh token")
+    scopes = BEARER_TRANSPORT.clamp_scopes(payload.get("scopes") or ())
+    access_token = BEARER_TRANSPORT.access_token(user, scopes)
+    return {"token": access_token, "user": _public_user(runtime.repo.to_dict(user))}
 
 
 @router.post(

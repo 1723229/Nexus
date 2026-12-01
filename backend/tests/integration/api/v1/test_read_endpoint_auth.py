@@ -15,7 +15,7 @@ pytestmark = pytest.mark.asyncio
 COLLECTION_READS = sorted(
     route.path
     for route in app.routes
-    if isinstance(route, APIRoute) and "GET" in route.methods and route.path.endswith("/") and route.path.startswith("/api/v1/")
+    if isinstance(route, APIRoute) and "GET" in route.methods and route.path.endswith("/") and route.path.startswith("/api/")
 )
 
 
@@ -29,6 +29,6 @@ async def test_read_endpoints_reject_anonymous_callers(client: AsyncClient, path
 
 async def test_every_api_collection_read_is_covered():
     """A project with API routes must have found some; one with none has nothing to gate."""
-    api_routes = [route for route in app.routes if isinstance(route, APIRoute) and route.path.startswith("/api/v1/")]
+    api_routes = [route for route in app.routes if isinstance(route, APIRoute) and route.path.startswith("/api/")]
 
     assert COLLECTION_READS or not api_routes

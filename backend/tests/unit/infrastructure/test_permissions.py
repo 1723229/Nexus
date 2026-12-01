@@ -1,5 +1,6 @@
 """The registry is what validates a stored permission name, so it has to be strict."""
 
+import os
 import subprocess
 import sys
 from enum import StrEnum
@@ -154,16 +155,25 @@ def _in_a_cold_process(code: str) -> subprocess.CompletedProcess[str]:
     """Run ``code`` in a process that has imported nothing of the app yet."""
     backend = Path(__file__).resolve().parents[3]
 
+    environment = {
+        "PATH": "/usr/bin:/bin",
+        "PYTHONPATH": str(backend),
+        "SECRET_KEY": "test_secret_key_for_tests_with_32_bytes_at_least",
+        "SESSION_BACKEND": "memory",
+        "RATE_LIMITER_BACKEND": "memory",
+    }
+    if os.name == "nt":
+        environment.update(
+            {
+                "SystemRoot": os.environ.get("SystemRoot", r"C:\Windows"),
+                "WINDIR": os.environ.get("WINDIR", r"C:\Windows"),
+            }
+        )
+
     return subprocess.run(
         [sys.executable, "-c", code],
         cwd=backend,
         capture_output=True,
         text=True,
-        env={
-            "PATH": "/usr/bin:/bin",
-            "PYTHONPATH": str(backend),
-            "SECRET_KEY": "test_secret_key_for_tests_with_32_bytes_at_least",
-            "SESSION_BACKEND": "memory",
-            "RATE_LIMITER_BACKEND": "memory",
-        },
+        env=environment,
     )

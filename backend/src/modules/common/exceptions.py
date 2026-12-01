@@ -42,3 +42,21 @@ class PersistenceError(DomainError):
     """Raised when a write the caller is entitled to make doesn't come back from the database."""
 
     pass
+
+
+class StorageUnavailableError(DomainError):
+    """Raised when the configured object store cannot complete an operation."""
+
+    public_detail: ClassVar[str] = "File storage is temporarily unavailable."
+
+
+class ExternalProviderError(DomainError):
+    """Raised when a configured external provider cannot fulfill a request."""
+
+    public_detail: ClassVar[str] = "The external provider could not fulfill the request."
+
+    def __init__(self, provider: str, status_code: int, message: str, *, retry_after: str | None = None) -> None:
+        super().__init__(message)
+        self.provider = provider
+        self.status_code = status_code if 400 <= status_code <= 599 else 502
+        self.retry_after = retry_after

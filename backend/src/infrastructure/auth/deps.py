@@ -40,22 +40,22 @@ CurrentSuperUserDep = Annotated[dict[str, Any], Depends(get_current_superuser)]
 OptionalUserDep = Annotated[dict[str, Any] | None, Depends(get_optional_user)]
 
 
-def credentials_a_database_can_hold(
-    form_data: Annotated[OAuth2PasswordRequestForm, Depends()],
-) -> OAuth2PasswordRequestForm:
-    """The submitted credentials, refused where either field carries a NUL character.
+async def credentials_a_database_can_hold(request: Request) -> None:
+    """Refuse NUL credentials in a form login without consuming JSON requests.
 
-    The identifier reaches a query that Postgres refuses outright, so a login carrying one
-    answered 500 with a traceback, for a form anybody can post. No stored password can hold
-    a NUL either, since the schemas refuse one at signup.
-
-    Raises:
-        UnprocessableEntityException: The username or the password holds a NUL character.
+    The native web client posts JSON while the account API also accepts OAuth2-style
+    form data.  FastAPI dependencies run before the handler reads either body, so this
+    guard inspects only form content types and leaves JSON parsing to ``login``.
     """
-    if NUL in form_data.username or NUL in form_data.password:
-        raise UnprocessableEntityException(detail="Credentials cannot carry a NUL character.")
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type not in {"application/x-www-form-urlencoded", "multipart/form-data"}:
+        return
 
-    return form_data
+    form_data = await request.form()
+    username = form_data.get("username") or form_data.get("email")
+    password = form_data.get("password")
+    if any(isinstance(value, str) and NUL in value for value in (username, password)):
+        raise UnprocessableEntityException(detail="Credentials cannot carry a NUL character.")
 
 
 JSON_SUBTYPE = "json"

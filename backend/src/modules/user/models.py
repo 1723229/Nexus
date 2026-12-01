@@ -22,7 +22,7 @@ class User(Base, TimestampMixin, SoftDeleteMixin, UserModelExtensions):
     contributes ``user_roles``, and the tiers feature ``tier_id`` and ``tier``.
     """
 
-    __tablename__ = "user"
+    __tablename__ = "user_accounts"
     __table_args__ = (Index("ix_user_email_lower", text("lower(email)"), unique=True),)
 
     id: Mapped[int] = mapped_column(

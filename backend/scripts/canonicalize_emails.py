@@ -32,7 +32,7 @@ from src.modules.user.models import User  # noqa: E402
 logger = get_logger()
 
 INDEX_NAME = "ix_user_email_lower"
-CREATE_INDEX = f'CREATE UNIQUE INDEX IF NOT EXISTS {INDEX_NAME} ON "user" (lower(email))'
+CREATE_INDEX = f'CREATE UNIQUE INDEX IF NOT EXISTS {INDEX_NAME} ON "user_accounts" (lower(email))'
 
 
 async def _stored(session: AsyncSession) -> list[tuple[int, str]]:

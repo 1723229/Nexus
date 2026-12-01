@@ -30,7 +30,7 @@ def tier_service() -> TierService:
 async def test_delete_rejects_tier_with_rate_limits(
     tier_service: TierService, db_session: AsyncSession, test_tier: dict, method: str
 ):
-    db_session.add(RateLimit(tier_id=test_tier["id"], name="free_widgets", path="/api/v1/widgets", limit=10, period=60))
+    db_session.add(RateLimit(tier_id=test_tier["id"], name="free_widgets", path="/api/widgets", limit=10, period=60))
     await db_session.commit()
 
     with pytest.raises(ValidationError, match="has rate limits"):
@@ -44,14 +44,14 @@ async def test_a_rate_limit_cannot_be_created_for_a_deleted_tier(db_session: Asy
     await crud_tiers.delete(db=db_session, name=test_tier["name"])
 
     with pytest.raises(TierNotFoundError):
-        await RateLimitService().create(RateLimitCreate(path="/api/v1/users", limit=5, period=60), test_tier["id"], db_session)
+        await RateLimitService().create(RateLimitCreate(path="/api/users", limit=5, period=60), test_tier["id"], db_session)
 
 
 class TestATierHoldingOnlySoftDeletedLimits:
     """The rows are logically gone, and the tier's foreign key still points at them."""
 
     async def _with_a_deleted_limit(self, db_session: AsyncSession, test_tier: dict) -> None:
-        db_session.add(RateLimit(tier_id=test_tier["id"], name="gone", path="/api/v1/widgets", limit=10, period=60))
+        db_session.add(RateLimit(tier_id=test_tier["id"], name="gone", path="/api/widgets", limit=10, period=60))
         await db_session.commit()
         await crud_rate_limits.delete(db=db_session, name="gone")
 
@@ -76,7 +76,7 @@ class TestATierHoldingOnlySoftDeletedLimits:
         self, tier_service: TierService, db_session: AsyncSession, test_tier: dict
     ):
         await self._with_a_deleted_limit(db_session, test_tier)
-        db_session.add(RateLimit(tier_id=test_tier["id"], name="live", path="/api/v1/users/", limit=2, period=60))
+        db_session.add(RateLimit(tier_id=test_tier["id"], name="live", path="/api/users/", limit=2, period=60))
         await db_session.commit()
 
         with pytest.raises(ValidationError, match="has rate limits"):

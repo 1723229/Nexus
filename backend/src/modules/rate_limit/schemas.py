@@ -16,8 +16,8 @@ _SEGMENT = rf"(?:{_LITERAL}{_PARAMETER}{_LITERAL}|{_LITERAL}{_PARAMETER}|{_PARAM
 PATH_PATTERN = re.compile(rf"/(?:{_SEGMENT}(?:/{_SEGMENT})*/?)?")
 
 PATH_FORMAT_REFUSAL = (
-    "Path must be a route template the router declares, such as /api/v1/users/, "
-    "/api/v1/users/{username}, /api/v1/items/{id:int} or /files/{filepath:path}"
+    "Path must be a route template the router declares, such as /api/users/, "
+    "/api/users/{username}, /api/items/{id:int} or /files/{filepath:path}"
 )
 
 
@@ -42,7 +42,7 @@ def validated_path(value: str) -> str:
 class RateLimitBase(EncodableText):
     """Base rate limit schema with common attributes."""
 
-    path: Annotated[str, Field(examples=["/api/v1/users/"])]
+    path: Annotated[str, Field(examples=["/api/users/"])]
     limit: Annotated[int, Field(examples=[5], gt=0, le=MAX_INTEGER_ID)]
     period: Annotated[int, Field(examples=[60], gt=0, le=MAX_INTEGER_ID)]
 

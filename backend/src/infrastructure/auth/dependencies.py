@@ -7,11 +7,11 @@ dict the rest of the app (and the API-key module) already consumes, so the publi
 contract is unchanged.
 """
 
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 from crudauth import Principal
 from crudauth.exceptions import ForbiddenException, UnauthorizedException
-from fastapi import Depends
+from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...modules.user.crud import crud_users
@@ -20,17 +20,32 @@ from ..database.session import async_session
 from .scope import carries_a_scope
 from .setup import auth
 
+_session_principal = auth.current_user(transport="session")
+_bearer_principal = auth.current_user(transport="bearer")
+_api_key_principal = auth.current_user(transport="apikey")
+_session_optional_principal = auth.current_user(optional=True, transport="session")
+_bearer_optional_principal = auth.current_user(optional=True, transport="bearer")
+
 
 async def get_current_principal(
-    principal: Annotated[Principal, Depends(auth.current_user())],
+    request: Request,
+    db: Annotated[AsyncSession, Depends(async_session)],
 ) -> Principal:
-    """The authenticated crudauth ``Principal`` (session-validated, CSRF-enforced).
+    """Resolve bearer requests before the session cookie.
 
-    A single named dependency so routes that need the session id
-    (``principal.metadata["session_id"]``) or the transport can depend on it and
-    tests can override it. Raises 401 when there is no valid session.
+    The web client receives both a session cookie and a JWT at login.  A request that
+    carries the JWT must use the bearer transport, otherwise crudauth correctly applies
+    the session transport's CSRF check even though the client is using the token.
+    Requests without a bearer token keep the session transport and its CSRF protection.
     """
-    return principal
+    if request.headers.get("authorization"):
+        resolver = _bearer_principal
+    elif request.headers.get("x-api-key"):
+        resolver = _api_key_principal
+    else:
+        resolver = _session_principal
+    principal = await resolver(request, db)
+    return cast(Principal, principal)
 
 
 async def get_session_principal(
@@ -62,13 +77,23 @@ async def get_freshly_signed_in_principal(
 
 
 async def get_optional_principal(
-    principal: Annotated[Principal | None, Depends(auth.current_user(optional=True))],
+    request: Request,
+    db: Annotated[AsyncSession, Depends(async_session)],
 ) -> Principal | None:
     """The crudauth ``Principal`` if authenticated, else ``None`` (never raises on absence).
 
     Still enforces CSRF on unsafe methods when a session is present.
     """
-    return principal
+    if request.headers.get("authorization"):
+        resolver = _bearer_optional_principal
+    elif request.headers.get("x-api-key"):
+        # A presented API key is a credential attempt, even on endpoints that
+        # also allow anonymous callers.  Use the strict transport so invalid
+        # keys and per-key rate-limit refusals cannot be swallowed as anonymous.
+        resolver = _api_key_principal
+    else:
+        resolver = _session_optional_principal
+    return cast(Principal | None, await resolver(request, db))
 
 
 async def get_current_user(

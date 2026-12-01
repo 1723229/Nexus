@@ -11,10 +11,12 @@ from ...infrastructure.http_exceptions import (
 )
 from .exceptions import (
     DomainError,
+    ExternalProviderError,
     PermissionDeniedError,
     PersistenceError,
     ResourceExistsError,
     ResourceNotFoundError,
+    StorageUnavailableError,
     ValidationError,
 )
 
@@ -31,4 +33,10 @@ EXCEPTION_MAPPING: dict[type[DomainError], Callable[[str], HTTPException]] = {
     ValidationError: lambda message: UnprocessableEntityException(detail="The request could not be processed."),
     PermissionDeniedError: lambda message: ForbiddenException(detail="You don't have permission for this action."),
     PersistenceError: lambda message: HTTPException(status_code=500, detail=GENERIC_ERROR_MESSAGE),
+    StorageUnavailableError: lambda message: HTTPException(
+        status_code=503, detail="File storage is temporarily unavailable."
+    ),
+    ExternalProviderError: lambda message: HTTPException(
+        status_code=502, detail="The external provider could not fulfill the request."
+    ),
 }

@@ -52,7 +52,7 @@ async def usage_rows(session: AsyncSession, api_key_id: int, user_id: int, *ages
             {
                 "api_key_id": api_key_id,
                 "user_id": user_id,
-                "endpoint": "/api/v1/widgets",
+                "endpoint": "/api/widgets",
                 "method": "GET",
                 "status_code": 200,
                 "cost_microcents": 10,
@@ -127,7 +127,7 @@ class TestWhatThePruneDeletes:
                 {
                     "api_key_id": key_id,
                     "user_id": test_user["id"],
-                    "endpoint": "/api/v1/widgets",
+                    "endpoint": "/api/widgets",
                     "method": "GET",
                     "status_code": 200,
                     "created_at": cutoff,
@@ -259,14 +259,14 @@ class TestTheWindowTheAnalyticsRead:
 
 async def test_the_cutoff_has_an_index_to_read_it_from():
     """The other indexes lead with a key or a user, which a cutoff on its own cannot use."""
-    usage_table = Base.metadata.tables["key_usage"]
+    usage_table = Base.metadata.tables["user_api_key_usage"]
     created = [
         index
         for index in usage_table.indexes
         if [column.name for column in index.expressions if hasattr(column, "name")] == ["created_at"]
     ]
 
-    assert [index.name for index in created] == ["idx_key_usage_created"]
+    assert [index.name for index in created] == ["idx_user_api_key_usage_created"]
 
 
 class TestTheScriptRunOnItsOwn:

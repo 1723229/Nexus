@@ -33,7 +33,7 @@ async def _stored_hash(db_session: AsyncSession, user: dict) -> str:
 
 async def _sign_in(client: AsyncClient, user: dict):
     return await client.post(
-        "/api/v1/auth/login",
+        "/api/auth/login",
         data={"username": user["username"], "password": user["password"]},
     )
 
@@ -82,7 +82,7 @@ async def test_a_wrong_password_is_still_refused_with_a_verifier_configured(
     legacy = await _store_a_plain_bcrypt_hash(db_session, test_user)
 
     response = await client.post(
-        "/api/v1/auth/login",
+        "/api/auth/login",
         data={"username": test_user["username"], "password": "not-the-password"},
     )
 

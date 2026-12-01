@@ -13,7 +13,7 @@ def _create(path: str) -> RateLimitCreate:
 
 @pytest.mark.parametrize(
     "path",
-    ["/api/v1/users", "/api/v1/users/", "/api/v1/users/{username}", "/files/{filepath:path}"],
+    ["/api/users", "/api/users/", "/api/users/{username}", "/files/{filepath:path}"],
 )
 def test_a_route_template_is_accepted(path: str):
     assert _create(path).path == path
@@ -22,15 +22,15 @@ def test_a_route_template_is_accepted(path: str):
 @pytest.mark.parametrize(
     "path",
     [
-        "/api/v1/users/{",
-        "/api/v1/users}",
-        "/api/v1/{a}{b}",
+        "/api/users/{",
+        "/api/users}",
+        "/api/{a}{b}",
         "api/v1/users",
         "/api//v1",
-        "/api/v1/users\n",
-        "/api/v1/users\n/api/v1/tiers",
-        "/api/v1/users ",
-        "/api/v1/{id:bogus}",
+        "/api/users\n",
+        "/api/users\n/api/tiers",
+        "/api/users ",
+        "/api/{id:bogus}",
     ],
 )
 def test_a_malformed_path_is_refused(path: str):
@@ -41,14 +41,14 @@ def test_a_malformed_path_is_refused(path: str):
 @pytest.mark.parametrize(
     "path",
     [
-        "/api/v1/items/{id:int}",
-        "/api/v1/items/{id:uuid}",
-        "/api/v1/items/{id:float}",
-        "/api/v1/items/{slug:str}",
+        "/api/items/{id:int}",
+        "/api/items/{id:uuid}",
+        "/api/items/{id:float}",
+        "/api/items/{slug:str}",
         "/files/{filepath:path}",
-        "/api/v1/items/{id}.json",
+        "/api/items/{id}.json",
         "/v{version}/items",
-        "/api/v1/items/{id}/sub-items",
+        "/api/items/{id}/sub-items",
     ],
 )
 def test_a_template_starlette_declares_is_accepted(path: str):
@@ -57,10 +57,10 @@ def test_a_template_starlette_declares_is_accepted(path: str):
 
 
 def test_an_update_validates_the_path_the_same_way():
-    assert RateLimitUpdate(path="/api/v1/users/{username}").path == "/api/v1/users/{username}"
+    assert RateLimitUpdate(path="/api/users/{username}").path == "/api/users/{username}"
 
     with pytest.raises(ValidationError, match="route template"):
-        RateLimitUpdate(path="/api/v1/users/{")
+        RateLimitUpdate(path="/api/users/{")
 
 
 def _required_columns(model) -> tuple[str, ...]:
@@ -80,9 +80,9 @@ def test_a_required_column_cannot_be_nulled():
 
 def test_reading_a_row_the_app_already_holds_is_not_validated_as_input():
     """A row stored before the path format was tightened must still serialize."""
-    row = RateLimitRead(id=1, tier_id=2, name="legacy", path="/api/v1/users/42", limit=5, period=60)
+    row = RateLimitRead(id=1, tier_id=2, name="legacy", path="/api/users/42", limit=5, period=60)
 
-    assert row.path == "/api/v1/users/42"
+    assert row.path == "/api/users/42"
     assert RateLimitRead(id=1, tier_id=2, name="odd", path="/a{", limit=0, period=0).limit == 0
 
 
@@ -91,14 +91,14 @@ def test_reading_a_row_the_app_already_holds_is_not_validated_as_input():
 def test_a_count_the_column_cannot_hold_is_refused(field: str, count: int):
     """``limit`` and ``period`` reach ``Integer`` columns, and a value past one answered 500."""
     with pytest.raises(ValidationError):
-        RateLimitCreate.model_validate({"path": "/api/v1/users/", "limit": 5, "period": 60, field: count})
+        RateLimitCreate.model_validate({"path": "/api/users/", "limit": 5, "period": 60, field: count})
 
     with pytest.raises(ValidationError):
         RateLimitUpdate.model_validate({field: count})
 
 
 def test_the_largest_count_the_column_holds_is_accepted():
-    accepted = RateLimitCreate(path="/api/v1/users/", limit=2147483647, period=2147483647)
+    accepted = RateLimitCreate(path="/api/users/", limit=2147483647, period=2147483647)
 
     assert (accepted.limit, accepted.period) == (2147483647, 2147483647)
     assert RateLimitUpdate(limit=2147483647).limit == 2147483647

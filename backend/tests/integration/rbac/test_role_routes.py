@@ -85,7 +85,7 @@ class TestListingAndReading:
     async def test_a_holder_lists_roles_with_what_they_carry(
         self, client: AsyncClient, db_session: AsyncSession, manager: dict[str, Any]
     ):
-        response = await client.get("/api/v1/roles/", headers={"X-CSRF-Token": manager["csrf"]})
+        response = await client.get("/api/roles/", headers={"X-CSRF-Token": manager["csrf"]})
 
         assert response.status_code == 200
         listed = response.json()["data"]
@@ -96,23 +96,23 @@ class TestListingAndReading:
         role = await _role_named(db_session, "role-manager")
         assert role is not None
 
-        response = await client.get(f"/api/v1/roles/{role.id}", headers={"X-CSRF-Token": manager["csrf"]})
+        response = await client.get(f"/api/roles/{role.id}", headers={"X-CSRF-Token": manager["csrf"]})
 
         assert response.status_code == 200
         assert response.json()["name"] == "role-manager"
 
     async def test_a_role_that_does_not_exist_is_a_404(self, client: AsyncClient, manager: dict[str, Any]):
-        assert (await client.get("/api/v1/roles/9999")).status_code == 404
+        assert (await client.get("/api/roles/9999")).status_code == 404
 
     async def test_without_the_permission_the_listing_is_refused(
         self, client: AsyncClient, db_session: AsyncSession, test_user: dict
     ):
         await _login(client, test_user)
 
-        assert (await client.get("/api/v1/roles/")).status_code == 403
+        assert (await client.get("/api/roles/")).status_code == 403
 
     async def test_without_a_session_the_listing_is_refused(self, client: AsyncClient):
-        assert (await client.get("/api/v1/roles/")).status_code == 401
+        assert (await client.get("/api/roles/")).status_code == 401
 
 
 class TestCreating:
@@ -120,7 +120,7 @@ class TestCreating:
 
     async def test_a_holder_creates_a_role(self, client: AsyncClient, db_session: AsyncSession, manager: dict[str, Any]):
         response = await client.post(
-            "/api/v1/roles/",
+            "/api/roles/",
             json={"name": "editor", "description": "Edits profiles", "permissions": ["user.read"]},
             headers={"X-CSRF-Token": manager["csrf"]},
         )
@@ -134,7 +134,7 @@ class TestCreating:
     async def test_a_name_carrying_a_nul_is_refused(self, client: AsyncClient, manager: dict[str, Any]):
         """A NUL encodes, and Postgres then refuses the whole statement carrying it."""
         response = await client.post(
-            "/api/v1/roles/",
+            "/api/roles/",
             json={"name": "a\u0000b", "permissions": []},
             headers={"X-CSRF-Token": manager["csrf"]},
         )
@@ -143,7 +143,7 @@ class TestCreating:
 
     async def test_a_name_already_taken_is_a_conflict(self, client: AsyncClient, manager: dict[str, Any]):
         response = await client.post(
-            "/api/v1/roles/",
+            "/api/roles/",
             json={"name": "role-manager", "permissions": []},
             headers={"X-CSRF-Token": manager["csrf"]},
         )
@@ -155,7 +155,7 @@ class TestCreating:
     ):
         """Nothing would ever check it, and the refusal doesn't echo what was sent."""
         response = await client.post(
-            "/api/v1/roles/",
+            "/api/roles/",
             json={"name": "editor", "permissions": ["user.read", "widget.explode"]},
             headers={"X-CSRF-Token": manager["csrf"]},
         )
@@ -169,7 +169,7 @@ class TestCreating:
     ):
         """The escalation this check exists for: a role is a way to hand yourself more."""
         response = await client.post(
-            "/api/v1/roles/",
+            "/api/roles/",
             json={"name": "stronger", "permissions": ["user.delete"]},
             headers={"X-CSRF-Token": manager["csrf"]},
         )
@@ -181,7 +181,7 @@ class TestCreating:
         csrf = await _login(client, test_superuser)
 
         response = await client.post(
-            "/api/v1/roles/",
+            "/api/roles/",
             json={"name": "everything", "permissions": ["user.delete"]},
             headers={"X-CSRF-Token": csrf},
         )
@@ -198,7 +198,7 @@ class TestCreating:
         csrf = await _login(client, test_user)
 
         response = await client.post(
-            "/api/v1/roles/", json={"name": "editor", "permissions": []}, headers={"X-CSRF-Token": csrf}
+            "/api/roles/", json={"name": "editor", "permissions": []}, headers={"X-CSRF-Token": csrf}
         )
 
         assert response.status_code == 403
@@ -212,7 +212,7 @@ class TestRenaming:
         role = await _grant(db_session, manager["user"]["id"], "editor", "user.read")
 
         response = await client.patch(
-            f"/api/v1/roles/{role.id}",
+            f"/api/roles/{role.id}",
             json={"name": "senior-editor", "description": "Now with a better title"},
             headers={"X-CSRF-Token": manager["csrf"]},
         )
@@ -227,7 +227,7 @@ class TestRenaming:
         role = await _grant(db_session, manager["user"]["id"], "editor", "user.read")
 
         response = await client.patch(
-            f"/api/v1/roles/{role.id}", json={"name": "role-manager"}, headers={"X-CSRF-Token": manager["csrf"]}
+            f"/api/roles/{role.id}", json={"name": "role-manager"}, headers={"X-CSRF-Token": manager["csrf"]}
         )
 
         assert response.status_code == 409
@@ -239,7 +239,7 @@ class TestRenaming:
         stronger = await _grant(db_session, test_user_2["id"], "admins", "user.delete")
 
         response = await client.patch(
-            f"/api/v1/roles/{stronger.id}", json={"name": "harmless"}, headers={"X-CSRF-Token": manager["csrf"]}
+            f"/api/roles/{stronger.id}", json={"name": "harmless"}, headers={"X-CSRF-Token": manager["csrf"]}
         )
 
         assert response.status_code == 403
@@ -267,7 +267,7 @@ class TestRenaming:
         role = await _grant(db_session, manager["user"]["id"], "editor", "user.read")
 
         response = await client.patch(
-            f"/api/v1/roles/{role.id}",
+            f"/api/roles/{role.id}",
             json={"permissions": ["user.delete"]},
             headers={"X-CSRF-Token": manager["csrf"]},
         )
@@ -285,7 +285,7 @@ class TestSettingPermissions:
         role = await _grant(db_session, manager["user"]["id"], "editor", "user.read")
 
         response = await client.put(
-            f"/api/v1/roles/{role.id}/permissions",
+            f"/api/roles/{role.id}/permissions",
             json={"permissions": ["role.read"]},
             headers={"X-CSRF-Token": manager["csrf"]},
         )
@@ -300,7 +300,7 @@ class TestSettingPermissions:
         role = await _grant(db_session, manager["user"]["id"], "editor", "user.read")
 
         response = await client.put(
-            f"/api/v1/roles/{role.id}/permissions",
+            f"/api/roles/{role.id}/permissions",
             json={"permissions": ["user.read", "user.delete"]},
             headers={"X-CSRF-Token": manager["csrf"]},
         )
@@ -315,7 +315,7 @@ class TestSettingPermissions:
         stronger = await _grant(db_session, test_user_2["id"], "admins", "user.delete")
 
         response = await client.put(
-            f"/api/v1/roles/{stronger.id}/permissions",
+            f"/api/roles/{stronger.id}/permissions",
             json={"permissions": []},
             headers={"X-CSRF-Token": manager["csrf"]},
         )
@@ -329,7 +329,7 @@ class TestSettingPermissions:
         role = await _grant(db_session, manager["user"]["id"], "editor", "user.read")
 
         response = await client.put(
-            f"/api/v1/roles/{role.id}/permissions",
+            f"/api/roles/{role.id}/permissions",
             json={"permissions": ["widget.explode"]},
             headers={"X-CSRF-Token": manager["csrf"]},
         )
@@ -344,7 +344,7 @@ class TestDeleting:
     async def test_a_holder_deletes_a_role(self, client: AsyncClient, db_session: AsyncSession, manager: dict[str, Any]):
         role = await _grant(db_session, manager["user"]["id"], "editor", "user.read")
 
-        response = await client.delete(f"/api/v1/roles/{role.id}", headers={"X-CSRF-Token": manager["csrf"]})
+        response = await client.delete(f"/api/roles/{role.id}", headers={"X-CSRF-Token": manager["csrf"]})
 
         assert response.status_code == 200
         assert await _role_named(db_session, "editor") is None
@@ -355,7 +355,7 @@ class TestDeleting:
     ):
         stronger = await _grant(db_session, test_user_2["id"], "admins", "user.delete")
 
-        response = await client.delete(f"/api/v1/roles/{stronger.id}", headers={"X-CSRF-Token": manager["csrf"]})
+        response = await client.delete(f"/api/roles/{stronger.id}", headers={"X-CSRF-Token": manager["csrf"]})
 
         assert response.status_code == 403
         assert await _role_named(db_session, "admins") is not None
@@ -366,7 +366,7 @@ class TestDeleting:
         role = await _grant(db_session, test_user["id"], "reader", "role.read")
         csrf = await _login(client, test_user)
 
-        response = await client.delete(f"/api/v1/roles/{role.id}", headers={"X-CSRF-Token": csrf})
+        response = await client.delete(f"/api/roles/{role.id}", headers={"X-CSRF-Token": csrf})
 
         assert response.status_code == 403
         assert await _role_named(db_session, "reader") is not None
@@ -404,16 +404,16 @@ class TestARoleCarryingAStaleName:
 
         answers = [
             (
-                await client.patch(f"/api/v1/roles/{renamed.id}", json={"name": "rescued"}, headers={"X-CSRF-Token": csrf})
+                await client.patch(f"/api/roles/{renamed.id}", json={"name": "rescued"}, headers={"X-CSRF-Token": csrf})
             ).status_code,
             (
                 await client.put(
-                    f"/api/v1/roles/{emptied.id}/permissions",
+                    f"/api/roles/{emptied.id}/permissions",
                     json={"permissions": ["user.read"]},
                     headers={"X-CSRF-Token": csrf},
                 )
             ).status_code,
-            (await client.delete(f"/api/v1/roles/{renamed.id}", headers={"X-CSRF-Token": csrf})).status_code,
+            (await client.delete(f"/api/roles/{renamed.id}", headers={"X-CSRF-Token": csrf})).status_code,
         ]
 
         assert answers == [200, 200, 200]
@@ -427,10 +427,10 @@ class TestARoleCarryingAStaleName:
         role = await self._stranded(db_session, manager["user"]["id"], "stranded", "user.read")
 
         renamed = await client.patch(
-            f"/api/v1/roles/{role.id}", json={"name": "rescued"}, headers={"X-CSRF-Token": manager["csrf"]}
+            f"/api/roles/{role.id}", json={"name": "rescued"}, headers={"X-CSRF-Token": manager["csrf"]}
         )
         emptied = await client.put(
-            f"/api/v1/roles/{role.id}/permissions", json={"permissions": []}, headers={"X-CSRF-Token": manager["csrf"]}
+            f"/api/roles/{role.id}/permissions", json={"permissions": []}, headers={"X-CSRF-Token": manager["csrf"]}
         )
 
         assert [renamed.status_code, emptied.status_code] == [200, 200]
@@ -441,7 +441,7 @@ class TestARoleCarryingAStaleName:
         role = await self._stranded(db_session, manager["user"]["id"], "stranded", "user.read")
 
         response = await client.put(
-            f"/api/v1/roles/{role.id}/permissions",
+            f"/api/roles/{role.id}/permissions",
             json={"permissions": ["user.read"]},
             headers={"X-CSRF-Token": manager["csrf"]},
         )
@@ -456,7 +456,7 @@ class TestARoleCarryingAStaleName:
         """Ignoring the stale name must not let the rest of the role through."""
         role = await self._stranded(db_session, test_user_2["id"], "stranded", "user.delete")
 
-        deleted = await client.delete(f"/api/v1/roles/{role.id}", headers={"X-CSRF-Token": manager["csrf"]})
+        deleted = await client.delete(f"/api/roles/{role.id}", headers={"X-CSRF-Token": manager["csrf"]})
 
         assert deleted.status_code == 403
         assert await _role_named(db_session, "stranded") is not None
@@ -468,7 +468,7 @@ class TestARoleCarryingAStaleName:
         role = await self._stranded(db_session, manager["user"]["id"], "stranded", "user.read")
 
         response = await client.put(
-            f"/api/v1/roles/{role.id}/permissions",
+            f"/api/roles/{role.id}/permissions",
             json={"permissions": [self.STALE]},
             headers={"X-CSRF-Token": manager["csrf"]},
         )
@@ -488,7 +488,7 @@ class TestAnAccountStrongerThanTheCaller:
         await _grant(db_session, test_user_2["id"], "admins", "user.delete")
 
         response = await client.delete(
-            f"/api/v1/roles/{reachable.id}/users/{test_user_2['id']}", headers={"X-CSRF-Token": manager["csrf"]}
+            f"/api/roles/{reachable.id}/users/{test_user_2['id']}", headers={"X-CSRF-Token": manager["csrf"]}
         )
 
         assert response.status_code == 403
@@ -500,7 +500,7 @@ class TestAnAccountStrongerThanTheCaller:
         role = await _grant(db_session, manager["user"]["id"], "editor", "user.read")
 
         response = await client.post(
-            f"/api/v1/roles/{role.id}/users/{test_superuser['id']}", headers={"X-CSRF-Token": manager["csrf"]}
+            f"/api/roles/{role.id}/users/{test_superuser['id']}", headers={"X-CSRF-Token": manager["csrf"]}
         )
 
         assert response.status_code == 403
@@ -512,7 +512,7 @@ class TestAnAccountStrongerThanTheCaller:
         role = await _grant(db_session, test_superuser["id"], "editor", "user.read")
 
         response = await client.delete(
-            f"/api/v1/roles/{role.id}/users/{test_superuser['id']}", headers={"X-CSRF-Token": manager["csrf"]}
+            f"/api/roles/{role.id}/users/{test_superuser['id']}", headers={"X-CSRF-Token": manager["csrf"]}
         )
 
         assert response.status_code == 403
@@ -525,7 +525,7 @@ class TestAnAccountStrongerThanTheCaller:
         reachable = await _grant(db_session, test_user_2["id"], "editor", "user.read")
         await _grant(db_session, test_user_2["id"], "admins", "user.delete")
 
-        response = await client.delete(f"/api/v1/roles/{reachable.id}", headers={"X-CSRF-Token": manager["csrf"]})
+        response = await client.delete(f"/api/roles/{reachable.id}", headers={"X-CSRF-Token": manager["csrf"]})
 
         assert response.status_code == 403
         assert await _role_named(db_session, "editor") is not None
@@ -538,7 +538,7 @@ class TestAnAccountStrongerThanTheCaller:
         await _grant(db_session, test_user_2["id"], "admins", "user.delete")
 
         response = await client.put(
-            f"/api/v1/roles/{reachable.id}/permissions",
+            f"/api/roles/{reachable.id}/permissions",
             json={"permissions": []},
             headers={"X-CSRF-Token": manager["csrf"]},
         )
@@ -553,11 +553,11 @@ class TestAnAccountStrongerThanTheCaller:
         held = await _grant(db_session, test_superuser["id"], "editor", "user.read")
 
         emptied = await client.put(
-            f"/api/v1/roles/{held.id}/permissions",
+            f"/api/roles/{held.id}/permissions",
             json={"permissions": []},
             headers={"X-CSRF-Token": manager["csrf"]},
         )
-        deleted = await client.delete(f"/api/v1/roles/{held.id}", headers={"X-CSRF-Token": manager["csrf"]})
+        deleted = await client.delete(f"/api/roles/{held.id}", headers={"X-CSRF-Token": manager["csrf"]})
 
         assert [emptied.status_code, deleted.status_code] == [403, 403]
         assert await _carried(db_session, held.id) == ["user.read"]
@@ -573,12 +573,12 @@ class TestAnAccountStrongerThanTheCaller:
         answers = [
             (
                 await client.put(
-                    f"/api/v1/roles/{emptied.id}/permissions",
+                    f"/api/roles/{emptied.id}/permissions",
                     json={"permissions": []},
                     headers={"X-CSRF-Token": manager["csrf"]},
                 )
             ).status_code,
-            (await client.delete(f"/api/v1/roles/{deleted.id}", headers={"X-CSRF-Token": manager["csrf"]})).status_code,
+            (await client.delete(f"/api/roles/{deleted.id}", headers={"X-CSRF-Token": manager["csrf"]})).status_code,
         ]
 
         assert answers == [200, 200]
@@ -593,7 +593,7 @@ class TestAnAccountStrongerThanTheCaller:
         db_session.add(UserRole(user_id=test_superuser["id"], role_id=shared.id))
         await db_session.commit()
 
-        response = await client.delete(f"/api/v1/roles/{shared.id}", headers={"X-CSRF-Token": manager["csrf"]})
+        response = await client.delete(f"/api/roles/{shared.id}", headers={"X-CSRF-Token": manager["csrf"]})
 
         assert response.status_code == 403
         assert await _holds(db_session, test_user_2["id"], shared.id)
@@ -611,12 +611,12 @@ class TestAnAccountStrongerThanTheCaller:
         answers = [
             (
                 await client.put(
-                    f"/api/v1/roles/{emptied.id}/permissions",
+                    f"/api/roles/{emptied.id}/permissions",
                     json={"permissions": []},
                     headers={"X-CSRF-Token": manager["csrf"]},
                 )
             ).status_code,
-            (await client.delete(f"/api/v1/roles/{deleted.id}", headers={"X-CSRF-Token": manager["csrf"]})).status_code,
+            (await client.delete(f"/api/roles/{deleted.id}", headers={"X-CSRF-Token": manager["csrf"]})).status_code,
         ]
 
         assert answers == [200, 200]
@@ -637,12 +637,12 @@ class TestAnAccountStrongerThanTheCaller:
         answers = [
             (
                 await client.put(
-                    f"/api/v1/roles/{emptied.id}/permissions",
+                    f"/api/roles/{emptied.id}/permissions",
                     json={"permissions": []},
                     headers={"X-CSRF-Token": manager["csrf"]},
                 )
             ).status_code,
-            (await client.delete(f"/api/v1/roles/{deleted.id}", headers={"X-CSRF-Token": manager["csrf"]})).status_code,
+            (await client.delete(f"/api/roles/{deleted.id}", headers={"X-CSRF-Token": manager["csrf"]})).status_code,
         ]
 
         assert answers == [200, 200]
@@ -656,7 +656,7 @@ class TestAnAccountStrongerThanTheCaller:
         reachable = await _grant(db_session, manager["user"]["id"], "editor", "user.read")
         await _grant(db_session, test_user_2["id"], "admins", "user.delete")
 
-        response = await client.delete(f"/api/v1/roles/{reachable.id}", headers={"X-CSRF-Token": manager["csrf"]})
+        response = await client.delete(f"/api/roles/{reachable.id}", headers={"X-CSRF-Token": manager["csrf"]})
 
         assert response.status_code == 200
         assert await _role_named(db_session, "editor") is None
@@ -678,7 +678,7 @@ class TestAnAccountStrongerThanTheCaller:
             await db_session.commit()
         csrf = await _login(client, test_superuser)
 
-        response = await client.delete(f"/api/v1/roles/{reachable.id}", headers={"X-CSRF-Token": csrf})
+        response = await client.delete(f"/api/roles/{reachable.id}", headers={"X-CSRF-Token": csrf})
 
         assert response.status_code == 200
         assert await _role_named(db_session, "editor") is None
@@ -691,7 +691,7 @@ class TestAnAccountStrongerThanTheCaller:
         csrf = await _login(client, test_superuser)
 
         response = await client.delete(
-            f"/api/v1/roles/{reachable.id}/users/{test_user_2['id']}", headers={"X-CSRF-Token": csrf}
+            f"/api/roles/{reachable.id}/users/{test_user_2['id']}", headers={"X-CSRF-Token": csrf}
         )
 
         assert response.status_code == 200
@@ -707,14 +707,14 @@ class TestAssigning:
         role = await _grant(db_session, manager["user"]["id"], "editor", "user.read")
 
         assigned = await client.post(
-            f"/api/v1/roles/{role.id}/users/{test_user_2['id']}", headers={"X-CSRF-Token": manager["csrf"]}
+            f"/api/roles/{role.id}/users/{test_user_2['id']}", headers={"X-CSRF-Token": manager["csrf"]}
         )
 
         assert assigned.status_code == 201
         assert await _holds(db_session, test_user_2["id"], role.id)
 
         unassigned = await client.delete(
-            f"/api/v1/roles/{role.id}/users/{test_user_2['id']}", headers={"X-CSRF-Token": manager["csrf"]}
+            f"/api/roles/{role.id}/users/{test_user_2['id']}", headers={"X-CSRF-Token": manager["csrf"]}
         )
 
         assert unassigned.status_code == 200
@@ -724,7 +724,7 @@ class TestAssigning:
         self, client: AsyncClient, db_session: AsyncSession, manager: dict[str, Any], test_user_2: dict
     ):
         role = await _grant(db_session, manager["user"]["id"], "editor", "user.read")
-        path = f"/api/v1/roles/{role.id}/users/{test_user_2['id']}"
+        path = f"/api/roles/{role.id}/users/{test_user_2['id']}"
 
         first = await client.post(path, headers={"X-CSRF-Token": manager["csrf"]})
         second = await client.post(path, headers={"X-CSRF-Token": manager["csrf"]})
@@ -737,10 +737,10 @@ class TestAssigning:
     ):
         """Handing someone else a stronger role is how a caller escalates by proxy."""
         stronger = await _grant(db_session, test_user_2["id"], "admins", "user.delete")
-        await client.delete(f"/api/v1/roles/{stronger.id}/users/{test_user_2['id']}", headers={"X-CSRF-Token": manager["csrf"]})
+        await client.delete(f"/api/roles/{stronger.id}/users/{test_user_2['id']}", headers={"X-CSRF-Token": manager["csrf"]})
 
         response = await client.post(
-            f"/api/v1/roles/{stronger.id}/users/{manager['user']['id']}", headers={"X-CSRF-Token": manager["csrf"]}
+            f"/api/roles/{stronger.id}/users/{manager['user']['id']}", headers={"X-CSRF-Token": manager["csrf"]}
         )
 
         assert response.status_code == 403
@@ -751,7 +751,7 @@ class TestAssigning:
     ):
         role = await _grant(db_session, manager["user"]["id"], "editor", "user.read")
 
-        response = await client.post(f"/api/v1/roles/{role.id}/users/999999", headers={"X-CSRF-Token": manager["csrf"]})
+        response = await client.post(f"/api/roles/{role.id}/users/999999", headers={"X-CSRF-Token": manager["csrf"]})
 
         assert response.status_code == 404
 
@@ -764,7 +764,7 @@ class TestAssigning:
         await db_session.commit()
 
         response = await client.post(
-            f"/api/v1/roles/{role.id}/users/{test_user_2['id']}", headers={"X-CSRF-Token": manager["csrf"]}
+            f"/api/roles/{role.id}/users/{test_user_2['id']}", headers={"X-CSRF-Token": manager["csrf"]}
         )
 
         assert response.status_code == 404
@@ -776,7 +776,7 @@ class TestAssigning:
         role = await _grant(db_session, test_user["id"], "reader", "role.read")
         csrf = await _login(client, test_user)
 
-        response = await client.post(f"/api/v1/roles/{role.id}/users/{test_user_2['id']}", headers={"X-CSRF-Token": csrf})
+        response = await client.post(f"/api/roles/{role.id}/users/{test_user_2['id']}", headers={"X-CSRF-Token": csrf})
 
         assert response.status_code == 403
         assert not await _holds(db_session, test_user_2["id"], role.id)
@@ -822,7 +822,7 @@ class TestWritesThatRace:
     ):
         """Both used to check the table before inserting, so the loser hit the primary key."""
         role = await _grant(db_session, test_user["id"], "editor", "user.read")
-        path = f"/api/v1/roles/{role.id}/users/{test_user_2['id']}"
+        path = f"/api/roles/{role.id}/users/{test_user_2['id']}"
 
         answers = await asyncio.gather(
             *(a_session_per_request.post(path, headers={"X-CSRF-Token": racing_manager}) for _ in range(2))
@@ -841,7 +841,7 @@ class TestWritesThatRace:
     ):
         """Each deletes what the role carries and inserts its own, which collided."""
         role = await _grant(db_session, test_user["id"], "editor", "user.read")
-        path = f"/api/v1/roles/{role.id}/permissions"
+        path = f"/api/roles/{role.id}/permissions"
         sets = (["user.read"], ["role.read"])
 
         answers = await asyncio.gather(
@@ -872,8 +872,8 @@ class TestWritesThatRace:
         headers = {"X-CSRF-Token": racing_manager}
 
         assigned, deleted = await asyncio.gather(
-            a_session_per_request.post(f"/api/v1/roles/{role.id}/users/{test_user_2['id']}", headers=headers),
-            a_session_per_request.delete(f"/api/v1/roles/{role.id}", headers=headers),
+            a_session_per_request.post(f"/api/roles/{role.id}/users/{test_user_2['id']}", headers=headers),
+            a_session_per_request.delete(f"/api/roles/{role.id}", headers=headers),
         )
 
         assert deleted.status_code == 200
@@ -895,9 +895,9 @@ class TestWritesThatRace:
 
         replaced, deleted = await asyncio.gather(
             a_session_per_request.put(
-                f"/api/v1/roles/{role.id}/permissions", json={"permissions": ["role.read"]}, headers=headers
+                f"/api/roles/{role.id}/permissions", json={"permissions": ["role.read"]}, headers=headers
             ),
-            a_session_per_request.delete(f"/api/v1/roles/{role.id}", headers=headers),
+            a_session_per_request.delete(f"/api/roles/{role.id}", headers=headers),
         )
 
         assert deleted.status_code == 200
@@ -929,8 +929,8 @@ class TestWritesThatRace:
             theirs = await _login(superuser_client, test_superuser)
 
             assigned, deleted = await asyncio.gather(
-                superuser_client.post(f"/api/v1/roles/{role.id}/users/{test_user_2['id']}", headers={"X-CSRF-Token": theirs}),
-                a_session_per_request.delete(f"/api/v1/roles/{role.id}", headers={"X-CSRF-Token": racing_manager}),
+                superuser_client.post(f"/api/roles/{role.id}/users/{test_user_2['id']}", headers={"X-CSRF-Token": theirs}),
+                a_session_per_request.delete(f"/api/roles/{role.id}", headers={"X-CSRF-Token": racing_manager}),
             )
 
         assert (deleted.status_code, assigned.status_code) in ((200, 404), (403, 201))
@@ -991,7 +991,7 @@ class TestWritesThatRace:
         monkeypatch.setattr(role_service, "can_change_roles_of", with_the_superuser_assigning)
 
         response = await client.post(
-            f"/api/v1/roles/{editor.id}/users/{test_user_2['id']}", headers={"X-CSRF-Token": manager["csrf"]}
+            f"/api/roles/{editor.id}/users/{test_user_2['id']}", headers={"X-CSRF-Token": manager["csrf"]}
         )
         async with asyncio.timeout(10):
             await waiting[0]
@@ -1044,7 +1044,7 @@ class TestWritesThatRace:
 
         monkeypatch.setattr(role_service, "can_change_roles_of_every_holder", with_the_superuser_assigning)
 
-        path = f"/api/v1/roles/{editor.id}" + ("/permissions" if method == "put" else "")
+        path = f"/api/roles/{editor.id}" + ("/permissions" if method == "put" else "")
         response = await client.request(method, path, json=payload, headers={"X-CSRF-Token": manager["csrf"]})
         async with asyncio.timeout(10):
             await waiting[0]
@@ -1088,7 +1088,7 @@ class TestWritesThatRace:
         monkeypatch.setattr(role_service, "can_change_roles_of", with_the_row_arriving)
 
         response = await client.post(
-            f"/api/v1/roles/{editor.id}/users/{test_user_2['id']}", headers={"X-CSRF-Token": manager["csrf"]}
+            f"/api/roles/{editor.id}/users/{test_user_2['id']}", headers={"X-CSRF-Token": manager["csrf"]}
         )
 
         assert response.status_code == 201
@@ -1129,7 +1129,7 @@ class TestWritesThatRace:
 
         monkeypatch.setattr(role_service, "can_change_roles_of_every_holder", with_the_other_deletion)
 
-        response = await client.delete(f"/api/v1/roles/{editor.id}", headers={"X-CSRF-Token": manager["csrf"]})
+        response = await client.delete(f"/api/roles/{editor.id}", headers={"X-CSRF-Token": manager["csrf"]})
 
         assert response.status_code == 200
         assert await _role_named(db_session, "editor") is None
@@ -1172,7 +1172,7 @@ class TestWritesThatRace:
         monkeypatch.setattr(role_service, "can_change_roles_of", deleted_right_after)
 
         response = await client.post(
-            f"/api/v1/roles/{role_id}/users/{test_user_2['id']}", headers={"X-CSRF-Token": manager["csrf"]}
+            f"/api/roles/{role_id}/users/{test_user_2['id']}", headers={"X-CSRF-Token": manager["csrf"]}
         )
         async with asyncio.timeout(10):
             await panel[0]
@@ -1189,17 +1189,17 @@ class TestReadingAUsersRoles:
     ):
         await _grant(db_session, test_user_2["id"], "editor", "user.read")
 
-        response = await client.get(f"/api/v1/users/{test_user_2['id']}/roles", headers={"X-CSRF-Token": manager["csrf"]})
+        response = await client.get(f"/api/users/{test_user_2['id']}/roles", headers={"X-CSRF-Token": manager["csrf"]})
 
         assert response.status_code == 200
         assert [(role["name"], role["permissions"]) for role in response.json()] == [("editor", ["user.read"])]
 
     async def test_an_account_that_does_not_exist_is_a_404(self, client: AsyncClient, manager: dict[str, Any]):
-        assert (await client.get("/api/v1/users/999999/roles")).status_code == 404
+        assert (await client.get("/api/users/999999/roles")).status_code == 404
 
     async def test_without_the_permission_it_is_refused(
         self, client: AsyncClient, db_session: AsyncSession, test_user: dict, test_user_2: dict
     ):
         await _login(client, test_user)
 
-        assert (await client.get(f"/api/v1/users/{test_user_2['id']}/roles")).status_code == 403
+        assert (await client.get(f"/api/users/{test_user_2['id']}/roles")).status_code == 403

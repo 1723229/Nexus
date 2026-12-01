@@ -11,8 +11,13 @@ point imports this module, so it sees the same tasks.
 from importlib import import_module
 
 from ...wiring.tasks import TASK_MODULES
+from ..database.registry import import_models
 from .app import configure_broker_lifecycle
 from .brokers import default_broker
+
+# A worker imports only the task modules, which leaves a mapper's relationship pointing at a model nobody imported
+# (User -> Tier), and the first query then fails to configure the mappers.  The API gets them from its routes.
+import_models()
 
 for module in TASK_MODULES:
     import_module(module)

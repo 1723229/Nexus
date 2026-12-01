@@ -12,7 +12,7 @@ WITHHELD_FROM_THE_CREATE_RESPONSE = {"key_metadata", "last_used_ip"}
 
 async def test_creating_a_key_returns_the_key_and_nothing_stored_about_its_use(auth_client: AsyncClient):
     response = await auth_client.post(
-        "/api/v1/api-keys/",
+        "/api/api-keys/",
         json={"name": "Shape Key", "key_metadata": {"team": "platform"}},
     )
 
@@ -26,7 +26,7 @@ async def test_creating_a_key_returns_the_key_and_nothing_stored_about_its_use(a
 
 async def test_the_create_response_is_the_read_schema_minus_those_two(auth_client: AsyncClient):
     """A field added to the read schema reaches the create response too."""
-    response = await auth_client.post("/api/v1/api-keys/", json={"name": "Fields Key"})
+    response = await auth_client.post("/api/api-keys/", json={"name": "Fields Key"})
 
     body = response.json()
 
@@ -40,11 +40,11 @@ async def test_the_create_response_is_the_read_schema_minus_those_two(auth_clien
 
 
 async def test_reading_and_updating_answer_the_read_schema(auth_client: AsyncClient):
-    created = await auth_client.post("/api/v1/api-keys/", json={"name": "Read Shape"})
+    created = await auth_client.post("/api/api-keys/", json={"name": "Read Shape"})
     key_id = created.json()["id"]
 
-    read = await auth_client.get(f"/api/v1/api-keys/{key_id}")
-    updated = await auth_client.patch(f"/api/v1/api-keys/{key_id}", json={"name": "Renamed"})
+    read = await auth_client.get(f"/api/api-keys/{key_id}")
+    updated = await auth_client.patch(f"/api/api-keys/{key_id}", json={"name": "Renamed"})
 
     assert set(read.json()) == set(APIKeyRead.model_fields)
     assert set(updated.json()) == set(APIKeyRead.model_fields)
@@ -52,11 +52,11 @@ async def test_reading_and_updating_answer_the_read_schema(auth_client: AsyncCli
 
 
 async def test_analytics_and_the_summary_answer_their_schemas(auth_client: AsyncClient):
-    created = await auth_client.post("/api/v1/api-keys/", json={"name": "Analytics Shape"})
+    created = await auth_client.post("/api/api-keys/", json={"name": "Analytics Shape"})
     key_id = created.json()["id"]
 
-    analytics = await auth_client.get(f"/api/v1/api-keys/{key_id}/analytics")
-    summary = await auth_client.get("/api/v1/api-keys/summary/user")
+    analytics = await auth_client.get(f"/api/api-keys/{key_id}/analytics")
+    summary = await auth_client.get("/api/api-keys/summary/user")
 
     assert set(analytics.json()) == set(KeyUsageAnalytics.model_fields)
     assert set(summary.json()) == set(UserAPIKeySummary.model_fields)

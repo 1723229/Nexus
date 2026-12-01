@@ -3,7 +3,7 @@
 import src.modules.api_keys.models  # noqa: F401  (registers the tables)
 from src.infrastructure.database.session import Base
 
-API_KEYS_TABLES = ("api_keys", "key_usage")
+API_KEYS_TABLES = ("user_api_keys", "user_api_key_usage")
 
 
 def _is_implicit(index) -> bool:

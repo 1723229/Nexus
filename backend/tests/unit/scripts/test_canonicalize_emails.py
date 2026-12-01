@@ -9,7 +9,7 @@ from tests.unit.scripts.seed_helpers import run_script, script_environment
 INDEX = "ix_user_email_lower"
 
 STORED = """
-INSERT INTO "user" (name, username, email, hashed_password, profile_image_url,
+INSERT INTO "user_accounts" (name, username, email, hashed_password, profile_image_url,
                     is_superuser, email_verified, is_deleted, created_at)
 VALUES (:name, :username, :email, 'hashed', 'https://profileimageurl.com', false, false, false, now())
 """
@@ -20,7 +20,7 @@ async def _database_from_before_the_index(url: str, *rows: tuple[str, str]) -> N
     engine = build_engine(url)
     async with engine.begin() as connection:
         await connection.execute(text(f"DROP INDEX IF EXISTS {INDEX}"))
-        await connection.execute(text('DELETE FROM "user"'))
+        await connection.execute(text('DELETE FROM "user_accounts"'))
         for username, email in rows:
             await connection.execute(text(STORED), {"name": username.title(), "username": username, "email": email})
     await engine.dispose()
@@ -29,7 +29,7 @@ async def _database_from_before_the_index(url: str, *rows: tuple[str, str]) -> N
 async def _stored_addresses(url: str) -> list[str]:
     engine = build_engine(url)
     async with engine.connect() as connection:
-        addresses = list((await connection.execute(text('SELECT email FROM "user" ORDER BY username'))).scalars())
+        addresses = list((await connection.execute(text('SELECT email FROM "user_accounts" ORDER BY username'))).scalars())
     await engine.dispose()
 
     return addresses
@@ -38,7 +38,9 @@ async def _stored_addresses(url: str) -> list[str]:
 async def _indexes(url: str) -> list[str]:
     engine = build_engine(url)
     async with engine.connect() as connection:
-        names = await connection.run_sync(lambda sync: [str(index["name"]) for index in inspect(sync).get_indexes("user")])
+        names = await connection.run_sync(
+            lambda sync: [str(index["name"]) for index in inspect(sync).get_indexes("user_accounts")]
+        )
     await engine.dispose()
 
     return names

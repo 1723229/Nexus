@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 class Tier(Base, TimestampMixin, SoftDeleteMixin):
     """Tier model — bare model for user categorization. No business logic, no pricing."""
 
-    __tablename__ = "tiers"
+    __tablename__ = "user_tiers"
 
     id: Mapped[int] = mapped_column(
         "id",

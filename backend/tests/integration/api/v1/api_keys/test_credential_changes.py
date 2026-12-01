@@ -25,7 +25,7 @@ from tests.fixtures.accounts import reset_recovery_budgets
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("fresh_login_lockout")]
 
 NEW_PASSWORD = "An0therPassword!"
-GOOGLE_CALLBACK = "/api/v1/auth/oauth/callback/google"
+GOOGLE_CALLBACK = "/api/auth/oauth/callback/google"
 
 
 class _CapturingSender(EmailSender):
@@ -70,7 +70,7 @@ def _with(key: dict[str, Any]) -> dict[str, str]:
 async def _answers(client: AsyncClient, key: dict[str, Any]) -> int:
     """What the key alone answers: a session on the same client would win over it."""
     client.cookies.clear()
-    response = await client.get("/api/v1/auth/me", headers=_with(key))
+    response = await client.get("/api/auth/me", headers=_with(key))
 
     return response.status_code
 
@@ -78,11 +78,11 @@ async def _answers(client: AsyncClient, key: dict[str, Any]) -> int:
 async def _reset_the_password(client: AsyncClient, user: dict, delivered: list[dict[str, Any]]) -> None:
     """Drive the real reset flow: request the link, then confirm it."""
     await reset_recovery_budgets(user["email"])
-    requested = await client.post("/api/v1/auth/password/reset-request", json={"email": user["email"]})
+    requested = await client.post("/api/auth/password/reset-request", json={"email": user["email"]})
     assert requested.status_code == 200, requested.text
 
     token = str(delivered[-1]["link"]).split("token=")[1]
-    confirmed = await client.post("/api/v1/auth/password/reset-confirm", json={"token": token, "new_password": NEW_PASSWORD})
+    confirmed = await client.post("/api/auth/password/reset-confirm", json={"token": token, "new_password": NEW_PASSWORD})
     assert confirmed.status_code == 200, confirmed.text
 
 
@@ -105,7 +105,7 @@ async def _claim_through_google(client: AsyncClient, user: dict, monkeypatch) ->
         monkeypatch,
         {"sub": "google-claim", "email": user["email"], "email_verified": True, "name": "Claimed Account"},
     )
-    started = await client.get("/api/v1/auth/oauth/google", follow_redirects=False)
+    started = await client.get("/api/auth/oauth/google", follow_redirects=False)
     assert started.status_code == 307
     state = str(started.headers["location"]).split("state=")[1].split("&")[0]
 
@@ -155,11 +155,11 @@ async def test_a_key_minted_before_a_password_change_is_refused_afterwards(
     client: AsyncClient, db_session: AsyncSession, verified: dict
 ):
     key = await _mint(db_session, verified["id"])
-    login = await client.post("/api/v1/auth/login", data={"username": verified["username"], "password": verified["password"]})
+    login = await client.post("/api/auth/login", data={"username": verified["username"], "password": verified["password"]})
     assert login.status_code == 200
 
     changed = await client.post(
-        "/api/v1/auth/change-password",
+        "/api/auth/change-password",
         json={"current_password": verified["password"], "new_password": NEW_PASSWORD},
         headers={"X-CSRF-Token": login.json()["csrf_token"]},
     )
@@ -171,10 +171,10 @@ async def test_a_key_minted_before_a_password_change_is_refused_afterwards(
 async def test_ending_every_session_leaves_the_keys_working(client: AsyncClient, db_session: AsyncSession, verified: dict):
     """A key holds no session, so signing out of every device is not a key revocation."""
     key = await _mint(db_session, verified["id"])
-    login = await client.post("/api/v1/auth/login", data={"username": verified["username"], "password": verified["password"]})
+    login = await client.post("/api/auth/login", data={"username": verified["username"], "password": verified["password"]})
     assert login.status_code == 200
 
-    ended = await client.post("/api/v1/auth/logout-all", headers={"X-CSRF-Token": login.json()["csrf_token"]})
+    ended = await client.post("/api/auth/logout-all", headers={"X-CSRF-Token": login.json()["csrf_token"]})
     assert ended.status_code == 200, ended.text
 
     assert await _answers(client, key) == 200
@@ -182,11 +182,11 @@ async def test_ending_every_session_leaves_the_keys_working(client: AsyncClient,
 
 async def test_a_key_cannot_be_minted_until_the_address_is_verified(client: AsyncClient, test_user: dict):
     """An unverified address may belong to somebody else, so it mints nothing."""
-    login = await client.post("/api/v1/auth/login", data={"username": test_user["username"], "password": test_user["password"]})
+    login = await client.post("/api/auth/login", data={"username": test_user["username"], "password": test_user["password"]})
     assert login.status_code == 200
 
     response = await client.post(
-        "/api/v1/api-keys/", json={"name": "From An Unverified Account"}, headers={"X-CSRF-Token": login.json()["csrf_token"]}
+        "/api/api-keys/", json={"name": "From An Unverified Account"}, headers={"X-CSRF-Token": login.json()["csrf_token"]}
     )
 
     assert response.status_code == 403
@@ -194,11 +194,11 @@ async def test_a_key_cannot_be_minted_until_the_address_is_verified(client: Asyn
 
 
 async def test_a_verified_account_mints_a_key(client: AsyncClient, verified: dict):
-    login = await client.post("/api/v1/auth/login", data={"username": verified["username"], "password": verified["password"]})
+    login = await client.post("/api/auth/login", data={"username": verified["username"], "password": verified["password"]})
     assert login.status_code == 200
 
     response = await client.post(
-        "/api/v1/api-keys/", json={"name": "From A Verified Account"}, headers={"X-CSRF-Token": login.json()["csrf_token"]}
+        "/api/api-keys/", json={"name": "From A Verified Account"}, headers={"X-CSRF-Token": login.json()["csrf_token"]}
     )
 
     assert response.status_code == 201, response.text

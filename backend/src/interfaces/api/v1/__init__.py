@@ -1,4 +1,4 @@
-"""The /api/v1 router, assembled from the routers the selected features contribute."""
+"""Legacy router assembly kept for source compatibility, but not mounted."""
 
 from fastapi import APIRouter
 

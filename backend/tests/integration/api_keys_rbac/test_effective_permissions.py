@@ -2,7 +2,7 @@
 
 These need both features: api_keys for the credential, rbac for a permission an ordinary
 account can hold at all. The cases a superuser's key states without rbac live in
-``tests/integration/api/v1/api_keys/test_effective_permissions.py``.
+``tests/integration/api/api_keys/test_effective_permissions.py``.
 """
 
 import pytest
@@ -17,8 +17,8 @@ from tests.integration.rbac.test_user_permissions import _grant
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("fresh_login_lockout")]
 
-READABLE = "/api/v1/users/"
-HELD_BY_THE_CALLER = "/api/v1/permissions/me"
+READABLE = "/api/users/"
+HELD_BY_THE_CALLER = "/api/permissions/me"
 
 
 async def _role_carrying_nothing(db_session: AsyncSession) -> Role:
@@ -42,7 +42,7 @@ async def test_a_key_holds_only_what_its_scope_names(
     key = await key_for(db_session, test_user["id"], "user.read")
 
     reading = await client.get(READABLE, headers=with_key(key))
-    updating = await client.patch(f"/api/v1/users/{test_user_2['username']}", json={"name": "Renamed"}, headers=with_key(key))
+    updating = await client.patch(f"/api/users/{test_user_2['username']}", json={"name": "Renamed"}, headers=with_key(key))
 
     assert reading.status_code == 200
     assert updating.status_code == 403
@@ -55,7 +55,7 @@ async def test_the_same_key_widened_to_update_may_edit_another_account(
     await _grant(db_session, test_user["id"], "editor", "user.read", "user.update")
     key = await key_for(db_session, test_user["id"], "user.read", "user.update")
 
-    updating = await client.patch(f"/api/v1/users/{test_user_2['username']}", json={"name": "Renamed"}, headers=with_key(key))
+    updating = await client.patch(f"/api/users/{test_user_2['username']}", json={"name": "Renamed"}, headers=with_key(key))
 
     assert updating.status_code == 200
 
@@ -67,7 +67,7 @@ async def test_a_key_cannot_edit_its_owners_own_profile_without_the_permission(
     await _grant(db_session, test_user["id"], "editor", "user.read", "user.update")
     key = await key_for(db_session, test_user["id"], "user.read")
 
-    updating = await client.patch(f"/api/v1/users/{test_user['username']}", json={"name": "Renamed"}, headers=with_key(key))
+    updating = await client.patch(f"/api/users/{test_user['username']}", json={"name": "Renamed"}, headers=with_key(key))
 
     assert updating.status_code == 403
 
@@ -79,7 +79,7 @@ async def test_the_same_key_scoped_to_update_may_edit_its_owners_own_profile(
     await _grant(db_session, test_user["id"], "editor", "user.read", "user.update")
     key = await key_for(db_session, test_user["id"], "user.read", "user.update")
 
-    updating = await client.patch(f"/api/v1/users/{test_user['username']}", json={"name": "Renamed"}, headers=with_key(key))
+    updating = await client.patch(f"/api/users/{test_user['username']}", json={"name": "Renamed"}, headers=with_key(key))
 
     assert updating.status_code == 200
 
@@ -99,7 +99,7 @@ async def test_an_unscoped_key_holds_nothing_beyond_identity(client: AsyncClient
     await _grant(db_session, test_user["id"], "editor", "user.read")
     key = await key_for(db_session, test_user["id"])
 
-    identity = await client.get("/api/v1/auth/me", headers=with_key(key))
+    identity = await client.get("/api/auth/me", headers=with_key(key))
     reading = await client.get(READABLE, headers=with_key(key))
 
     assert identity.status_code == 200
@@ -140,7 +140,7 @@ async def test_a_superusers_key_is_held_to_its_scope_by_a_permission_gate(
     """
     key = await key_for(db_session, test_superuser["id"], "user.read", held=frozenset({"user.read"}))
 
-    gated = await client.get("/api/v1/roles/", headers=with_key(key))
+    gated = await client.get("/api/roles/", headers=with_key(key))
 
     assert gated.status_code == 403
 
@@ -151,7 +151,7 @@ async def test_a_superusers_key_scoped_to_that_permission_passes_the_same_gate(
     """The control: the refusal above is the scope, not the gate being closed to keys."""
     key = await key_for(db_session, test_superuser["id"], "role.read", held=frozenset({"role.read"}))
 
-    gated = await client.get("/api/v1/roles/", headers=with_key(key))
+    gated = await client.get("/api/roles/", headers=with_key(key))
 
     assert gated.status_code == 200
 
@@ -166,19 +166,19 @@ async def test_a_key_cannot_be_scoped_beyond_what_its_creator_holds(
     csrf = await sign_in(client, test_user)
 
     refused = await client.post(
-        "/api/v1/api-keys/",
+        "/api/api-keys/",
         json={"name": "Too Wide", "permissions": ["user.read", "user.update"]},
         headers={"X-CSRF-Token": csrf},
     )
     allowed = await client.post(
-        "/api/v1/api-keys/",
+        "/api/api-keys/",
         json={"name": "Just Right", "permissions": ["user.read"]},
         headers={"X-CSRF-Token": csrf},
     )
 
     assert refused.status_code == 403
     assert allowed.status_code == 201
-    assert (await client.get("/api/v1/api-keys/")).json()["total_count"] == 1
+    assert (await client.get("/api/api-keys/")).json()["total_count"] == 1
 
 
 class TestAKeyCannotEscalateThroughDelegation:
@@ -190,7 +190,7 @@ class TestAKeyCannotEscalateThroughDelegation:
         strong = await _grant(db_session, test_user["id"], "deleters", "user.delete")
         key = await key_for(db_session, test_superuser["id"], "role.assign", held=frozenset({"role.assign"}))
 
-        assigned = await client.post(f"/api/v1/roles/{strong.id}/users/{test_user['id']}", headers=with_key(key))
+        assigned = await client.post(f"/api/roles/{strong.id}/users/{test_user['id']}", headers=with_key(key))
 
         assert assigned.status_code == 403
 
@@ -201,7 +201,7 @@ class TestAKeyCannotEscalateThroughDelegation:
         strong = await _grant(db_session, test_user["id"], "deleters", "user.delete")
         csrf = await sign_in(client, test_superuser)
 
-        assigned = await client.post(f"/api/v1/roles/{strong.id}/users/{test_user['id']}", headers={"X-CSRF-Token": csrf})
+        assigned = await client.post(f"/api/roles/{strong.id}/users/{test_user['id']}", headers={"X-CSRF-Token": csrf})
 
         assert assigned.status_code == 201
 
@@ -218,7 +218,7 @@ class TestAKeyCannotEscalateThroughDelegation:
         strong = await _grant(db_session, test_user["id"], "deleters", "user.delete")
         key = await key_for(db_session, test_user["id"], "role.assign", held=frozenset({"role.assign"}))
 
-        assigned = await client.post(f"/api/v1/roles/{strong.id}/users/{test_user_2['id']}", headers=with_key(key))
+        assigned = await client.post(f"/api/roles/{strong.id}/users/{test_user_2['id']}", headers=with_key(key))
 
         assert assigned.status_code == 403
 
@@ -232,7 +232,7 @@ class TestAKeyCannotEscalateThroughDelegation:
             db_session, test_user["id"], "role.assign", "user.delete", held=frozenset({"role.assign", "user.delete"})
         )
 
-        assigned = await client.post(f"/api/v1/roles/{strong.id}/users/{test_user_2['id']}", headers=with_key(key))
+        assigned = await client.post(f"/api/roles/{strong.id}/users/{test_user_2['id']}", headers=with_key(key))
 
         assert assigned.status_code == 201
 
@@ -248,7 +248,7 @@ class TestAKeyCannotEscalateThroughDelegation:
         harmless = await _role_carrying_nothing(db_session)
         key = await key_for(db_session, test_user["id"], "role.assign", held=frozenset({"role.assign"}))
 
-        assigned = await client.post(f"/api/v1/roles/{harmless.id}/users/{test_user_2['id']}", headers=with_key(key))
+        assigned = await client.post(f"/api/roles/{harmless.id}/users/{test_user_2['id']}", headers=with_key(key))
 
         assert assigned.status_code == 403
 
@@ -263,7 +263,7 @@ class TestAKeyCannotEscalateThroughDelegation:
             db_session, test_user["id"], "role.assign", "user.delete", held=frozenset({"role.assign", "user.delete"})
         )
 
-        assigned = await client.post(f"/api/v1/roles/{harmless.id}/users/{test_user_2['id']}", headers=with_key(key))
+        assigned = await client.post(f"/api/roles/{harmless.id}/users/{test_user_2['id']}", headers=with_key(key))
 
         assert assigned.status_code == 201
 
@@ -275,7 +275,7 @@ class TestAKeyCannotEscalateThroughDelegation:
         key = await key_for(db_session, test_user["id"], "role.create", held=frozenset({"role.create"}))
 
         created = await client.post(
-            "/api/v1/roles/", json={"name": "deleters", "permissions": ["user.delete"]}, headers=with_key(key)
+            "/api/roles/", json={"name": "deleters", "permissions": ["user.delete"]}, headers=with_key(key)
         )
 
         assert created.status_code == 403
@@ -290,7 +290,7 @@ class TestAKeyCannotEscalateThroughDelegation:
         )
 
         created = await client.post(
-            "/api/v1/roles/", json={"name": "deleters", "permissions": ["user.delete"]}, headers=with_key(key)
+            "/api/roles/", json={"name": "deleters", "permissions": ["user.delete"]}, headers=with_key(key)
         )
 
         assert created.status_code == 201
@@ -303,7 +303,7 @@ class TestAKeyCannotEscalateThroughDelegation:
         key = await key_for(db_session, test_user["id"], "role.update", held=frozenset({"role.update"}))
 
         widened = await client.put(
-            f"/api/v1/roles/{role.id}/permissions",
+            f"/api/roles/{role.id}/permissions",
             json={"permissions": ["role.update", "user.delete"]},
             headers=with_key(key),
         )

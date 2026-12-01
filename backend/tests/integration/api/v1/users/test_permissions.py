@@ -1,6 +1,6 @@
 """Permission checks on the user routes that hold whatever grants the wiring has.
 
-These sign in through ``/api/v1/auth/login`` instead of overriding the auth
+These sign in through ``/api/auth/login`` instead of overriding the auth
 dependencies, so the checks run against the same session the route uses. Tests
 that need a real grant live with the feature that issues one, in
 ``tests/integration/rbac/``.
@@ -19,7 +19,7 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("fresh_login_lockout"
 async def _login(client: AsyncClient, user: dict) -> str:
     """Sign in for real and return the CSRF token for unsafe requests."""
     response = await client.post(
-        "/api/v1/auth/login",
+        "/api/auth/login",
         data={"username": user["username"], "password": user["password"]},
     )
     assert response.status_code == 200, response.text
@@ -31,7 +31,7 @@ async def _login(client: AsyncClient, user: dict) -> str:
 async def test_listing_users_needs_the_read_permission(client: AsyncClient, test_user: dict):
     await _login(client, test_user)
 
-    response = await client.get("/api/v1/users/")
+    response = await client.get("/api/users/")
 
     assert response.status_code == 403
 
@@ -39,13 +39,13 @@ async def test_listing_users_needs_the_read_permission(client: AsyncClient, test
 async def test_a_superuser_lists_users_without_a_role(client: AsyncClient, test_superuser: dict):
     await _login(client, test_superuser)
 
-    response = await client.get("/api/v1/users/")
+    response = await client.get("/api/users/")
 
     assert response.status_code == 200
 
 
 async def test_listing_users_needs_authentication(client: AsyncClient):
-    assert (await client.get("/api/v1/users/")).status_code == 401
+    assert (await client.get("/api/users/")).status_code == 401
 
 
 @pytest.mark.parametrize(
@@ -65,7 +65,7 @@ async def test_the_public_endpoint_refuses_the_oauth_fields(
     csrf_token = await _login(client, test_user)
 
     response = await client.patch(
-        f"/api/v1/users/{test_user['username']}",
+        f"/api/users/{test_user['username']}",
         json=payload,
         headers={"X-CSRF-Token": csrf_token},
     )
@@ -81,7 +81,7 @@ async def test_a_user_still_edits_their_own_profile(client: AsyncClient, db_sess
     csrf_token = await _login(client, test_user)
 
     response = await client.patch(
-        f"/api/v1/users/{test_user['username']}",
+        f"/api/users/{test_user['username']}",
         json={"name": "My New Name"},
         headers={"X-CSRF-Token": csrf_token},
     )
@@ -99,7 +99,7 @@ async def test_not_even_a_superuser_changes_an_address_through_this_route(
     csrf_token = await _login(client, test_superuser)
 
     response = await client.patch(
-        f"/api/v1/users/{test_user_2['username']}",
+        f"/api/users/{test_user_2['username']}",
         json={"email": "moved@example.com"},
         headers={"X-CSRF-Token": csrf_token},
     )
@@ -116,7 +116,7 @@ async def test_a_contributed_source_lets_a_holder_through(client: AsyncClient, t
     monkeypatch.setattr(authz, "PERMISSION_SOURCES", (source,))
     await _login(client, test_user)
 
-    assert (await client.get("/api/v1/users/")).status_code == 200
+    assert (await client.get("/api/users/")).status_code == 200
 
 
 async def test_without_a_source_a_non_superuser_is_refused(client: AsyncClient, test_user: dict, monkeypatch):
@@ -124,11 +124,11 @@ async def test_without_a_source_a_non_superuser_is_refused(client: AsyncClient, 
     monkeypatch.setattr(authz, "PERMISSION_SOURCES", ())
     await _login(client, test_user)
 
-    assert (await client.get("/api/v1/users/")).status_code == 403
+    assert (await client.get("/api/users/")).status_code == 403
 
 
 async def test_without_a_source_a_superuser_still_passes(client: AsyncClient, test_superuser: dict, monkeypatch):
     monkeypatch.setattr(authz, "PERMISSION_SOURCES", ())
     await _login(client, test_superuser)
 
-    assert (await client.get("/api/v1/users/")).status_code == 200
+    assert (await client.get("/api/users/")).status_code == 200

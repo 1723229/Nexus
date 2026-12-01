@@ -1,0 +1,31 @@
+# Route the platform's configured OpenAI-compatible model through dsh's ACP app.
+# The ACP child receives LLM_BASE_URL, LLM_MODEL and OPENAI_API_KEY from the host.
+- insert:
+    - id: llm-pi-ai-platform
+      name: '@deepseek-ai/dsh-llm-pi-ai/provider'
+      config:
+        provider: platform
+        apiKeyEnv: OPENAI_API_KEY
+        api: openai-completions
+        baseURL: !!js "process.env.LLM_BASE_URL"
+        models:
+          - id: !!js "process.env.LLM_MODEL"
+            name: !!js "process.env.LLM_MODEL"
+            contextWindow: 200000
+            maxTokens: 8192
+            inputModalities: [text]
+            compat:
+              thinkingFormat: deepseek
+            reasoningEfforts:
+              off:
+              minimal: minimal
+              low: low
+              medium: medium
+              high: high
+              xhigh: xhigh
+              max: max
+
+- id: acp
+  config:
+    provider: platform
+    model: !!js "process.env.LLM_MODEL"

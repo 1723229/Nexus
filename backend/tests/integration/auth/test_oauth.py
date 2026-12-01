@@ -20,8 +20,8 @@ from src.modules.user.models import User
 pytestmark = pytest.mark.asyncio
 
 BASE = settings.OAUTH_REDIRECT_BASE_URL.rstrip("/")
-CALLBACK = f"{BASE}/api/v1/auth/oauth/callback/google"
-GITHUB_CALLBACK = f"{BASE}/api/v1/auth/oauth/callback/github"
+CALLBACK = f"{BASE}/api/auth/oauth/callback/google"
+GITHUB_CALLBACK = f"{BASE}/api/auth/oauth/callback/github"
 
 
 def _stub_google(monkeypatch, profile: dict) -> None:
@@ -40,7 +40,7 @@ def _stub_google(monkeypatch, profile: dict) -> None:
 
 async def _start(client: AsyncClient, **params) -> str:
     """Begin a sign-in and return the state Google would echo back."""
-    response = await client.get("/api/v1/auth/oauth/google", params=params, follow_redirects=False)
+    response = await client.get("/api/auth/oauth/google", params=params, follow_redirects=False)
     assert response.status_code == 307
     return parse_qs(urlparse(response.headers["location"]).query)["state"][0]
 
@@ -48,11 +48,11 @@ async def _start(client: AsyncClient, **params) -> str:
 async def test_google_is_told_to_return_to_the_route_that_serves_the_callback():
     """The URI Google redirects to must be one the app actually routes."""
     assert auth.oauth_providers["google"].redirect_uri == CALLBACK
-    assert "/api/v1/auth/oauth/callback/{provider}" in {route.path for route in app.routes if isinstance(route, APIRoute)}
+    assert "/api/auth/oauth/callback/{provider}" in {route.path for route in app.routes if isinstance(route, APIRoute)}
 
 
 async def test_authorize_sends_the_browser_to_google_with_pkce(client: AsyncClient):
-    response = await client.get("/api/v1/auth/oauth/google", follow_redirects=False)
+    response = await client.get("/api/auth/oauth/google", follow_redirects=False)
 
     assert response.status_code == 307
     location = urlparse(response.headers["location"])
@@ -80,7 +80,7 @@ async def test_a_successful_callback_signs_the_user_in_and_returns_them(
     state = await _start(client, redirect_to="/dashboard")
 
     response = await client.get(
-        "/api/v1/auth/oauth/callback/google", params={"code": "the-code", "state": state}, follow_redirects=False
+        "/api/auth/oauth/callback/google", params={"code": "the-code", "state": state}, follow_redirects=False
     )
 
     assert response.status_code == 307
@@ -89,7 +89,7 @@ async def test_a_successful_callback_signs_the_user_in_and_returns_them(
     user = (await db_session.execute(select(User).where(User.email == "grace.hopper@example.com"))).scalar_one()
     assert user.name == "Grace Hopper"
     assert user.google_id == "google-123"
-    check = await client.get("/api/v1/auth/check-auth")
+    check = await client.get("/api/auth/check-auth")
     assert check.json()["authenticated"] is True
 
 
@@ -100,7 +100,7 @@ class TestWhatASignInWritesBack:
         _stub_google(monkeypatch, {"email_verified": True, **profile})
         state = await _start(client)
         callback = await client.get(
-            "/api/v1/auth/oauth/callback/google",
+            "/api/auth/oauth/callback/google",
             params={"code": "the-code", "state": state},
             follow_redirects=False,
         )
@@ -169,7 +169,7 @@ async def test_long_provider_names_fit_the_user_columns(client: AsyncClient, db_
     state = await _start(client)
 
     response = await client.get(
-        "/api/v1/auth/oauth/callback/google", params={"code": "the-code", "state": state}, follow_redirects=False
+        "/api/auth/oauth/callback/google", params={"code": "the-code", "state": state}, follow_redirects=False
     )
 
     assert response.status_code == 307
@@ -192,7 +192,7 @@ async def test_an_email_longer_than_the_column_is_refused_cleanly(client: AsyncC
     state = await _start(client)
 
     response = await client.get(
-        "/api/v1/auth/oauth/callback/google", params={"code": "the-code", "state": state}, follow_redirects=False
+        "/api/auth/oauth/callback/google", params={"code": "the-code", "state": state}, follow_redirects=False
     )
 
     assert response.status_code == 307
@@ -203,7 +203,7 @@ async def test_an_email_longer_than_the_column_is_refused_cleanly(client: AsyncC
 async def test_a_destination_no_link_could_carry_starts_nothing(client: AsyncClient):
     """It would wait in the state store until the callback, so its length is answered for here."""
     response = await client.get(
-        "/api/v1/auth/oauth/google",
+        "/api/auth/oauth/google",
         params={"redirect_to": "/" + "a" * REDIRECT_MAX_LENGTH},
         follow_redirects=False,
     )
@@ -221,7 +221,7 @@ async def test_a_destination_a_link_can_carry_is_honoured_on_the_callback(client
     state = await _start(client, redirect_to=asked)
 
     response = await client.get(
-        "/api/v1/auth/oauth/callback/google", params={"code": "the-code", "state": state}, follow_redirects=False
+        "/api/auth/oauth/callback/google", params={"code": "the-code", "state": state}, follow_redirects=False
     )
 
     assert response.status_code == 307
@@ -236,7 +236,7 @@ async def test_an_offsite_redirect_target_falls_back_to_the_app(client: AsyncCli
     state = await _start(client, redirect_to="//evil.example.com/steal")
 
     response = await client.get(
-        "/api/v1/auth/oauth/callback/google", params={"code": "the-code", "state": state}, follow_redirects=False
+        "/api/auth/oauth/callback/google", params={"code": "the-code", "state": state}, follow_redirects=False
     )
 
     assert response.status_code == 307
@@ -252,7 +252,7 @@ async def test_an_absolute_same_origin_redirect_is_refused(client: AsyncClient, 
     state = await _start(client, redirect_to=f"{BASE}/dashboard")
 
     response = await client.get(
-        "/api/v1/auth/oauth/callback/google", params={"code": "the-code", "state": state}, follow_redirects=False
+        "/api/auth/oauth/callback/google", params={"code": "the-code", "state": state}, follow_redirects=False
     )
 
     assert response.status_code == 307
@@ -262,7 +262,7 @@ async def test_an_absolute_same_origin_redirect_is_refused(client: AsyncClient, 
 async def test_a_state_this_browser_never_started_is_refused(client: AsyncClient):
     """A state without its browser-bound cookie may be a login-CSRF attempt, so no session."""
     response = await client.get(
-        "/api/v1/auth/oauth/callback/google",
+        "/api/auth/oauth/callback/google",
         params={"code": "the-code", "state": "never-issued"},
         follow_redirects=False,
     )
@@ -274,7 +274,7 @@ async def test_a_state_this_browser_never_started_is_refused(client: AsyncClient
 
 async def test_a_provider_error_sends_the_browser_back_with_an_error(client: AsyncClient):
     """The user declined at Google: back to the app, carrying the error code."""
-    response = await client.get("/api/v1/auth/oauth/callback/google", params={"error": "access_denied"}, follow_redirects=False)
+    response = await client.get("/api/auth/oauth/callback/google", params={"error": "access_denied"}, follow_redirects=False)
 
     assert response.status_code == 307
     location = urlparse(response.headers["location"])
@@ -291,17 +291,17 @@ async def test_the_auth_paths_keep_their_existing_contract():
     paths = {route.path for route in app.routes if isinstance(route, APIRoute)}
 
     for path in (
-        "/api/v1/auth/login",
-        "/api/v1/auth/logout",
-        "/api/v1/auth/logout-all",
-        "/api/v1/auth/csrf/refresh",
-        "/api/v1/auth/check-auth",
-        "/api/v1/auth/oauth/{provider}",
-        "/api/v1/auth/oauth/callback/{provider}",
+        "/api/auth/login",
+        "/api/auth/logout",
+        "/api/auth/logout-all",
+        "/api/auth/csrf/refresh",
+        "/api/auth/check-auth",
+        "/api/auth/oauth/{provider}",
+        "/api/auth/oauth/callback/{provider}",
     ):
         assert path in paths
 
-    assert "/api/v1/auth/refresh-csrf" not in paths
+    assert "/api/auth/refresh-csrf" not in paths
 
 
 @pytest.mark.usefixtures("fresh_login_lockout")
@@ -314,7 +314,7 @@ async def test_a_provider_login_claims_an_account_that_was_signed_up_for(
     email: the password stops working, so whoever registered first can't keep access.
     """
     signup = await client.post(
-        "/api/v1/users/",
+        "/api/users/",
         json={
             "name": "Ada Lovelace",
             "username": "adalovelace",
@@ -335,7 +335,7 @@ async def test_a_provider_login_claims_an_account_that_was_signed_up_for(
     )
     state = await _start(client)
     callback = await client.get(
-        "/api/v1/auth/oauth/callback/google",
+        "/api/auth/oauth/callback/google",
         params={"code": "the-code", "state": state},
         follow_redirects=False,
     )
@@ -343,7 +343,7 @@ async def test_a_provider_login_claims_an_account_that_was_signed_up_for(
     client.cookies.clear()
 
     login = await client.post(
-        "/api/v1/auth/login",
+        "/api/auth/login",
         data={"username": "adalovelace", "password": "Registered1!"},
     )
 
@@ -368,13 +368,13 @@ async def test_a_provider_login_claims_an_account_whose_address_was_changed(
     await db_session.commit()
 
     login = await client.post(
-        "/api/v1/auth/login",
+        "/api/auth/login",
         data={"username": test_user["username"], "password": test_user["password"]},
     )
     assert login.status_code == 200
 
     with_a_session_alone = await client.patch(
-        f"/api/v1/users/{test_user['username']}",
+        f"/api/users/{test_user['username']}",
         json={"email": "victim@example.com"},
         headers={"X-CSRF-Token": login.json()["csrf_token"]},
     )
@@ -384,7 +384,7 @@ async def test_a_provider_login_claims_an_account_whose_address_was_changed(
         update(User).where(User.id == test_user["id"]).values(email="victim@example.com", email_verified=False)
     )
     await db_session.commit()
-    assert (await client.get("/api/v1/users/me")).status_code == 200
+    assert (await client.get("/api/users/me")).status_code == 200
     old_session = dict(client.cookies)
     client.cookies.clear()
 
@@ -394,7 +394,7 @@ async def test_a_provider_login_claims_an_account_whose_address_was_changed(
     )
     state = await _start(client)
     callback = await client.get(
-        "/api/v1/auth/oauth/callback/google",
+        "/api/auth/oauth/callback/google",
         params={"code": "the-code", "state": state},
         follow_redirects=False,
     )
@@ -403,11 +403,11 @@ async def test_a_provider_login_claims_an_account_whose_address_was_changed(
 
     for name, value in old_session.items():
         client.cookies.set(name, value)
-    with_the_old_session = await client.get("/api/v1/users/me")
+    with_the_old_session = await client.get("/api/users/me")
     client.cookies.clear()
 
     refused = await client.post(
-        "/api/v1/auth/login",
+        "/api/auth/login",
         data={"username": test_user["username"], "password": test_user["password"]},
     )
 
@@ -429,7 +429,7 @@ class TestASoftDeletedAccount:
         )
         state = await _start(client)
         callback = await client.get(
-            "/api/v1/auth/oauth/callback/google",
+            "/api/auth/oauth/callback/google",
             params={"code": "the-code", "state": state},
             follow_redirects=False,
         )
@@ -471,7 +471,7 @@ class TestASoftDeletedAccount:
         await db_session.execute(update(User).where(User.id == test_user["id"]).values(is_deleted=False))
         await db_session.commit()
         signed_in = await client.post(
-            "/api/v1/auth/login",
+            "/api/auth/login",
             data={"username": test_user["username"], "password": test_user["password"]},
         )
 
@@ -504,12 +504,12 @@ def _stub_github_http(monkeypatch, profile: dict[str, Any], emails: list[dict[st
 
 
 async def _sign_in_with_github(client: AsyncClient) -> httpx.Response:
-    state = await client.get("/api/v1/auth/oauth/github", follow_redirects=False)
+    state = await client.get("/api/auth/oauth/github", follow_redirects=False)
     assert state.status_code == 307
     echoed = parse_qs(urlparse(state.headers["location"]).query)["state"][0]
 
     return await client.get(
-        "/api/v1/auth/oauth/callback/github",
+        "/api/auth/oauth/callback/github",
         params={"code": "the-code", "state": echoed},
         follow_redirects=False,
     )

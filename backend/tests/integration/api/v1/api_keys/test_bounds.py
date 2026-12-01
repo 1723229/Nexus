@@ -17,18 +17,18 @@ def _nested(levels: int) -> str:
 
 
 async def _create(auth_client: AsyncClient, body: str) -> Any:
-    return await auth_client.post("/api/v1/api-keys/", content=body, headers={"Content-Type": "application/json"})
+    return await auth_client.post("/api/api-keys/", content=body, headers={"Content-Type": "application/json"})
 
 
 async def test_a_key_id_beyond_the_column_is_refused(auth_client: AsyncClient):
     """An ``Integer`` column cannot hold it, and the database would refuse the query."""
-    response = await auth_client.get("/api/v1/api-keys/3000000000")
+    response = await auth_client.get("/api/api-keys/3000000000")
 
     assert response.status_code == 422
 
 
 async def test_the_largest_id_the_column_holds_is_a_lookup(auth_client: AsyncClient):
-    response = await auth_client.get("/api/v1/api-keys/2147483647")
+    response = await auth_client.get("/api/api-keys/2147483647")
 
     assert response.status_code == 404
 
@@ -48,10 +48,10 @@ class TestTextTheDatabaseCannotStore:
         assert response.status_code == 422
 
     async def test_a_nested_value_on_an_update(self, auth_client: AsyncClient):
-        created = await auth_client.post("/api/v1/api-keys/", json={"name": "Updatable"})
+        created = await auth_client.post("/api/api-keys/", json={"name": "Updatable"})
 
         response = await auth_client.patch(
-            f"/api/v1/api-keys/{created.json()['id']}",
+            f"/api/api-keys/{created.json()['id']}",
             content='{"usage_limits": {"x": "' + SURROGATE + '"}}',
             headers={"Content-Type": "application/json"},
         )
@@ -59,10 +59,10 @@ class TestTextTheDatabaseCannotStore:
         assert response.status_code == 422
 
     async def test_a_nested_key_on_an_update(self, auth_client: AsyncClient):
-        created = await auth_client.post("/api/v1/api-keys/", json={"name": "Updatable Key"})
+        created = await auth_client.post("/api/api-keys/", json={"name": "Updatable Key"})
 
         response = await auth_client.patch(
-            f"/api/v1/api-keys/{created.json()['id']}",
+            f"/api/api-keys/{created.json()['id']}",
             content='{"key_metadata": {"' + SURROGATE + '": "team"}}',
             headers={"Content-Type": "application/json"},
         )
@@ -76,10 +76,10 @@ class TestTextTheDatabaseCannotStore:
         assert response.status_code == 422
 
     async def test_a_nul_nested_in_an_update(self, auth_client: AsyncClient):
-        created = await auth_client.post("/api/v1/api-keys/", json={"name": "Updatable NUL"})
+        created = await auth_client.post("/api/api-keys/", json={"name": "Updatable NUL"})
 
         response = await auth_client.patch(
-            f"/api/v1/api-keys/{created.json()['id']}",
+            f"/api/api-keys/{created.json()['id']}",
             content='{"key_metadata": {"team": "a' + NUL + 'b"}}',
             headers={"Content-Type": "application/json"},
         )
@@ -106,7 +106,7 @@ class TestMetadataTooLargeToStore:
         response = await _create(auth_client, '{"name": "Deeper", "key_metadata": ' + _nested(300) + "}")
 
         assert response.status_code == 422
-        assert (await auth_client.get("/api/v1/api-keys/")).status_code == 200
+        assert (await auth_client.get("/api/api-keys/")).status_code == 200
 
     async def test_a_value_too_large_to_store_on_create(self, auth_client: AsyncClient):
         response = await _create(auth_client, '{"name": "Big", "key_metadata": {"a": "' + "x" * 9000 + '"}}')
@@ -118,7 +118,7 @@ class TestMetadataTooLargeToStore:
         assert created.status_code == 201
 
         response = await auth_client.patch(
-            f"/api/v1/api-keys/{created.json()['id']}",
+            f"/api/api-keys/{created.json()['id']}",
             content='{"key_metadata": ' + _nested(17) + "}",
             headers={"Content-Type": "application/json"},
         )
@@ -136,6 +136,6 @@ class TestMetadataTooLargeToStore:
         response = await _create(auth_client, '{"name": "Held", "key_metadata": ' + _nested(16) + "}")
 
         assert response.status_code == 201
-        listed = await auth_client.get("/api/v1/api-keys/")
+        listed = await auth_client.get("/api/api-keys/")
         assert listed.status_code == 200
         assert [entry["name"] for entry in listed.json()["data"]] == ["Held"]

@@ -8,7 +8,7 @@ from ...infrastructure.database.models import SoftDeleteMixin, TimestampMixin
 class RateLimit(Base, TimestampMixin, SoftDeleteMixin):
     """Rate limit configuration for API endpoints."""
 
-    __tablename__ = "rate_limits"
+    __tablename__ = "user_rate_limits"
 
     id: Mapped[int] = mapped_column(
         "id",
@@ -17,7 +17,7 @@ class RateLimit(Base, TimestampMixin, SoftDeleteMixin):
         primary_key=True,
         init=False,
     )
-    tier_id: Mapped[int] = mapped_column(ForeignKey("tiers.id"), index=True)
+    tier_id: Mapped[int] = mapped_column(ForeignKey("user_tiers.id"), index=True)
     name: Mapped[str] = mapped_column(String, nullable=False, unique=True)
     path: Mapped[str] = mapped_column(String, nullable=False)
     limit: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -25,7 +25,7 @@ class RateLimit(Base, TimestampMixin, SoftDeleteMixin):
 
     __table_args__ = (
         Index(
-            "uq_rate_limits_tier_path",
+            "uq_user_rate_limits_tier_path",
             "tier_id",
             "path",
             unique=True,

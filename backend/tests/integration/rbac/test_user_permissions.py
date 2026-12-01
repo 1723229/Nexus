@@ -1,6 +1,6 @@
 """Grants on the user routes, exercised through a real login.
 
-These sign in through ``/api/v1/auth/login`` instead of overriding the auth
+These sign in through ``/api/auth/login`` instead of overriding the auth
 dependencies, so the permission lookup runs against the same session the route
 uses and a guard that only holds in a mock can't pass.
 """
@@ -38,7 +38,7 @@ async def _grant(db: AsyncSession, user_id: int, name: str, *permissions: str) -
 async def _login(client: AsyncClient, user: dict) -> str:
     """Sign in for real and return the CSRF token for unsafe requests."""
     response = await client.post(
-        "/api/v1/auth/login",
+        "/api/auth/login",
         data={"username": user["username"], "password": user["password"]},
     )
     assert response.status_code == 200, response.text
@@ -51,7 +51,7 @@ async def test_a_role_granting_read_lists_users(client: AsyncClient, db_session:
     await _grant(db_session, test_user["id"], "reader", "user.read")
     await _login(client, test_user)
 
-    response = await client.get("/api/v1/users/")
+    response = await client.get("/api/users/")
 
     assert response.status_code == 200
     assert response.json()["data"]
@@ -65,7 +65,7 @@ async def test_an_update_holder_cannot_edit_a_superuser(
     csrf_token = await _login(client, test_user)
 
     response = await client.patch(
-        f"/api/v1/users/{test_superuser['username']}",
+        f"/api/users/{test_superuser['username']}",
         json={"name": "Pwned Name"},
         headers={"X-CSRF-Token": csrf_token},
     )
@@ -84,7 +84,7 @@ async def test_an_update_holder_cannot_edit_someone_holding_more(
     csrf_token = await _login(client, test_user)
 
     response = await client.patch(
-        f"/api/v1/users/{test_user_2['username']}",
+        f"/api/users/{test_user_2['username']}",
         json={"name": "Pwned Name"},
         headers={"X-CSRF-Token": csrf_token},
     )
@@ -99,7 +99,7 @@ async def test_an_update_holder_can_edit_a_weaker_user(
     csrf_token = await _login(client, test_user)
 
     response = await client.patch(
-        f"/api/v1/users/{test_user_2['username']}",
+        f"/api/users/{test_user_2['username']}",
         json={"name": "Renamed User"},
         headers={"X-CSRF-Token": csrf_token},
     )
@@ -118,7 +118,7 @@ async def test_an_update_holder_cannot_change_another_users_email(
     csrf_token = await _login(client, test_user)
 
     response = await client.patch(
-        f"/api/v1/users/{test_user_2['username']}",
+        f"/api/users/{test_user_2['username']}",
         json={"email": "attacker@example.com"},
         headers={"X-CSRF-Token": csrf_token},
     )
@@ -145,7 +145,7 @@ async def test_permissions_are_loaded_once_per_request(
 
     monkeypatch.setattr(authz, "load_permissions", counting_load_permissions)
 
-    response = await client.get("/api/v1/users/")
+    response = await client.get("/api/users/")
 
     assert response.status_code == 200
     assert calls == [test_user["id"]]
@@ -198,7 +198,7 @@ async def test_a_stale_stored_permission_grants_nothing(client: AsyncClient, db_
     await db_session.commit()
     await _login(client, test_user)
 
-    response = await client.get("/api/v1/users/")
+    response = await client.get("/api/users/")
 
     assert response.status_code == 403
     stored = await db_session.scalars(select(RolePermission.permission_name).where(RolePermission.role_id == role.id))
@@ -217,4 +217,4 @@ async def test_without_a_source_permission_routes_are_superuser_only(
     monkeypatch.setattr(authz, "PERMISSION_SOURCES", ())
     await _login(client, test_user)
 
-    assert (await client.get("/api/v1/users/")).status_code == 403
+    assert (await client.get("/api/users/")).status_code == 403

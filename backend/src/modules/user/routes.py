@@ -52,7 +52,7 @@ SIGNUP_ACCEPTED = "If the address is available, the account has been created."
            so.
 
            The created profile is not returned, for the same reason. Read it from
-           `GET /api/v1/users/{username}` once signed in.
+           `GET /api/users/{username}` once signed in.
            """,
     responses={
         201: {"description": "The signup was accepted, whether or not the address was free"},
@@ -218,7 +218,7 @@ async def get_active_and_inactive_user_by_username(
             - Note: Tier updates are handled by a separate endpoint (/users/{username}/tier)
 
             The email address is not updatable here: an account moves its own address
-            through `POST /api/v1/auth/email/change-request`, which emails the new
+            through `POST /api/auth/email/change-request`, which emails the new
             address a confirmation link and tells the old one once it is used.
 
             Username changes are validated to ensure uniqueness.

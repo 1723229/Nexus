@@ -51,7 +51,7 @@ async def _api_logins(username: str, attempts: int) -> list[int]:
     async with AsyncClient(transport=transport, base_url="http://test") as caller:
         for _ in range(attempts):
             response = await caller.post(
-                "/api/v1/auth/login",
+                "/api/auth/login",
                 data={"username": username, "password": "not-the-password"},
                 headers={"X-Forwarded-For": CLIENT},
             )

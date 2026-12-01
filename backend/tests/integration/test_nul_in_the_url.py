@@ -14,7 +14,7 @@ from src.modules.common.constants import INVALID_REQUEST_MESSAGE
 
 pytestmark = pytest.mark.asyncio
 
-UNROUTED = "/api/v1/nothing-is-served-here"
+UNROUTED = "/api/nothing-is-served-here"
 """No route answers this, which is how the refusal is shown to come first."""
 
 

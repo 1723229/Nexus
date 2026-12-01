@@ -38,7 +38,7 @@ def _urls_with_a_nul() -> dict[str, str]:
 async def test_every_route_taking_text_in_its_path_refuses_a_nul(client: AsyncClient, test_user: dict):
     """Signed in, so a refusal is the guard's rather than the authentication's."""
     await client.post(
-        "/api/v1/auth/login",
+        "/api/auth/login",
         data={"username": test_user["username"], "password": test_user["password"]},
     )
     urls = _urls_with_a_nul()

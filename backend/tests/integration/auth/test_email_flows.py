@@ -67,7 +67,7 @@ def _token_of(message: dict[str, Any]) -> str:
 
 async def _login(client: AsyncClient, user: dict, password: str | None = None) -> str:
     response = await client.post(
-        "/api/v1/auth/login",
+        "/api/auth/login",
         data={"username": user["username"], "password": password or user["password"]},
     )
     assert response.status_code == 200, response.text
@@ -96,13 +96,13 @@ class TestVerifyingAnAddress:
     async def test_the_link_verifies_the_address(
         self, client: AsyncClient, test_user: dict, delivered: list[dict[str, Any]], db_session: AsyncSession
     ):
-        requested = await client.post("/api/v1/auth/email/verify-request", json={"email": test_user["email"]})
+        requested = await client.post("/api/auth/email/verify-request", json={"email": test_user["email"]})
 
         assert requested.status_code == 200
         assert requested.json() == {"detail": VERIFY_SENT}
         assert [(message["to"], message["kind"]) for message in delivered] == [(test_user["email"], "verify_email")]
 
-        confirmed = await client.post("/api/v1/auth/email/verify-confirm", json={"token": _token_of(delivered[0])})
+        confirmed = await client.post("/api/auth/email/verify-confirm", json={"token": _token_of(delivered[0])})
 
         assert confirmed.status_code == 200
         stored = await db_session.get(User, test_user["id"])
@@ -113,11 +113,11 @@ class TestVerifyingAnAddress:
     async def test_the_link_is_refused_the_second_time(
         self, client: AsyncClient, test_user: dict, delivered: list[dict[str, Any]]
     ):
-        await client.post("/api/v1/auth/email/verify-request", json={"email": test_user["email"]})
+        await client.post("/api/auth/email/verify-request", json={"email": test_user["email"]})
         token = _token_of(delivered[0])
-        assert (await client.post("/api/v1/auth/email/verify-confirm", json={"token": token})).status_code == 200
+        assert (await client.post("/api/auth/email/verify-confirm", json={"token": token})).status_code == 200
 
-        reused = await client.post("/api/v1/auth/email/verify-confirm", json={"token": token})
+        reused = await client.post("/api/auth/email/verify-confirm", json={"token": token})
 
         assert reused.status_code == 400
 
@@ -130,22 +130,22 @@ class TestResettingAPassword:
     ):
         other = await _second_session(test_user)
         await _login(client, test_user)
-        assert (await other.get("/api/v1/users/me")).status_code == 200
+        assert (await other.get("/api/users/me")).status_code == 200
 
-        await client.post("/api/v1/auth/password/reset-request", json={"email": test_user["email"]})
+        await client.post("/api/auth/password/reset-request", json={"email": test_user["email"]})
         reset = await client.post(
-            "/api/v1/auth/password/reset-confirm",
+            "/api/auth/password/reset-confirm",
             json={"token": _token_of(delivered[0]), "new_password": NEW_PASSWORD},
         )
 
         assert reset.status_code == 200
         assert [(message["to"], message["kind"]) for message in delivered] == [(test_user["email"], "reset_password")]
-        assert (await other.get("/api/v1/users/me")).status_code == 401
-        assert (await client.get("/api/v1/users/me")).status_code == 401
+        assert (await other.get("/api/users/me")).status_code == 401
+        assert (await client.get("/api/users/me")).status_code == 401
 
         client.cookies.clear()
         with_the_old = await client.post(
-            "/api/v1/auth/login", data={"username": test_user["username"], "password": test_user["password"]}
+            "/api/auth/login", data={"username": test_user["username"], "password": test_user["password"]}
         )
 
         assert with_the_old.status_code == 401
@@ -165,13 +165,13 @@ class TestAnAccountWithNoPassword:
         await db_session.commit()
 
         refused = await client.post(
-            "/api/v1/auth/login", data={"username": test_user["username"], "password": test_user["password"]}
+            "/api/auth/login", data={"username": test_user["username"], "password": test_user["password"]}
         )
         assert refused.status_code == 401
 
-        await client.post("/api/v1/auth/password/reset-request", json={"email": test_user["email"]})
+        await client.post("/api/auth/password/reset-request", json={"email": test_user["email"]})
         reset = await client.post(
-            "/api/v1/auth/password/reset-confirm",
+            "/api/auth/password/reset-confirm",
             json={"token": _token_of(delivered[0]), "new_password": NEW_PASSWORD},
         )
 
@@ -193,18 +193,18 @@ class TestChangingAnAddress:
         """
         other = await _second_session(test_user)
         csrf = await _login(client, test_user)
-        assert (await other.get("/api/v1/users/me")).status_code == 200
+        assert (await other.get("/api/users/me")).status_code == 200
 
         await client.post(
-            "/api/v1/auth/email/change-request",
+            "/api/auth/email/change-request",
             json={"new_email": MOVED_ADDRESS, "password": test_user["password"]},
             headers={"X-CSRF-Token": csrf},
         )
-        confirmed = await client.post("/api/v1/auth/email/change-confirm", json={"token": _token_of(delivered[0])})
+        confirmed = await client.post("/api/auth/email/change-confirm", json={"token": _token_of(delivered[0])})
 
         assert confirmed.status_code == 200
-        assert (await other.get("/api/v1/users/me")).status_code == 401
-        assert (await client.get("/api/v1/users/me")).status_code == 401
+        assert (await other.get("/api/users/me")).status_code == 401
+        assert (await client.get("/api/users/me")).status_code == 401
         await other.aclose()
 
     async def test_the_old_address_is_notified_once_the_new_one_confirms(
@@ -214,7 +214,7 @@ class TestChangingAnAddress:
         moved = MOVED_ADDRESS
 
         requested = await client.post(
-            "/api/v1/auth/email/change-request",
+            "/api/auth/email/change-request",
             json={"new_email": moved, "password": test_user["password"]},
             headers={"X-CSRF-Token": csrf},
         )
@@ -222,7 +222,7 @@ class TestChangingAnAddress:
         assert requested.status_code == 200
         assert [(message["to"], message["kind"]) for message in delivered] == [(moved, "change_email")]
 
-        confirmed = await client.post("/api/v1/auth/email/change-confirm", json={"token": _token_of(delivered[0])})
+        confirmed = await client.post("/api/auth/email/change-confirm", json={"token": _token_of(delivered[0])})
 
         assert confirmed.status_code == 200
         assert [(message["to"], message["kind"]) for message in delivered] == [
@@ -244,7 +244,7 @@ class TestTheBudgetBehindTheAddressChange:
 
     async def _change_request(self, client: AsyncClient, csrf: str, password: str) -> int:
         response = await client.post(
-            "/api/v1/auth/email/change-request",
+            "/api/auth/email/change-request",
             json={"new_email": MOVED_ADDRESS, "password": password},
             headers={"X-CSRF-Token": csrf},
         )
@@ -253,7 +253,7 @@ class TestTheBudgetBehindTheAddressChange:
 
     async def _change_password(self, client: AsyncClient, csrf: str, password: str) -> int:
         response = await client.post(
-            "/api/v1/auth/change-password",
+            "/api/auth/change-password",
             json={"current_password": password, "new_password": NEW_PASSWORD},
             headers={"X-CSRF-Token": csrf},
         )
@@ -288,7 +288,7 @@ class TestADestinationTheLinkWouldCarry:
 
     @pytest.mark.parametrize(
         "path",
-        ["/api/v1/auth/email/verify-request", "/api/v1/auth/password/reset-request"],
+        ["/api/auth/email/verify-request", "/api/auth/password/reset-request"],
     )
     async def test_one_no_link_could_hold_is_refused_and_nothing_is_sent(
         self, client: AsyncClient, test_user: dict, delivered: list[dict[str, Any]], path: str
@@ -305,8 +305,8 @@ class TestADestinationTheLinkWouldCarry:
     ):
         asked = {"email": test_user["email"], "redirect_to": "/" + "a" * (REDIRECT_MAX_LENGTH - 1)}
 
-        requested = await client.post("/api/v1/auth/email/verify-request", json=asked)
-        confirmed = await client.post("/api/v1/auth/email/verify-confirm", json={"token": _token_of(delivered[0])})
+        requested = await client.post("/api/auth/email/verify-request", json=asked)
+        confirmed = await client.post("/api/auth/email/verify-confirm", json={"token": _token_of(delivered[0])})
 
         assert requested.status_code == 200
         assert confirmed.json()["redirect_to"] == asked["redirect_to"]
@@ -317,7 +317,7 @@ class TestAnAddressWithNoAccount:
 
     @pytest.mark.parametrize(
         ("path", "detail"),
-        [("/api/v1/auth/email/verify-request", VERIFY_SENT), ("/api/v1/auth/password/reset-request", RESET_SENT)],
+        [("/api/auth/email/verify-request", VERIFY_SENT), ("/api/auth/password/reset-request", RESET_SENT)],
     )
     async def test_nothing_is_sent_and_the_answer_is_the_same(
         self, client: AsyncClient, test_user: dict, delivered: list[dict[str, Any]], path: str, detail: str
@@ -337,7 +337,7 @@ class TestASoftDeletedAccount:
 
     @pytest.mark.parametrize(
         ("path", "detail"),
-        [("/api/v1/auth/email/verify-request", VERIFY_SENT), ("/api/v1/auth/password/reset-request", RESET_SENT)],
+        [("/api/auth/email/verify-request", VERIFY_SENT), ("/api/auth/password/reset-request", RESET_SENT)],
     )
     async def test_a_request_sends_nothing_and_answers_like_an_unknown_address(
         self,
@@ -360,14 +360,14 @@ class TestASoftDeletedAccount:
     async def test_a_reset_link_minted_before_the_delete_is_refused(
         self, client: AsyncClient, test_user: dict, delivered: list[dict[str, Any]], db_session: AsyncSession
     ):
-        await client.post("/api/v1/auth/password/reset-request", json={"email": test_user["email"]})
+        await client.post("/api/auth/password/reset-request", json={"email": test_user["email"]})
         token = _token_of(delivered[0])
         before = await db_session.get(User, test_user["id"])
         assert before is not None
         hashed_password = before.hashed_password
         await _soft_delete(db_session, test_user)
 
-        refused = await client.post("/api/v1/auth/password/reset-confirm", json={"token": token, "new_password": NEW_PASSWORD})
+        refused = await client.post("/api/auth/password/reset-confirm", json={"token": token, "new_password": NEW_PASSWORD})
 
         assert refused.status_code == 400
         stored = await db_session.get(User, test_user["id"])
@@ -382,9 +382,9 @@ class TestTextTheDatabaseCannotStore:
     @pytest.mark.parametrize(
         "path",
         [
-            "/api/v1/auth/email/verify-confirm",
-            "/api/v1/auth/email/change-confirm",
-            "/api/v1/auth/password/reset-confirm",
+            "/api/auth/email/verify-confirm",
+            "/api/auth/email/change-confirm",
+            "/api/auth/password/reset-confirm",
         ],
     )
     async def test_a_token_carrying_a_lone_surrogate_is_refused(self, client: AsyncClient, path: str, caplog):
@@ -403,7 +403,7 @@ class TestTextTheDatabaseCannotStore:
         """FastAPI parses any ``application/*+json`` body, so the guard reads those as well."""
         with caplog.at_level(logging.WARNING):
             answer = await client.post(
-                "/api/v1/auth/email/verify-confirm",
+                "/api/auth/email/verify-confirm",
                 content='{"token": "\\ud800"}',
                 headers={"Content-Type": "application/merge-patch+json"},
             )
@@ -414,20 +414,20 @@ class TestTextTheDatabaseCannotStore:
     async def test_a_token_sent_without_a_content_type_reaches_no_field(self, client: AsyncClient, caplog):
         """The route binds no body without one, so validation answers rather than the guard."""
         with caplog.at_level(logging.WARNING):
-            answer = await client.post("/api/v1/auth/email/verify-confirm", content='{"token": "\\ud800"}')
+            answer = await client.post("/api/auth/email/verify-confirm", content='{"token": "\\ud800"}')
 
         assert answer.status_code == 422
         assert answer.json()["detail"] == INVALID_REQUEST_MESSAGE
         assert not [record for record in caplog.records if record.levelno >= logging.ERROR]
 
     async def test_a_token_carrying_a_nul_is_refused_as_well(self, client: AsyncClient):
-        answer = await client.post("/api/v1/auth/email/verify-confirm", json={"token": "a\x00b"})
+        answer = await client.post("/api/auth/email/verify-confirm", json={"token": "a\x00b"})
 
         assert answer.status_code == 422
 
     async def test_a_redirect_carrying_a_lone_surrogate_is_refused(self, client: AsyncClient, test_user: dict):
         answer = await client.post(
-            "/api/v1/auth/email/verify-request",
+            "/api/auth/email/verify-request",
             content='{"email": "' + test_user["email"] + '", "redirect_to": "/a\\ud800b"}',
             headers={"Content-Type": "application/json"},
         )
@@ -437,7 +437,7 @@ class TestTextTheDatabaseCannotStore:
     async def test_an_emoji_still_goes_through(self, client: AsyncClient, test_user: dict, delivered: list[dict[str, Any]]):
         """An emoji is a surrogate pair in JSON, which is text a column can hold."""
         answer = await client.post(
-            "/api/v1/auth/email/verify-request",
+            "/api/auth/email/verify-request",
             content='{"email": "' + test_user["email"] + '", "redirect_to": "/\\ud83d\\ude00"}',
             headers={"Content-Type": "application/json"},
         )

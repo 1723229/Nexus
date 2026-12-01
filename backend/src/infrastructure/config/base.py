@@ -273,6 +273,95 @@ class LoggingSettings(BaseSettings):
         return level_map.get(self.LOG_LEVEL.upper(), logging.INFO)
 
 
+class LLMSettings(BaseSettings):
+    """Model settings passed to ACP provider child processes.
+
+    The platform is an ACP host. It does not call the model endpoint directly.
+    """
+
+    LLM_PROVIDER: str = config("LLM_PROVIDER", default="openai")
+    LLM_OPENAI_DIALECT: str = config("LLM_OPENAI_DIALECT", default="openai")
+    LLM_BASE_URL: str = config("LLM_BASE_URL", default="")
+    LLM_MODEL: str = config("LLM_MODEL", default="")
+    LLM_API_KEY: str = config("LLM_API_KEY", default="")
+
+
+class RuntimeSettings(BaseSettings):
+    """Execution and chat settings loaded from the deployment environment."""
+
+    ACP_DEFAULT_PROVIDER: str = config("ACP_DEFAULT_PROVIDER", default="dsh")
+    ACP_ENABLED_PROVIDERS: str = config("ACP_ENABLED_PROVIDERS", default="dsh")
+    ACP_CODEX_COMMAND: str = config("ACP_CODEX_COMMAND", default="")
+    ACP_CLAUDE_COMMAND: str = config("ACP_CLAUDE_COMMAND", default="")
+    ACP_DSH_COMMAND: str = config("ACP_DSH_COMMAND", default="")
+    ACP_AUTO_APPROVE: bool = config("ACP_AUTO_APPROVE", default=False, cast=bool)
+    ACP_IDLE_TIMEOUT_SECONDS: int = config("ACP_IDLE_TIMEOUT_SECONDS", default=1800, cast=int)
+    RUN_EXECUTION_MODE: str = config("RUN_EXECUTION_MODE", default="local")
+    # Schedules run only through the taskiq scheduler and a worker: there is no in-process polling to configure.
+    SCHEDULE_FAILURE_DISABLE_THRESHOLD: int = config("SCHEDULE_FAILURE_DISABLE_THRESHOLD", default=3, cast=int)
+    SCHEDULE_CONSECUTIVE_FAILURE_DISABLE_THRESHOLD: int = config(
+        "SCHEDULE_CONSECUTIVE_FAILURE_DISABLE_THRESHOLD", default=5, cast=int
+    )
+    SCHEDULE_FAILURE_WINDOW_HOURS: float = config("SCHEDULE_FAILURE_WINDOW_HOURS", default=24.0, cast=float)
+    SCHEDULE_MIN_INTERVAL_SECONDS: int = config("SCHEDULE_MIN_INTERVAL_SECONDS", default=60, cast=int)
+    SCHEDULE_MAX_PER_USER: int = config("SCHEDULE_MAX_PER_USER", default=100, cast=int)
+    RUNNER_WORKSPACE_ROOT: str = config("RUNNER_WORKSPACE_ROOT", default=".data/workspaces")
+    MCP_STDIO_COMMANDS: str = config("MCP_STDIO_COMMANDS", default="")
+
+    VOICE_ASR_ENABLED: bool = config("VOICE_ASR_ENABLED", default=False, cast=bool)
+    VOICE_ASR_BASE_URL: str = config("VOICE_ASR_BASE_URL", default="")
+    VOICE_ASR_API_KEY: str = config("VOICE_ASR_API_KEY", default="")
+    VOICE_ASR_MODEL: str = config("VOICE_ASR_MODEL", default="moss-transcribe-diarize")
+    VOICE_ASR_TIMEOUT_SECONDS: int = config("VOICE_ASR_TIMEOUT_SECONDS", default=28_800, cast=int)
+    VOICE_ASR_MAX_BYTES: int = config("VOICE_ASR_MAX_BYTES", default=1_073_741_824, cast=int)
+    VOICE_TTS_ENABLED: bool = config("VOICE_TTS_ENABLED", default=False, cast=bool)
+    VOICE_TTS_BASE_URL: str = config("VOICE_TTS_BASE_URL", default="")
+    VOICE_TTS_API_KEY: str = config("VOICE_TTS_API_KEY", default="")
+    VOICE_TTS_MODEL: str = config("VOICE_TTS_MODEL", default="Qwen3-TTS-12Hz-0.6B-CustomVoice")
+    VOICE_TTS_TIMEOUT_SECONDS: int = config("VOICE_TTS_TIMEOUT_SECONDS", default=600, cast=int)
+    VOICE_TTS_DEFAULT_VOICE: str = config("VOICE_TTS_DEFAULT_VOICE", default="vivian")
+    VOICE_TTS_VOICES: str = config(
+        "VOICE_TTS_VOICES",
+        default="vivian,serena,uncle_fu,dylan,eric,ryan,aiden,ono_anna,sohee",
+    )
+    VOICE_TTS_RESPONSE_FORMAT: str = config("VOICE_TTS_RESPONSE_FORMAT", default="wav")
+    VOICE_TTS_MAX_INPUT_CHARS: int = config("VOICE_TTS_MAX_INPUT_CHARS", default=32_768, cast=int)
+
+    ALLOW_EMAIL_LOGIN: bool = config("ALLOW_EMAIL_LOGIN", default=True, cast=bool)
+    ALLOW_REGISTRATION: bool = config("ALLOW_REGISTRATION", default=False, cast=bool)
+    ALLOW_PASSWORD_RESET: bool = config("ALLOW_PASSWORD_RESET", default=False, cast=bool)
+    ALLOW_SOCIAL_LOGIN: bool = config("ALLOW_SOCIAL_LOGIN", default=False, cast=bool)
+    DOMAIN_SERVER: str = config("DOMAIN_SERVER", default="")
+    MIN_PASSWORD_LENGTH: int = config("MIN_PASSWORD_LENGTH", default=8, cast=int)
+
+
+class StorageSettings(BaseSettings):
+    """Attachment storage and upload limits."""
+
+    OBJECT_STORAGE_ENDPOINT: str = config("OBJECT_STORAGE_ENDPOINT", default="")
+    OBJECT_STORAGE_PUBLIC_ENDPOINT: str = config("OBJECT_STORAGE_PUBLIC_ENDPOINT", default="")
+    OBJECT_STORAGE_ACCESS_KEY: str = config("OBJECT_STORAGE_ACCESS_KEY", default="")
+    OBJECT_STORAGE_SECRET_KEY: str = config("OBJECT_STORAGE_SECRET_KEY", default="")
+    OBJECT_STORAGE_BUCKET: str = config("OBJECT_STORAGE_BUCKET", default="")
+    MAX_UPLOAD_SIZE_BYTES: int = config("MAX_UPLOAD_SIZE_BYTES", default=10_485_760, cast=int)
+
+    # Deployment configuration used by existing MinIO installations.
+    S3_ENDPOINT_URL: str = config("S3_ENDPOINT_URL", default="")
+    S3_PUBLIC_ENDPOINT_URL: str = config("S3_PUBLIC_ENDPOINT_URL", default="")
+    S3_ACCESS_KEY: str = config("S3_ACCESS_KEY", default="")
+    S3_SECRET_KEY: str = config("S3_SECRET_KEY", default="")
+    S3_BUCKET_NAME: str = config("S3_BUCKET_NAME", default="")
+
+    @field_validator("MAX_UPLOAD_SIZE_BYTES")
+    @classmethod
+    def _validate_upload_size(cls, value: int) -> int:
+        if value < 1_024:
+            raise ValueError("MAX_UPLOAD_SIZE_BYTES must be at least 1KB")
+        if value > 100 * 1024 * 1024:
+            raise ValueError("MAX_UPLOAD_SIZE_BYTES cannot exceed 100MB")
+        return value
+
+
 class CoreSettings(
     EnvironmentSettings,
     DatabaseSettings,
@@ -285,5 +374,8 @@ class CoreSettings(
     AppSettings,
     SecuritySettings,
     LoggingSettings,
+    LLMSettings,
+    RuntimeSettings,
+    StorageSettings,
 ):
     """The settings every project has, whatever features it selected."""
