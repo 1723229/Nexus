@@ -1,0 +1,115 @@
+import React from 'react';
+import { RetentionMode } from 'librechat-data-provider';
+import { act, renderHook } from '@testing-library/react';
+import { RecoilRoot, useRecoilValue, type MutableSnapshot } from 'recoil';
+import type { TStartupConfig, TUser } from 'librechat-data-provider';
+import { defaultChatSettings, useChatSettings } from '~/Providers/ChatSettingsContext';
+import ChatSettingsProvider from '../ChatSettings';
+import store from '~/store';
+
+let mockStartupConfig: Partial<TStartupConfig> | undefined;
+let mockUser: TUser | undefined;
+
+jest.mock('~/data-provider', () => ({
+  useGetStartupConfig: () => ({ data: mockStartupConfig, isFetched: mockStartupConfig != null }),
+}));
+
+jest.mock('~/hooks/AuthContext', () => ({
+  useAuthContext: () => ({
+    user: mockUser,
+    token: mockUser ? 'token-1' : undefined,
+    isAuthenticated: mockUser != null,
+  }),
+}));
+
+const renderSettings = (initialize?: (snapshot: MutableSnapshot) => void) =>
+  renderHook(
+    () => ({
+      settings: useChatSettings(),
+      visibleArtifacts: useRecoilValue(store.visibleArtifacts),
+    }),
+    {
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <RecoilRoot initializeState={initialize}>
+          <ChatSettingsProvider>{children}</ChatSettingsProvider>
+        </RecoilRoot>
+      ),
+    },
+  );
+
+describe('ChatSettingsProvider', () => {
+  beforeEach(() => {
+    mockStartupConfig = undefined;
+    mockUser = undefined;
+  });
+  it('closes the artifacts panel through the host', () => {
+    const { result } = renderSettings(({ set }) => {
+      set(store.visibleArtifacts, { a1: undefined });
+    });
+
+    act(() => result.current.settings.resetVisibleArtifacts());
+
+    expect(result.current.visibleArtifacts).toBeNull();
+  });
+
+  it('keeps feedback and running-chat rename off until the deployment answers', () => {
+    const { result } = renderSettings();
+
+    expect(result.current.settings.config).toEqual({
+      feedbackEnabled: false,
+      canRenameRunningChat: false,
+      loaded: false,
+      balanceEnabled: false,
+    });
+  });
+
+  it('supplies the deployment config the chat hooks act on', () => {
+    const modelSpecs = [{ name: 'spec', label: 'Spec', preset: { endpoint: 'openAI' } }];
+    mockStartupConfig = {
+      conversationTitleOwnershipVersion: 1,
+      modelSpecs: { list: modelSpecs },
+      balance: { enabled: true },
+      interface: {
+        retentionMode: RetentionMode.EPHEMERAL,
+        runningChatRename: true,
+      },
+    } as Partial<TStartupConfig>;
+
+    const { result } = renderSettings();
+
+    expect(result.current.settings.config).toEqual({
+      retentionMode: RetentionMode.EPHEMERAL,
+      feedbackEnabled: true,
+      canRenameRunningChat: true,
+      modelSpecs,
+      loaded: true,
+      balanceEnabled: true,
+    });
+  });
+
+  it('turns feedback off when the deployment does', () => {
+    mockStartupConfig = { interface: { feedback: false } } as Partial<TStartupConfig>;
+
+    const { result } = renderSettings();
+
+    expect(result.current.settings.config.feedbackEnabled).toBe(false);
+  });
+
+  it('supplies the signed-in account', () => {
+    mockUser = { id: 'user-1', name: 'Ada' } as TUser;
+
+    const { result } = renderSettings();
+
+    expect(result.current.settings.auth).toEqual({
+      user: mockUser,
+      token: 'token-1',
+      isAuthenticated: true,
+    });
+  });
+
+  it('falls back to the stock defaults without a host', () => {
+    const { result } = renderHook(() => useChatSettings());
+
+    expect(result.current).toBe(defaultChatSettings);
+  });
+});
