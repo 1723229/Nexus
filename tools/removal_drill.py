@@ -103,6 +103,7 @@ FEATURES: dict[str, Feature] = {
             "server/api/src/modules/gateway",
             "server/api/src/modules/preferences",
             "server/api/src/infrastructure/sandbox",
+            "server/api/scripts/rotate_secret_key.py",
             "server/api/tests/unit/modules/project",
             "server/api/tests/unit/modules/gateway",
             "server/api/tests/unit/modules/conversation",
