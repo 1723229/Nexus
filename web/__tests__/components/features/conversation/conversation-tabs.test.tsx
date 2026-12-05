@@ -291,7 +291,7 @@ describe("ConversationTabs localStorage behavior", () => {
       expect(refreshButtons).toHaveLength(0);
     });
 
-    it("places the Files tab leftmost, followed by Commits", () => {
+    it("places the Files tab leftmost and has no git tab", () => {
       setActiveTabState("files");
 
       render(<ConversationTabs />, {
@@ -302,13 +302,9 @@ describe("ConversationTabs localStorage behavior", () => {
         document.querySelectorAll('[data-testid^="conversation-tab-"]'),
       );
       const testIds = tabs.map((t) => t.getAttribute("data-testid"));
-      // Files must be the first tab; Commits sits beside it as the git view.
       expect(testIds[0]).toBe("conversation-tab-files");
-      expect(testIds).toContain("conversation-tab-commits");
+      expect(testIds).not.toContain("conversation-tab-commits");
       expect(testIds).not.toContain("conversation-tab-changes");
-      expect(testIds.indexOf("conversation-tab-files")).toBeLessThan(
-        testIds.indexOf("conversation-tab-commits"),
-      );
     });
 
     it("keeps Files leftmost even when the task list tab is present", () => {
@@ -592,7 +588,7 @@ describe("ConversationTabs localStorage behavior", () => {
         "tabindex",
         "0",
       );
-      expect(screen.getByTestId("conversation-tab-commits")).toHaveAttribute(
+      expect(screen.getByTestId("conversation-tab-terminal")).toHaveAttribute(
         "tabindex",
         "-1",
       );
@@ -609,7 +605,7 @@ describe("ConversationTabs localStorage behavior", () => {
       screen.getByTestId("conversation-tab-files").focus();
       await user.keyboard("{ArrowRight}");
 
-      expect(screen.getByTestId("conversation-tab-commits")).toHaveFocus();
+      expect(screen.getByTestId("conversation-tab-terminal")).toHaveFocus();
       expect(useConversationStore.getState().selectedTab).toBe("files");
 
       // Wraps around the start of the strip.
@@ -629,7 +625,7 @@ describe("ConversationTabs localStorage behavior", () => {
           return { width: 40 } as DOMRect;
         }
         if (element.className.includes("w-full min-w-0 flex-nowrap")) {
-          return { width: 245 } as DOMRect;
+          return { width: 205 } as DOMRect;
         }
         if (element.querySelector('[data-testid="ellipsis-button"]')) {
           return { width: 40 } as DOMRect;
@@ -669,7 +665,7 @@ describe("ConversationTabs localStorage behavior", () => {
       screen.getByTestId("conversation-tab-files").focus();
       await user.keyboard("{ArrowRight}{Enter}");
 
-      expect(useConversationStore.getState().selectedTab).toBe("commits");
+      expect(useConversationStore.getState().selectedTab).toBe("terminal");
     });
 
     it("names the overflow trigger for what it customizes", () => {

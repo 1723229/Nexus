@@ -1,7 +1,7 @@
 """Which engine routes a user's request may reach through the gateway.
 
 A sandbox serves one conversation, so only routes scoped to that conversation are listed. The
-engine's server-wide routes (settings, global bash, file and git, MCP tests) and the ones the API
+engine's server-wide routes (settings, global bash, file, MCP tests) and the ones the API
 answers itself (create, list, rename, delete, secrets) are absent, and anything absent is a 404.
 A listed route is matched by its shape, never by the name of its parameters.
 """
@@ -40,10 +40,6 @@ FORWARDED: tuple[tuple[str, str], ...] = (
     ("GET", f"{CONVERSATION}/file/download"),
     ("POST", f"{CONVERSATION}/file/upload"),
     ("POST", f"{CONVERSATION}/file/create_directory"),
-    ("GET", f"{CONVERSATION}/git/changes"),
-    ("GET", f"{CONVERSATION}/git/commits"),
-    ("GET", f"{CONVERSATION}/git/commits/{{sha}}/changes"),
-    ("GET", f"{CONVERSATION}/git/diff"),
 )
 """Method and path shape of every engine route a signed-in member may reach."""
 

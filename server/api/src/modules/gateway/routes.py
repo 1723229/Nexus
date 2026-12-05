@@ -26,6 +26,7 @@ from ...infrastructure.config.settings import settings
 from ...infrastructure.database.session import local_session
 from ..conversation.recovery import ensure_runtime
 from ..conversation.runtime import get_driver, provisioning
+from ..model.rotation import verify_secret_key
 from .access import OWNER, Access, authorize
 from .allowlist import match, match_socket
 from .bridge import bridge
@@ -61,7 +62,12 @@ async def close_client() -> None:
         _client = None
 
 
-lifecycle = Lifecycle("gateway", shutdown=(close_client,))
+async def check_secret_key() -> None:
+    """Refuse to start under a SECRET_KEY other than the one the data volume was written under."""
+    verify_secret_key(settings.SANDBOX_DATA_DIR, settings.SECRET_KEY)
+
+
+lifecycle = Lifecycle("gateway", startup=check_secret_key, shutdown=(close_client,))
 
 
 def canonical(conversation_id: str) -> str:

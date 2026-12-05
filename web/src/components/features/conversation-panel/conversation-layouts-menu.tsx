@@ -78,7 +78,6 @@ const LAYOUT_PRESETS: LayoutPreset[] = [
       ...DEFAULT_LAYOUT_SETTINGS,
       threadScope: "relevant",
       showOlderConversations: false,
-      showRepoBranchMetadata: false,
       showLlmProfiles: false,
       showTagsMetadata: false,
       showHoverMetadata: false,

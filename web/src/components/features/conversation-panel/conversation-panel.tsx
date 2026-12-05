@@ -137,9 +137,6 @@ export function ConversationPanel({
   const showArchivedConversations = useConversationPanelPreferencesStore(
     (state) => state.showArchivedConversations,
   );
-  const showRepoBranchMetadata = useConversationPanelPreferencesStore(
-    (state) => state.showRepoBranchMetadata,
-  );
   const showLlmProfiles = useConversationPanelPreferencesStore(
     (state) => state.showLlmProfiles,
   );
@@ -1238,22 +1235,12 @@ export function ConversationPanel({
             conversationId={conversation.id}
             title={displayTitle}
             titlePending={titlePending}
-            selectedRepository={{
-              selected_repository: conversation.selected_repository,
-              selected_branch: conversation.selected_branch,
-              git_provider: conversation.git_provider as Provider,
-            }}
             executionStatus={conversation.execution_status}
             sandboxStatus={conversation.sandbox_status}
             lastUpdatedAt={conversation.updated_at}
             createdAt={conversation.created_at}
-            workspaceWorkingDir={
-              conversation.selected_workspace ??
-              conversation.workspace?.working_dir
-            }
             isActive={conversation.id === currentConversationId}
             onClose={onClose}
-            showRepositoryMetadata={showRepoBranchMetadata}
             llmModel={conversation.llm_model}
             showLlmProfiles={showLlmProfiles}
             agentKind={conversation.agent_kind}
@@ -1284,7 +1271,6 @@ export function ConversationPanel({
           inPinnedSection={!!options?.inPinnedSection}
           allowEditTags
           showHoverMetadata={showHoverMetadata}
-          showRepoBranchMetadata={showRepoBranchMetadata}
           showLlmProfiles={showLlmProfiles}
           showTagsMetadata={showTagsMetadata}
           agentProfileName={
@@ -1326,7 +1312,6 @@ export function ConversationPanel({
       onClose,
       openContextMenuId,
       pinnedIds,
-      showRepoBranchMetadata,
       showLlmProfiles,
       showTagsMetadata,
       showHoverMetadata,

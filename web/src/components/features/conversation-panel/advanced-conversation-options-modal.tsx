@@ -8,7 +8,6 @@ import {
   ClockArrowDown,
   EyeOff,
   Folder,
-  GitBranch,
   MessageCircle,
   MousePointerClick,
   Star,
@@ -260,14 +259,6 @@ export function AdvancedConversationOptionsModal({
 
             <MenuSeparator />
             <MenuHeading>{t(I18nKey.CONVERSATION_PANEL$METADATA)}</MenuHeading>
-            <MenuRow
-              icon={GitBranch}
-              label={t(I18nKey.CONVERSATION_PANEL$REPO_BRANCH)}
-              selected={preferences.showRepoBranchMetadata}
-              variant="toggle"
-              testId="toggle-repo-branch-metadata"
-              onClick={preferences.toggleShowRepoBranchMetadata}
-            />
             <MenuRow
               icon={Bot}
               label={t(I18nKey.CONVERSATION_PANEL$LLM_MODEL)}

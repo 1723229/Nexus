@@ -77,6 +77,9 @@ jobs:
 
   tests:
     runs-on: ubuntu-latest
+    env:
+      # A step's own env is not visible to its `if`, and a secret cannot be tested directly.
+      HAS_MODEL_CREDENTIALS: ${{ secrets.NEXUS_TEST_LLM_API_KEY != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -92,13 +95,30 @@ jobs:
       - name: Sync workspace
         run: cd server && uv sync --all-packages --all-extras --locked --python 3.12
 
-      - name: Pytest (api)
+      - name: Build the sandbox image
+        # The driver, gateway and sandbox suites start real containers from it.
+        run: sh deploy/images/sandbox/build.sh nexus-sandbox-base:latest
+
+      - name: Pytest (api, without model credentials)
         # --no-sync skips uv run's implicit sync: the step above already installed
         # every member and extra, and skipping it keeps each step from re-resolving.
-        run: cd server/api && uv run --no-sync pytest
+        run: cd server/api && uv run --no-sync pytest -m "not live_model"
         env:
           ENVIRONMENT: local
           SECRET_KEY: test-secret-key-for-testing-only
+
+      - name: Pytest (api, live model)
+        # These tests run a real agent against a real model and fail without the credentials, so
+        # they run where the repository provides them and are not run at all where it does not.
+        if: env.HAS_MODEL_CREDENTIALS == 'true'
+        run: cd server/api && uv run --no-sync pytest -m live_model -n 2
+        env:
+          ENVIRONMENT: local
+          SECRET_KEY: test-secret-key-for-testing-only
+          NEXUS_TEST_LLM_API_KEY: ${{ secrets.NEXUS_TEST_LLM_API_KEY }}
+          NEXUS_TEST_LLM_MODEL: ${{ secrets.NEXUS_TEST_LLM_MODEL }}
+          NEXUS_TEST_LLM_ANTHROPIC_BASE_URL: ${{ secrets.NEXUS_TEST_LLM_ANTHROPIC_BASE_URL }}
+          NEXUS_TEST_LLM_OPENAI_BASE_URL: ${{ secrets.NEXUS_TEST_LLM_OPENAI_BASE_URL }}
 
   removal-drills:
     runs-on: ubuntu-latest
@@ -130,8 +150,15 @@ jobs:
       - name: Sync workspace
         run: cd server && uv sync --all-packages --all-extras --locked --python 3.12
 
+      - name: Build the sandbox image
+        # Only the preset that keeps every feature runs the container suites.
+        if: matrix.preset == 'everything'
+        run: sh deploy/images/sandbox/build.sh nexus-sandbox-base:latest
+
       - name: Removal drill
         run: cd server && uv run --no-sync python ../tools/removal_drill.py ${{ matrix.preset }}
         env:
           ENVIRONMENT: local
           SECRET_KEY: test-secret-key-for-testing-only
+          # No model credentials here: the tests that need them are left out, and the drill says so.
+          NEXUS_DRILL_DESELECT_LIVE: "1"

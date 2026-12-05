@@ -141,7 +141,8 @@ export function conversationHistoryQueryOptions(
         events,
         hasMore:
           !!page.next_page_id ||
-          (page.tail_seq == null && page.items.length >= INITIAL_HISTORY_PAGE_SIZE),
+          (page.tail_seq == null &&
+            page.items.length >= INITIAL_HISTORY_PAGE_SIZE),
         nextPageId: page.next_page_id ?? null,
         // If the legacy count is unavailable, the number of items actually
         // read is still a lower bound, including on a log with missing files.

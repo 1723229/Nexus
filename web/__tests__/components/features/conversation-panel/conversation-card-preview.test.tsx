@@ -11,7 +11,6 @@ describe("ConversationCardPreview", () => {
     renderWithProviders(
       <ConversationCardPreview
         title={PREVIEW_TITLE}
-        selectedRepository={null}
         tags={{
           git_provider: "github",
           repo_name: "org/repo",
@@ -39,7 +38,6 @@ describe("ConversationCardPreview", () => {
     renderWithProviders(
       <ConversationCardPreview
         title={PREVIEW_TITLE}
-        selectedRepository={null}
         agentProfileId="3f2a1b9c-d4e5-4f60-8a7b-9c0d1e2f3a4b"
         agentProfileName="Research"
         tags={{
@@ -63,7 +61,6 @@ describe("ConversationCardPreview", () => {
     renderWithProviders(
       <ConversationCardPreview
         title={PREVIEW_TITLE}
-        selectedRepository={null}
         agentProfileId="3f2a1b9c-d4e5-4f60-8a7b-9c0d1e2f3a4b"
         agentProfileName={null}
       />,
@@ -78,7 +75,6 @@ describe("ConversationCardPreview", () => {
     renderWithProviders(
       <ConversationCardPreview
         title={PREVIEW_TITLE}
-        selectedRepository={null}
         agentProfileId="3f2a1b9c-d4e5-4f60-8a7b-9c0d1e2f3a4b"
       />,
     );
@@ -88,36 +84,10 @@ describe("ConversationCardPreview", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("still shows first-class repo / branch rows from selectedRepository", () => {
-    renderWithProviders(
-      <ConversationCardPreview
-        title={PREVIEW_TITLE}
-        selectedRepository={{
-          selected_repository: "org/repo",
-          selected_branch: "main",
-          git_provider: "github",
-        }}
-        tags={{
-          git_provider: "github",
-          repo_name: "org/repo",
-          selected_branch: "main",
-          owner: "alice",
-        }}
-      />,
-    );
-
-    expect(screen.getByText("org/repo")).toBeInTheDocument();
-    expect(screen.getByText("main")).toBeInTheDocument();
-    const rows = screen.getAllByTestId("conversation-card-preview-tag-row");
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toHaveAttribute("data-tag-key", "owner");
-  });
-
   it("shows Directory from workspaceWorkingDir instead of a workspace tag", () => {
     renderWithProviders(
       <ConversationCardPreview
         title={PREVIEW_TITLE}
-        selectedRepository={null}
         workspaceWorkingDir="/workspace/project"
         tags={{ archiveworkspacepath: "/workspace/project", owner: "alice" }}
       />,
@@ -134,7 +104,6 @@ describe("ConversationCardPreview", () => {
     renderWithProviders(
       <ConversationCardPreview
         title={PREVIEW_TITLE}
-        selectedRepository={null}
         tags={{ custom_token: longValue }}
       />,
     );
@@ -148,7 +117,6 @@ describe("ConversationCardPreview", () => {
     renderWithProviders(
       <ConversationCardPreview
         title={PREVIEW_TITLE}
-        selectedRepository={null}
         llmModel="nexus/claude-opus-4-5-20251101"
       />,
     );
@@ -165,7 +133,6 @@ describe("ConversationCardPreview", () => {
     renderWithProviders(
       <ConversationCardPreview
         title={PREVIEW_TITLE}
-        selectedRepository={null}
         llmModel="claude-opus-4-5"
         agentKind="acp"
         acpServer="claude-code"
@@ -186,7 +153,6 @@ describe("ConversationCardPreview", () => {
     renderWithProviders(
       <ConversationCardPreview
         title={PREVIEW_TITLE}
-        selectedRepository={null}
         executionStatus={ExecutionStatus.FINISHED}
         sandboxStatus="MISSING"
       />,
@@ -204,7 +170,6 @@ describe("ConversationCardPreview", () => {
     renderWithProviders(
       <ConversationCardPreview
         title={PREVIEW_TITLE}
-        selectedRepository={null}
         tags={{ appmode: "work", worktools: "", workwsid: "abc" }}
       />,
     );

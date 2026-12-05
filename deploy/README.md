@@ -72,12 +72,36 @@ Set `FRONTEND_URL` to the public HTTPS origin so verification and password-reset
 
 All of it lives under `data/`; back that directory up with the stack stopped. `.env` holds `SECRET_KEY`, the
 master key for sealed model keys, account secrets and session keys: back it up with the data, because changing
-or losing it makes what was sealed unreadable.
+or losing it makes what was sealed unreadable. The API records which key the volume was written under
+(`data/nexus/.secret-key-check`, a fingerprint, not the key) and refuses to start under a different one, so a lost or
+regenerated key is reported at startup instead of surfacing later as failed conversations.
 
 `data/nexus` is mounted into the API, the worker and every sandbox at the same absolute path, `NEXUS_DATA_DIR`.
 The API starts sandboxes through the Docker socket, so the host's daemon reads each bind source: it has to be the
 absolute host path, which `init.sh` writes into `.env`. If you move this directory, change `NEXUS_DATA_DIR` too.
 `init.sh` restricts the `data/nexus` root to the deployment owner and Docker group. The API and worker use that group to reach it. The daemon mounts only the session directories and other explicitly selected data into a sandbox. Use a deployment account in the Docker group (or root), and make the parent paths traversable by the API container. A private parent such as `/root` is not a suitable deployment location.
+
+### Changing SECRET_KEY
+
+Everything an account or the administrator saved is sealed under keys derived from `SECRET_KEY`: model keys, MCP
+secrets, accounts' saved secrets, and the secrets each conversation's engine stores. Changing it without moving them
+makes every one unreadable. To change it on purpose:
+
+1. `bash script/stop.sh`, then back up `.env` and `data/` (see below).
+2. Generate the new key, for example `python3 -c "import secrets; print(secrets.token_hex(32))"`.
+3. Run the move with both keys in the environment, so neither appears in a process list:
+   `OLD_SECRET_KEY=... NEW_SECRET_KEY=... docker compose run --rm --no-deps --user root -w /app -e OLD_SECRET_KEY -e NEW_SECRET_KEY api python scripts/rotate_secret_key.py`.
+   It runs as root because the files a sandbox wrote belong to the sandbox's user and are private to it; each file
+   keeps its owner and mode.
+   It opens everything with the old key and reseals it with the new one. If anything cannot be opened it changes
+   nothing and says how many values and where; add `--leave-unreadable` to move the rest and leave those behind.
+   It touches the database in one transaction and puts every file back if a write fails.
+4. Put the new key in `.env` as `SECRET_KEY` and start the stack. Everybody is signed out, because sessions are
+   signed with the key too.
+
+A key that was lost rather than changed cannot be recovered. Each account then re-enters its saved model key in
+Settings, and the administrator re-enters the default model key; until they do, starting a conversation answers with
+a message that says so.
 
 ### Cold backup and restore
 

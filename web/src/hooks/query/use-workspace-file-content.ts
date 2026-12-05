@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 
-import { getGitPath } from "#/utils/get-git-path";
+import { DEFAULT_WORKING_DIR } from "#/api/agent-server-config";
 import { useActiveConversation } from "#/hooks/query/use-active-conversation";
 import { useRuntimeIsReady } from "#/hooks/use-runtime-is-ready";
 import {
@@ -141,17 +141,15 @@ export function useWorkspaceFileContent(relativePath: string | null) {
   const conversationId = conversation?.id;
   const conversationUrl = conversation?.conversation_url;
   const sessionApiKey = conversation?.session_api_key;
-  const selectedRepository = conversation?.selected_repository;
   const workingDir = conversation?.workspace?.working_dir?.trim();
   const baseUrl = workspaceSession?.baseUrl;
 
   // The cloud `/file` endpoint downloads via the runtime's
   // `/api/file/download`, which rejects relative paths (400 → the cloud API
   // swallows it and returns ""). Anchor the file against the working dir the
-  // same way the diff view builds its git-diff path (see use-unified-git-diff),
-  // then force a leading slash since `getGitPath`'s default is relative.
-  const gitPath = getGitPath(selectedRepository, workingDir);
-  const workspaceRoot = gitPath.startsWith("/") ? gitPath : `/${gitPath}`;
+  // against the working dir, with a leading slash.
+  const rootDir = workingDir || DEFAULT_WORKING_DIR;
+  const workspaceRoot = rootDir.startsWith("/") ? rootDir : `/${rootDir}`;
   // A path that is still absolute here lives outside every known workspace
   // root (`toFilesTabPath` strips the root otherwise), e.g. a report the
   // agent wrote to `/tmp`. Send it as-is: prefixing the workspace root would

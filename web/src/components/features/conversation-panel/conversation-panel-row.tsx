@@ -1,7 +1,6 @@
 import React from "react";
 import { Tooltip } from "#/components/shared/tooltip";
 import type { AppConversation } from "#/api/conversation-service/agent-server-conversation-service.types";
-import type { Provider } from "#/types/settings";
 import { NavigationLink } from "#/components/shared/navigation-link";
 import { cn } from "#/utils/utils";
 import { isMissingSandboxStatus } from "#/utils/conversation-archive-status";
@@ -23,7 +22,6 @@ interface ConversationPanelRowProps {
   inPinnedSection: boolean;
   allowEditTags: boolean;
   showHoverMetadata: boolean;
-  showRepoBranchMetadata: boolean;
   showLlmProfiles: boolean;
   showTagsMetadata: boolean;
   agentProfileName: string | null | undefined;
@@ -53,7 +51,6 @@ export const ConversationPanelRow = React.memo(function ConversationPanelRow({
   inPinnedSection,
   allowEditTags,
   showHoverMetadata,
-  showRepoBranchMetadata,
   showLlmProfiles,
   showTagsMetadata,
   agentProfileName,
@@ -84,11 +81,6 @@ export const ConversationPanelRow = React.memo(function ConversationPanelRow({
           titlePending={titlePending}
           executionStatus={conversation.execution_status}
           sandboxStatus={conversation.sandbox_status}
-          selectedRepository={{
-            selected_repository: conversation.selected_repository,
-            selected_branch: conversation.selected_branch,
-            git_provider: conversation.git_provider as Provider,
-          }}
           workspaceWorkingDir={
             conversation.selected_workspace ??
             conversation.workspace?.working_dir
@@ -140,11 +132,6 @@ export const ConversationPanelRow = React.memo(function ConversationPanelRow({
           }
           title={displayTitle}
           titlePending={titlePending}
-          selectedRepository={{
-            selected_repository: conversation.selected_repository,
-            selected_branch: conversation.selected_branch,
-            git_provider: conversation.git_provider as Provider,
-          }}
           timestampLabel={timestampLabel}
           lastUpdatedAt={conversation.updated_at}
           createdAt={conversation.created_at}
@@ -156,11 +143,6 @@ export const ConversationPanelRow = React.memo(function ConversationPanelRow({
             setOpenContextMenuId(isOpen ? conversation.id : null)
           }
           isActive={isActive}
-          workspaceWorkingDir={
-            conversation.selected_workspace ??
-            conversation.workspace?.working_dir
-          }
-          showRepositoryMetadata={showRepoBranchMetadata}
           llmModel={conversation.llm_model}
           showLlmProfiles={showLlmProfiles}
           agentKind={conversation.agent_kind}

@@ -670,11 +670,6 @@ describe("ConversationWebSocketProvider — conversation-scoped event store", ()
         tool_name: "execute_bash",
         tool_call_id: "call-1",
       });
-
-      expect(invalidateSpy).toHaveBeenCalledWith(
-        { queryKey: ["file_changes", "conv-main"] },
-        { cancelRefetch: false },
-      );
     });
   });
 

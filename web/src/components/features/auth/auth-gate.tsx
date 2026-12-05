@@ -7,7 +7,13 @@ import { LoadingSpinner } from "#/components/shared/loading-spinner";
 import { BrandButton } from "#/components/features/settings/brand-button";
 
 export const LOGIN_PATH = "/login";
-const PUBLIC_PATHS = new Set([LOGIN_PATH, "/verify-email", "/confirm-email-change", "/reset-password", "/forgot-password"]);
+const PUBLIC_PATHS = new Set([
+  LOGIN_PATH,
+  "/verify-email",
+  "/confirm-email-change",
+  "/reset-password",
+  "/forgot-password",
+]);
 
 /** Where to send somebody who is not signed in, remembering the page they asked for. */
 export function loginRedirectTarget(pathname: string, search: string): string {

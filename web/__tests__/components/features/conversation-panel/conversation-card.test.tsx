@@ -76,7 +76,6 @@ describe("ConversationCard", () => {
         onDelete={onDelete}
         onChangeTitle={onChangeTitle}
         title="Conversation 1"
-        selectedRepository={null}
         lastUpdatedAt="2021-10-01T12:00:00Z"
       />,
     );
@@ -92,172 +91,6 @@ describe("ConversationCard", () => {
     expect(card).toHaveTextContent(timeRegex);
   });
 
-  it("should render the selectedRepository if available", () => {
-    const { rerender } = renderWithProviders(
-      <ConversationCard
-        onDelete={onDelete}
-        onChangeTitle={onChangeTitle}
-        title="Conversation 1"
-        selectedRepository={null}
-        lastUpdatedAt="2021-10-01T12:00:00Z"
-      />,
-    );
-
-    expect(
-      screen.queryByTestId("conversation-card-selected-repository"),
-    ).not.toBeInTheDocument();
-
-    rerender(
-      <ConversationCard
-        onDelete={onDelete}
-        onChangeTitle={onChangeTitle}
-        title="Conversation 1"
-        selectedRepository={{
-          selected_repository: "org/selectedRepository",
-          selected_branch: "main",
-          git_provider: "github",
-        }}
-        lastUpdatedAt="2021-10-01T12:00:00Z"
-      />,
-    );
-
-    screen.getByTestId("conversation-card-selected-repository");
-  });
-
-  it("styles repo and branch with the same raised pill chip as tags", () => {
-    renderWithProviders(
-      <ConversationCard
-        title="Conversation 1"
-        selectedRepository={{
-          selected_repository: "org/repo",
-          selected_branch: "main",
-          git_provider: "github",
-        }}
-        lastUpdatedAt="2021-10-01T12:00:00Z"
-        showTags
-        tags={{ origin: "slack" }}
-      />,
-    );
-
-    const repo = screen.getByTestId("conversation-card-selected-repository");
-    const branch = screen.getByTestId("conversation-card-selected-branch");
-    const tag = screen.getByTestId("conversation-card-tag-chip");
-
-    expect(repo).toHaveClass("bg-surface-raised");
-    expect(branch).toHaveClass("bg-surface-raised");
-    expect(tag).toHaveClass("bg-surface-raised");
-
-    // Identical pill look. The one intentional difference is flex-shrink:
-    // repo and branch share a single overflow-hidden row, so they must shrink
-    // (otherwise a long repo name evicts the branch chip entirely), while a
-    // tag chip keeps its intrinsic width and folds behind "+N" instead.
-    const pillLook = (element: HTMLElement) =>
-      element.className
-        .split(/\s+/)
-        .filter((name) => name !== "shrink" && name !== "shrink-0")
-        .sort()
-        .join(" ");
-
-    expect(pillLook(repo)).toBe(pillLook(tag));
-    expect(pillLook(branch)).toBe(pillLook(tag));
-    expect(repo).toHaveClass("shrink");
-    expect(repo).not.toHaveClass("shrink-0");
-    expect(branch).toHaveClass("shrink");
-    expect(branch).not.toHaveClass("shrink-0");
-    expect(tag).toHaveClass("shrink-0");
-  });
-
-  it("stacks metadata as repo/branch, then model, then tags", () => {
-    renderWithProviders(
-      <ConversationCard
-        title="Conversation 1"
-        selectedRepository={{
-          selected_repository: "org/repo",
-          selected_branch: "main",
-          git_provider: "github",
-        }}
-        lastUpdatedAt="2021-10-01T12:00:00Z"
-        llmModel="nexus/claude-opus-4-5-20251101"
-        showLlmProfiles
-        agentKind="nexus"
-        showTags
-        tags={{ origin: "slack" }}
-      />,
-    );
-
-    const repo = screen.getByTestId("conversation-card-selected-repository");
-    const model = screen.getByTestId("conversation-card-agent-chip");
-    const tags = screen.getByTestId("conversation-card-tag-chips");
-
-    expect(
-      repo.compareDocumentPosition(model) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      model.compareDocumentPosition(tags) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-  });
-
-  it("renders the workspace folder name when no repository is selected", () => {
-    renderWithProviders(
-      <ConversationCard
-        onDelete={onDelete}
-        onChangeTitle={onChangeTitle}
-        title="Conversation 1"
-        selectedRepository={null}
-        lastUpdatedAt="2021-10-01T12:00:00Z"
-        workspaceWorkingDir="/workspace/project/nexus"
-      />,
-    );
-
-    expect(screen.getByText("nexus")).toBeInTheDocument();
-    expect(screen.getByTitle("/workspace/project/nexus")).toBeInTheDocument();
-  });
-
-  it("styles the no-repository label with the same raised pill chip", () => {
-    renderWithProviders(
-      <ConversationCard
-        title="Conversation 1"
-        selectedRepository={null}
-        lastUpdatedAt="2021-10-01T12:00:00Z"
-        showTags
-        tags={{ origin: "slack" }}
-      />,
-    );
-
-    const noRepo = screen.getByTestId("conversation-card-no-repository");
-    const tag = screen.getByTestId("conversation-card-tag-chip");
-    expect(noRepo).toHaveTextContent("No repository");
-    expect(noRepo.className).toBe(tag.className);
-  });
-
-  it("handles Windows workspace paths and falls back when the path is empty", () => {
-    const { rerender } = renderWithProviders(
-      <ConversationCard
-        onDelete={onDelete}
-        onChangeTitle={onChangeTitle}
-        title="Conversation 1"
-        selectedRepository={null}
-        lastUpdatedAt="2021-10-01T12:00:00Z"
-        workspaceWorkingDir="C:\\Users\\me\\repo"
-      />,
-    );
-
-    expect(screen.getByText("repo")).toBeInTheDocument();
-
-    rerender(
-      <ConversationCard
-        onDelete={onDelete}
-        onChangeTitle={onChangeTitle}
-        title="Conversation 1"
-        selectedRepository={null}
-        lastUpdatedAt="2021-10-01T12:00:00Z"
-        workspaceWorkingDir="   "
-      />,
-    );
-
-    expect(screen.getByText("No repository")).toBeInTheDocument();
-  });
-
   it("should toggle a context menu when clicking the ellipsis button", async () => {
     const user = userEvent.setup();
     const onContextMenuToggle = vi.fn();
@@ -266,7 +99,6 @@ describe("ConversationCard", () => {
         onDelete={onDelete}
         onChangeTitle={onChangeTitle}
         title="Conversation 1"
-        selectedRepository={null}
         lastUpdatedAt="2021-10-01T12:00:00Z"
         contextMenuOpen={false}
         onContextMenuToggle={onContextMenuToggle}
@@ -291,7 +123,6 @@ describe("ConversationCard", () => {
         onDelete={onDelete}
         onChangeTitle={onChangeTitle}
         title="Conversation 1"
-        selectedRepository={null}
         lastUpdatedAt="2021-10-01T12:00:00Z"
         contextMenuOpen
         onContextMenuToggle={onContextMenuToggle}
@@ -311,7 +142,6 @@ describe("ConversationCard", () => {
         onDelete={onDelete}
         onChangeTitle={onChangeTitle}
         title="Conversation 1"
-        selectedRepository={null}
         lastUpdatedAt="2021-10-01T12:00:00Z"
         contextMenuOpen={false}
         onContextMenuToggle={vi.fn()}
@@ -338,7 +168,6 @@ describe("ConversationCard", () => {
           onDelete={onDelete}
           onChangeTitle={onChangeTitle}
           title="Conversation 1"
-          selectedRepository={null}
           lastUpdatedAt="2021-10-01T12:00:00Z"
           contextMenuOpen
           onContextMenuToggle={onContextMenuToggle}
@@ -361,7 +190,6 @@ describe("ConversationCard", () => {
         onDelete={onDelete}
         onChangeTitle={onChangeTitle}
         title="Conversation 1"
-        selectedRepository={null}
         lastUpdatedAt="2021-10-01T12:00:00Z"
         contextMenuOpen
         onContextMenuToggle={onContextMenuToggle}
@@ -384,7 +212,6 @@ describe("ConversationCard", () => {
         onDelete={onDelete}
         onChangeTitle={onChangeTitle}
         title="Conversation 1"
-        selectedRepository={null}
         lastUpdatedAt="2021-10-01T12:00:00Z"
         contextMenuOpen
         onContextMenuToggle={onContextMenuToggle}
@@ -410,7 +237,6 @@ describe("ConversationCard", () => {
         onArchive={onArchive}
         onChangeTitle={onChangeTitle}
         title="Conversation 1"
-        selectedRepository={null}
         lastUpdatedAt="2021-10-01T12:00:00Z"
         contextMenuOpen
         onContextMenuToggle={onContextMenuToggle}
@@ -436,7 +262,6 @@ describe("ConversationCard", () => {
         conversationId="conv-1"
         onDelete={onDelete}
         title="Conversation 1"
-        selectedRepository={null}
         lastUpdatedAt="2021-10-01T12:00:00Z"
         contextMenuOpen
         onContextMenuToggle={onContextMenuToggle}
@@ -465,7 +290,6 @@ describe("ConversationCard", () => {
         conversationId="conv-1"
         onDelete={onDelete}
         title="Conversation 1"
-        selectedRepository={null}
         lastUpdatedAt="2021-10-01T12:00:00Z"
         showOptions
         contextMenuOpen
@@ -488,30 +312,6 @@ describe("ConversationCard", () => {
     );
   });
 
-  test("clicking the selectedRepository should not trigger the onClick handler", async () => {
-    const user = userEvent.setup();
-    renderWithProviders(
-      <ConversationCard
-        onDelete={onDelete}
-        onChangeTitle={onChangeTitle}
-        title="Conversation 1"
-        selectedRepository={{
-          selected_repository: "org/selectedRepository",
-          selected_branch: "main",
-          git_provider: "github",
-        }}
-        lastUpdatedAt="2021-10-01T12:00:00Z"
-      />,
-    );
-
-    const selectedRepository = screen.getByTestId(
-      "conversation-card-selected-repository",
-    );
-    await user.click(selectedRepository);
-
-    expect(onClick).not.toHaveBeenCalled();
-  });
-
   test("conversation title should call onChangeTitle when changed and blurred", async () => {
     const user = userEvent.setup();
     let menuOpen = true;
@@ -522,7 +322,6 @@ describe("ConversationCard", () => {
       <ConversationCard
         onDelete={onDelete}
         title="Conversation 1"
-        selectedRepository={null}
         lastUpdatedAt="2021-10-01T12:00:00Z"
         onChangeTitle={onChangeTitle}
         contextMenuOpen={menuOpen}
@@ -537,7 +336,6 @@ describe("ConversationCard", () => {
       <ConversationCard
         onDelete={onDelete}
         title="Conversation 1"
-        selectedRepository={null}
         lastUpdatedAt="2021-10-01T12:00:00Z"
         onChangeTitle={onChangeTitle}
         contextMenuOpen={menuOpen}
@@ -571,7 +369,6 @@ describe("ConversationCard", () => {
         onDelete={onDelete}
         onChangeTitle={onChangeTitle}
         title="Conversation 1"
-        selectedRepository={null}
         lastUpdatedAt="2021-10-01T12:00:00Z"
         contextMenuOpen
         onContextMenuToggle={onContextMenuToggle}
@@ -596,7 +393,6 @@ describe("ConversationCard", () => {
         onDelete={onDelete}
         onChangeTitle={onChangeTitle}
         title="Conversation 1"
-        selectedRepository={null}
         lastUpdatedAt="2021-10-01T12:00:00Z"
       />,
     );
@@ -615,7 +411,6 @@ describe("ConversationCard", () => {
         onDelete={onDelete}
         onChangeTitle={onChangeTitle}
         title="Conversation 1"
-        selectedRepository={null}
         lastUpdatedAt="2021-10-01T12:00:00Z"
         contextMenuOpen
         onContextMenuToggle={onContextMenuToggle}
@@ -638,7 +433,6 @@ describe("ConversationCard", () => {
         onDelete={onDelete}
         onChangeTitle={onChangeTitle}
         title="Conversation 1"
-        selectedRepository={null}
         lastUpdatedAt="2021-10-01T12:00:00Z"
         contextMenuOpen
         onContextMenuToggle={onContextMenuToggle}
@@ -660,7 +454,6 @@ describe("ConversationCard", () => {
         onClick={onClick}
         onChangeTitle={onChangeTitle}
         title="Conversation 1"
-        selectedRepository={null}
         lastUpdatedAt="2021-10-01T12:00:00Z"
         contextMenuOpen
         onContextMenuToggle={onContextMenuToggle}
@@ -676,7 +469,6 @@ describe("ConversationCard", () => {
         onClick={onClick}
         onDelete={onDelete}
         title="Conversation 1"
-        selectedRepository={null}
         lastUpdatedAt="2021-10-01T12:00:00Z"
         contextMenuOpen
         onContextMenuToggle={onContextMenuToggle}
@@ -697,7 +489,6 @@ describe("ConversationCard", () => {
         onDelete={onDelete}
         onChangeTitle={onChangeTitle}
         title="Conversation 1"
-        selectedRepository={null}
         lastUpdatedAt="2021-10-01T12:00:00Z"
       />,
     );
@@ -709,7 +500,6 @@ describe("ConversationCard", () => {
         onClick={onClick}
         onDelete={onDelete}
         title="Conversation 1"
-        selectedRepository={null}
         lastUpdatedAt="2021-10-01T12:00:00Z"
       />,
     );
@@ -720,7 +510,6 @@ describe("ConversationCard", () => {
       <ConversationCard
         onClick={onClick}
         title="Conversation 1"
-        selectedRepository={null}
         lastUpdatedAt="2021-10-01T12:00:00Z"
       />,
     );
@@ -732,7 +521,6 @@ describe("ConversationCard", () => {
     renderWithProviders(
       <ConversationCard
         title="Conversation 1"
-        selectedRepository={null}
         lastUpdatedAt="2021-10-01T12:00:00Z"
         executionStatus={ExecutionStatus.RUNNING}
       />,
@@ -821,7 +609,6 @@ describe("ConversationCard", () => {
       renderWithProviders(
         <ConversationCard
           title="Conversation 1"
-          selectedRepository={null}
           lastUpdatedAt="2021-10-01T12:00:00Z"
           showTags
           tags={{ origin: "slack", owner: "alice" }}
@@ -852,7 +639,6 @@ describe("ConversationCard", () => {
       renderWithProviders(
         <ConversationCard
           title="Conversation 1"
-          selectedRepository={null}
           lastUpdatedAt="2021-10-01T12:00:00Z"
           showTags
           tags={{
@@ -882,7 +668,6 @@ describe("ConversationCard", () => {
       renderWithProviders(
         <ConversationCard
           title="Conversation 1"
-          selectedRepository={null}
           lastUpdatedAt="2021-10-01T12:00:00Z"
           showTags
           tags={{
@@ -903,7 +688,6 @@ describe("ConversationCard", () => {
       renderWithProviders(
         <ConversationCard
           title="Conversation 1"
-          selectedRepository={null}
           lastUpdatedAt="2021-10-01T12:00:00Z"
           tags={{ origin: "slack" }}
         />,
@@ -922,7 +706,6 @@ describe("ConversationCard", () => {
       renderWithProviders(
         <ConversationCard
           title="Conversation 1"
-          selectedRepository={null}
           lastUpdatedAt="2021-10-01T12:00:00Z"
           tags={{ origin: "slack", owner: "alice" }}
         />,
@@ -940,7 +723,6 @@ describe("ConversationCard", () => {
       renderWithProviders(
         <ConversationCard
           title="Conversation 1"
-          selectedRepository={null}
           lastUpdatedAt="2021-10-01T12:00:00Z"
           showTags
           tags={{ acpserver: "claude-code" }}
@@ -956,7 +738,6 @@ describe("ConversationCard", () => {
       renderWithProviders(
         <ConversationCard
           title="Conversation 1"
-          selectedRepository={null}
           lastUpdatedAt="2021-10-01T12:00:00Z"
           showTags
           tags={{ env: "prod", origin: "slack", owner: "alice" }}
@@ -973,7 +754,6 @@ describe("ConversationCard", () => {
       renderWithProviders(
         <ConversationCard
           title="Conversation 1"
-          selectedRepository={null}
           lastUpdatedAt="2021-10-01T12:00:00Z"
           showTags
           tags={{ token: longValue }}
@@ -989,7 +769,6 @@ describe("ConversationCard", () => {
       renderWithProviders(
         <ConversationCard
           title="Conversation 1"
-          selectedRepository={null}
           lastUpdatedAt="2021-10-01T12:00:00Z"
           showTags
           tags={{ acpserver: "claude-code" }}
@@ -1011,7 +790,6 @@ describe("ConversationCard", () => {
       renderWithProviders(
         <ConversationCard
           title="Conversation 1"
-          selectedRepository={null}
           lastUpdatedAt="2021-10-01T12:00:00Z"
           agentKind="acp"
           acpServer="claude-code"
@@ -1028,7 +806,6 @@ describe("ConversationCard", () => {
       renderWithProviders(
         <ConversationCard
           title="Conversation 1"
-          selectedRepository={null}
           lastUpdatedAt="2021-10-01T12:00:00Z"
           agentKind="nexus"
           llmModel="claude-sonnet-4"
@@ -1048,7 +825,6 @@ describe("ConversationCard", () => {
       renderWithProviders(
         <ConversationCard
           title="Conversation 1"
-          selectedRepository={null}
           lastUpdatedAt="2021-10-01T12:00:00Z"
           showLlmProfiles
           agentKind="acp"
@@ -1075,7 +851,6 @@ describe("ConversationCard", () => {
       renderWithProviders(
         <ConversationCard
           title="Conversation 1"
-          selectedRepository={null}
           lastUpdatedAt="2021-10-01T12:00:00Z"
           showLlmProfiles
           agentKind="acp"
@@ -1099,7 +874,6 @@ describe("ConversationCard", () => {
       renderWithProviders(
         <ConversationCard
           title="Conversation 1"
-          selectedRepository={null}
           lastUpdatedAt="2021-10-01T12:00:00Z"
           showLlmProfiles
           agentKind="acp"
@@ -1122,7 +896,6 @@ describe("ConversationCard", () => {
       renderWithProviders(
         <ConversationCard
           title="Conversation 1"
-          selectedRepository={null}
           lastUpdatedAt="2021-10-01T12:00:00Z"
           showLlmProfiles
           agentKind="acp"
@@ -1144,7 +917,6 @@ describe("ConversationCard", () => {
       renderWithProviders(
         <ConversationCard
           title="Conversation 1"
-          selectedRepository={null}
           lastUpdatedAt="2021-10-01T12:00:00Z"
           showLlmProfiles
           agentKind="acp"
@@ -1166,7 +938,6 @@ describe("ConversationCard", () => {
       renderWithProviders(
         <ConversationCard
           title="Conversation 1"
-          selectedRepository={null}
           lastUpdatedAt="2021-10-01T12:00:00Z"
           showLlmProfiles
           agentKind="acp"
@@ -1189,7 +960,6 @@ describe("ConversationCard", () => {
       renderWithProviders(
         <ConversationCard
           title="Conversation 1"
-          selectedRepository={null}
           lastUpdatedAt="2021-10-01T12:00:00Z"
           showLlmProfiles
           agentKind="nexus"
@@ -1215,7 +985,6 @@ describe("ConversationCard", () => {
       renderWithProviders(
         <ConversationCard
           title="Conversation 1"
-          selectedRepository={null}
           lastUpdatedAt="2021-10-01T12:00:00Z"
           showLlmProfiles
           agentKind="nexus"
@@ -1236,7 +1005,6 @@ describe("ConversationCard", () => {
     renderWithProviders(
       <ConversationCard
         title="Conversation 1"
-        selectedRepository={null}
         lastUpdatedAt="2021-10-01T12:00:00Z"
         conversationId="conversation-1"
         onDelete={vi.fn()}
@@ -1256,7 +1024,6 @@ describe("ConversationCard", () => {
     renderWithProviders(
       <ConversationCard
         title="Conversation 1"
-        selectedRepository={null}
         lastUpdatedAt="2021-10-01T12:00:00Z"
         conversationId="conversation-1"
         onDelete={vi.fn()}
@@ -1278,7 +1045,6 @@ describe("ConversationCard", () => {
     renderWithProviders(
       <ConversationCard
         title="Conversation 1"
-        selectedRepository={null}
         lastUpdatedAt="2021-10-01T12:00:00Z"
         executionStatus={ExecutionStatus.RUNNING}
         sandboxStatus="RUNNING"
@@ -1305,7 +1071,6 @@ describe("ConversationCard", () => {
     renderWithProviders(
       <ConversationCard
         title="Conversation 1"
-        selectedRepository={null}
         lastUpdatedAt="2021-10-01T12:00:00Z"
         executionStatus={ExecutionStatus.FINISHED}
         sandboxStatus="MISSING"

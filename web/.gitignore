@@ -37,6 +37,8 @@ ralph/
 
 # Local runtime artifacts produced by static-server / agent-server runs
 workspace/
+# The client package's workspace module is source, not a workspace directory.
+!/vendor/client/src/workspace/
 build-fresh/
 
 # Electron desktop build outputs

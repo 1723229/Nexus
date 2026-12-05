@@ -177,7 +177,9 @@ export function FileContentViewer({ path, viewMode }: FileContentViewerProps) {
       <iframe
         title={path}
         src={bustedStaticUrl}
-        sandbox={conversation?.runtime_managed ? "allow-scripts" : "allow-same-origin"}
+        sandbox={
+          conversation?.runtime_managed ? "allow-scripts" : "allow-same-origin"
+        }
         data-testid="file-content-viewer-iframe"
         className="h-full w-full bg-white"
       />

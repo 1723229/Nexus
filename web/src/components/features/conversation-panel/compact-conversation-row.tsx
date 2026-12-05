@@ -6,7 +6,6 @@ import type { ACPModelOption } from "#/constants/acp-providers";
 import { NavigationLink } from "#/components/shared/navigation-link";
 import { ExecutionStatus } from "#/types/agent-server/core/base/common";
 import { SandboxStatus } from "#/api/conversation-service/agent-server-conversation-service.types";
-import { RepositorySelection } from "#/api/nexus.types";
 import { cn } from "#/utils/utils";
 import { ConversationStatusDot } from "./conversation-status-dot";
 import { ConversationCardFooter } from "./conversation-card/conversation-card-footer";
@@ -18,15 +17,12 @@ interface CompactConversationRowProps {
   conversationId: string;
   title: string;
   titlePending?: boolean;
-  selectedRepository: RepositorySelection | null;
   executionStatus?: ExecutionStatus | null;
   sandboxStatus?: SandboxStatus | null;
   lastUpdatedAt: string;
   createdAt?: string;
-  workspaceWorkingDir?: string | null;
   isActive?: boolean;
   onClose?: () => void;
-  showRepositoryMetadata?: boolean;
   llmModel?: string | null;
   showLlmProfiles?: boolean;
   agentKind?: "nexus" | "acp" | null;
@@ -51,15 +47,12 @@ export function CompactConversationRow({
   conversationId,
   title,
   titlePending,
-  selectedRepository,
   executionStatus,
   sandboxStatus,
   lastUpdatedAt,
   createdAt,
-  workspaceWorkingDir,
   isActive = false,
   onClose,
-  showRepositoryMetadata = true,
   llmModel = null,
   showLlmProfiles = false,
   agentKind = null,
@@ -94,12 +87,9 @@ export function CompactConversationRow({
         </span>
       </div>
       <ConversationCardFooter
-        selectedRepository={selectedRepository}
         lastUpdatedAt={lastUpdatedAt}
         createdAt={createdAt}
         executionStatus={executionStatus}
-        workspaceWorkingDir={workspaceWorkingDir}
-        showRepositoryMetadata={showRepositoryMetadata}
         llmModel={llmModel}
         showAgentChip={showLlmProfiles}
         agentKind={agentKind}

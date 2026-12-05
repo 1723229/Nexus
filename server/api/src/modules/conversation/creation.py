@@ -20,8 +20,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ...infrastructure.config.settings import settings
 from ..gateway.keys import session_key
 from ..mcp.resolve import resolve_for_session
-from ..model.defaults import default_credential
-from ..model.personal import credential_from, memory_enabled, model_from, personal_key, read_secrets, user_dir
+from ..model.defaults import UnreadableEndpointError, default_credential
+from ..model.personal import (
+    UnreadableSecretsError,
+    credential_from,
+    memory_enabled,
+    model_from,
+    personal_key,
+    read_secrets,
+    user_dir,
+)
 from ..model.resolver import NoCredentialError, resolve
 from ..model.sealing import seal
 from ..sandbox.driver import SandboxDriver
@@ -31,7 +39,12 @@ from ..sandbox.profile_service import SandboxProfileService
 from ..schedule import agent_tools
 from ..skill.materialize import Materialized, materialize
 from ..skill.service import resolve_for_session as resolve_skills
-from .exceptions import NoModelCredentialError, SandboxStartFailedError
+from .exceptions import (
+    NoModelCredentialError,
+    PersonalCredentialsUnreadableError,
+    PlatformCredentialsUnreadableError,
+    SandboxStartFailedError,
+)
 from .launch import engine_request, launch_spec, prepare, project_memory_dir, session_dirs
 from .models import Conversation
 from .reservation import reserve
@@ -156,13 +169,21 @@ async def create(
 
     Raises:
         NoModelCredentialError: The caller has no key for the adapter and no default is set.
+        PersonalCredentialsUnreadableError: The caller's saved key was sealed under another secret key.
+        PlatformCredentialsUnreadableError: The default key was sealed under another secret key.
         SandboxLimitReachedError: The host or the caller already runs as many sandboxes as allowed.
         SandboxStartFailedError: The container or its engine did not come up; nothing is left behind.
     """
     kind = payload.agent_kind
     own_dir = user_dir(config.data_dir, user_id)
-    own = credential_from(kind, read_secrets(own_dir, personal_key(config.master_key, user_id)), model_from(own_dir, kind))
-    default = await default_credential(db, kind, config.master_key)
+    try:
+        own = credential_from(kind, read_secrets(own_dir, personal_key(config.master_key, user_id)), model_from(own_dir, kind))
+    except UnreadableSecretsError as error:
+        raise PersonalCredentialsUnreadableError() from error
+    try:
+        default = await default_credential(db, kind, config.master_key)
+    except UnreadableEndpointError as error:
+        raise PlatformCredentialsUnreadableError() from error
     try:
         chosen = resolve(kind, own, default)
     except NoCredentialError as error:

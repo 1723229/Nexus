@@ -152,39 +152,45 @@ describe("useConversationHistory", () => {
     { length: 50, cursor: undefined, more: true },
     { length: 50, cursor: 49, more: false },
     { length: 51, cursor: 50, more: true },
-  ])("resolves pagination for $length events with snapshot cursor $cursor", async ({ length, cursor, more }) => {
-    vi.mocked(useUserConversation).mockReturnValue({
-      data: makeConversation("V1"),
-      isLoading: false,
-      isPending: false,
-      isError: false,
-      error: null,
-      refetch: vi.fn(),
-    } as any);
+  ])(
+    "resolves pagination for $length events with snapshot cursor $cursor",
+    async ({ length, cursor, more }) => {
+      vi.mocked(useUserConversation).mockReturnValue({
+        data: makeConversation("V1"),
+        isLoading: false,
+        isPending: false,
+        isError: false,
+        error: null,
+        refetch: vi.fn(),
+      } as any);
 
-    vi.spyOn(EventService, "searchEvents").mockResolvedValue({
-      ...makePage(
-        Array.from({ length: INITIAL_HISTORY_PAGE_SIZE }, (_, index) =>
-          makeEvent(`evt-${index}`, new Date(2024, 0, index + 1).toISOString()),
+      vi.spyOn(EventService, "searchEvents").mockResolvedValue({
+        ...makePage(
+          Array.from({ length: INITIAL_HISTORY_PAGE_SIZE }, (_, index) =>
+            makeEvent(
+              `evt-${index}`,
+              new Date(2024, 0, index + 1).toISOString(),
+            ),
+          ),
+          length > INITIAL_HISTORY_PAGE_SIZE ? "older" : null,
         ),
-        length > INITIAL_HISTORY_PAGE_SIZE ? "older" : null,
-      ),
-      tail_seq: cursor,
-    });
+        tail_seq: cursor,
+      });
 
-    const { result } = renderHook(
-      () => useConversationHistory(`conv-full-page-${length}-${cursor}`),
-      {
-        wrapper,
-      },
-    );
+      const { result } = renderHook(
+        () => useConversationHistory(`conv-full-page-${length}-${cursor}`),
+        {
+          wrapper,
+        },
+      );
 
-    await waitFor(() => {
-      expect(result.current.data).toBeDefined();
-    });
+      await waitFor(() => {
+        expect(result.current.data).toBeDefined();
+      });
 
-    expect(result.current.data?.hasMore).toBe(more);
-  });
+      expect(result.current.data?.hasMore).toBe(more);
+    },
+  );
 
   it("throws a descriptive error when searchEvents returns malformed items", async () => {
     vi.mocked(useUserConversation).mockReturnValue({

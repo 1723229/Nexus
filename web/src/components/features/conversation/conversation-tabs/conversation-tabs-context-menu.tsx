@@ -112,11 +112,6 @@ export function ConversationTabsContextMenu({
   const tabConfig = [
     { tab: "files", icon: DocumentIcon, i18nKey: I18nKey.COMMON$FILES },
     {
-      tab: "commits",
-      icon: LuFileDiff,
-      i18nKey: I18nKey.DIFF_VIEWER$COMMITS,
-    },
-    {
       tab: "terminal",
       icon: SquareChevronRight,
       i18nKey: I18nKey.COMMON$TERMINAL,

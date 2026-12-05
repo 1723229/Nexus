@@ -1,13 +1,11 @@
 import React, { useLayoutEffect, useState } from "react";
-import { GitBranch, GitCommitHorizontal, Laptop } from "lucide-react";
-import { LuFileDiff } from "react-icons/lu";
+import { Laptop } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ContextMenu } from "#/ui/context-menu";
 import { Divider } from "#/ui/divider";
 import { useClickOutsideElement } from "#/hooks/use-click-outside-element";
 import { useConversationId } from "#/hooks/use-conversation-id";
 import { useConversationLocalStorageState } from "#/utils/conversation-local-storage";
-import { useSelectConversationTab } from "#/hooks/use-select-conversation-tab";
 import { I18nKey } from "#/i18n/declaration";
 import PillIcon from "#/icons/pill.svg?react";
 import PillFillIcon from "#/icons/pill-fill.svg?react";
@@ -17,12 +15,9 @@ import {
   dropdownMenuRowIconWrapperClassName,
 } from "#/utils/dropdown-classes";
 import {
-  CONVERSATION_OVERVIEW_GIT_PART,
   CONVERSATION_OVERVIEW_SECTION,
   CONVERSATION_OVERVIEW_SECTION_GROUPS,
-  isOverviewGitPartPinned,
   isOverviewSectionPinned,
-  type ConversationOverviewGitPart,
   type ConversationOverviewSection,
 } from "./conversation-overview-sections";
 import { AppearancePortal } from "#/components/shared/appearance-portal";
@@ -41,16 +36,8 @@ type OverviewMenuItem = {
   i18nKey: I18nKey;
 };
 
-type GitPartMenuItem = {
-  part: ConversationOverviewGitPart;
-  icon: React.ComponentType<{ className?: string }>;
-  i18nKey: I18nKey;
-  opensChanges?: boolean;
-  opensCommits?: boolean;
-};
-
 const OVERVIEW_MENU_ITEMS_BY_SECTION: Record<
-  Exclude<ConversationOverviewSection, "git">,
+  ConversationOverviewSection,
   OverviewMenuItem
 > = {
   [CONVERSATION_OVERVIEW_SECTION.workspace]: {
@@ -59,21 +46,6 @@ const OVERVIEW_MENU_ITEMS_BY_SECTION: Record<
     i18nKey: I18nKey.CONVERSATION$OVERVIEW_WORKSPACE,
   },
 };
-
-const GIT_PART_MENU_ITEMS: GitPartMenuItem[] = [
-  {
-    part: CONVERSATION_OVERVIEW_GIT_PART.changes,
-    icon: LuFileDiff,
-    i18nKey: I18nKey.COMMON$CHANGES,
-    opensChanges: true,
-  },
-  {
-    part: CONVERSATION_OVERVIEW_GIT_PART.commits,
-    icon: GitCommitHorizontal,
-    i18nKey: I18nKey.DIFF_VIEWER$COMMITS,
-    opensCommits: true,
-  },
-];
 
 function OverviewPinButton({
   testId,
@@ -131,9 +103,8 @@ export function ConversationOverviewContextMenu({
   const [portalStyle, setPortalStyle] = useState<React.CSSProperties>();
   const { t } = useTranslation("nexus");
   const { conversationId } = useConversationId();
-  const { state, setUnpinnedOverviewSections, setUnpinnedOverviewGitParts } =
+  const { state, setUnpinnedOverviewSections } =
     useConversationLocalStorageState(conversationId);
-  const { navigateToChanges, navigateToCommits } = useSelectConversationTab();
 
   useLayoutEffect(() => {
     if (!isOpen || !anchorRef?.current) {
@@ -163,20 +134,6 @@ export function ConversationOverviewContextMenu({
     };
   }, [isOpen, anchorRef]);
 
-  const handleOpenGitPart = (item: GitPartMenuItem) => {
-    if (item.opensChanges) {
-      navigateToChanges();
-      onClose();
-      return;
-    }
-
-    if (item.opensCommits) {
-      navigateToCommits();
-      onClose();
-      return;
-    }
-  };
-
   const handlePinToggle = (
     section: ConversationOverviewSection,
     event: React.MouseEvent,
@@ -195,31 +152,9 @@ export function ConversationOverviewContextMenu({
     setUnpinnedOverviewSections?.([...unpinnedSections, section]);
   };
 
-  const handleGitPartPinToggle = (
-    part: ConversationOverviewGitPart,
-    event: React.MouseEvent,
-  ) => {
-    event.preventDefault();
-    event.stopPropagation();
-
-    const unpinnedGitParts = state.unpinnedOverviewGitParts ?? [];
-    if (unpinnedGitParts.includes(part)) {
-      setUnpinnedOverviewGitParts?.(
-        unpinnedGitParts.filter((item) => item !== part),
-      );
-      return;
-    }
-
-    setUnpinnedOverviewGitParts?.([...unpinnedGitParts, part]);
-  };
-
   if (!isOpen) return null;
 
   const isPortaled = Boolean(anchorRef?.current && portalStyle);
-  const gitPinned = isOverviewSectionPinned(
-    CONVERSATION_OVERVIEW_SECTION.git,
-    state.unpinnedOverviewSections ?? [],
-  );
   const pinnedLabel = t(I18nKey.CONVERSATION$UNPIN_OVERVIEW_SECTION);
   const unpinnedLabel = t(I18nKey.CONVERSATION$PIN_OVERVIEW_SECTION);
 
@@ -299,7 +234,6 @@ export function ConversationOverviewContextMenu({
   };
 
   const renderSectionRow = (section: ConversationOverviewSection) => {
-    if (section === CONVERSATION_OVERVIEW_SECTION.git) return null;
     const item = OVERVIEW_MENU_ITEMS_BY_SECTION[section];
     return renderMenuRow({
       key: section,
@@ -337,38 +271,6 @@ export function ConversationOverviewContextMenu({
           {group.sections.map((section) => renderSectionRow(section))}
         </React.Fragment>
       ))}
-
-      <Divider testId="conversation-overview-menu-divider-git" inset="menu" />
-
-      {renderMenuRow({
-        key: CONVERSATION_OVERVIEW_SECTION.git,
-        testIdOpen: `conversation-overview-menu-open-${CONVERSATION_OVERVIEW_SECTION.git}`,
-        testIdPin: `conversation-overview-menu-pin-${CONVERSATION_OVERVIEW_SECTION.git}`,
-        icon: GitBranch,
-        label: t(I18nKey.CONVERSATION$OVERVIEW_GIT),
-        pinned: gitPinned,
-        isActionable: false,
-        onPinToggle: (event) =>
-          handlePinToggle(CONVERSATION_OVERVIEW_SECTION.git, event),
-      })}
-
-      {GIT_PART_MENU_ITEMS.map((item) =>
-        renderMenuRow({
-          key: item.part,
-          testIdOpen: `conversation-overview-menu-open-git-${item.part}`,
-          testIdPin: `conversation-overview-menu-pin-git-${item.part}`,
-          icon: item.icon,
-          label: t(item.i18nKey),
-          pinned: isOverviewGitPartPinned(
-            item.part,
-            state.unpinnedOverviewGitParts ?? [],
-          ),
-          isActionable: Boolean(item.opensCommits || item.opensChanges),
-          indent: true,
-          onOpen: () => handleOpenGitPart(item),
-          onPinToggle: (event) => handleGitPartPinToggle(item.part, event),
-        }),
-      )}
     </ContextMenu>
   );
 

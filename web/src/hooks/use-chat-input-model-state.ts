@@ -79,7 +79,8 @@ export function useChatInputModelState(): ChatInputModelState {
   const acpProvider = isAcpContext ? getAcpProvider(acpServerKey) : undefined;
   // The agent's models depend on the secrets it may use: the ones the
   // conversation launched with, or the next launch's from the active profile.
-  const managedSession = isActiveAcpConversation && !!conversation?.runtime_managed;
+  const managedSession =
+    isActiveAcpConversation && !!conversation?.runtime_managed;
   const discovered = useAcpModelDiscovery(acpProvider ? acpServerKey : null, {
     enabled: !managedSession && (isActiveAcpConversation || !!activeAcpProfile),
     secretRefs:
@@ -98,7 +99,9 @@ export function useChatInputModelState(): ChatInputModelState {
   const savedModels = useAcpSessionModels(
     isActiveAcpConversation ? conversation : null,
   );
-  const sessionModels = runtime?.available_models.length ? runtime.available_models : savedModels;
+  const sessionModels = runtime?.available_models.length
+    ? runtime.available_models
+    : savedModels;
   const liveModels = sessionModels.length ? sessionModels : discovered.models;
   const sessionEffort = useAcpSessionEffort(
     isActiveAcpConversation ? conversation : null,
@@ -132,7 +135,9 @@ export function useChatInputModelState(): ChatInputModelState {
   if (isActiveAcpConversation) {
     // The settings may name another provider's model, so never fall back to them.
     currentModelId =
-      runtime?.current_model_id ?? conversation?.llm_model ?? getAcpPreferredDefaultModel(acpServerKey);
+      runtime?.current_model_id ??
+      conversation?.llm_model ??
+      getAcpPreferredDefaultModel(acpServerKey);
     selectedModelId = currentModelId;
   } else if (isHomeAcp) {
     selectedModelId = resolveEffectiveAcpModel({
@@ -151,7 +156,9 @@ export function useChatInputModelState(): ChatInputModelState {
   let agentDefaultEffortLabel: string | null = null;
   if (isActiveAcpConversation) {
     effortChoices = runtime?.available_efforts ?? sessionEffort.efforts;
-    selectedEffort = runtime ? (runtime.current_effort ?? null) : sessionEffort.currentEffort;
+    selectedEffort = runtime
+      ? (runtime.current_effort ?? null)
+      : sessionEffort.currentEffort;
   } else if (isHomeAcp) {
     effortChoices = discovered.effortsFor(selectedModelId);
     const configuredEffort = acpEffortOf(

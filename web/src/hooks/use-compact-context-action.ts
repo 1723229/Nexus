@@ -33,7 +33,10 @@ export function useCompactContextAction(perTurnToken: number = 0) {
   const { curAgentState } = useAgentState();
   const isAcp = conversation?.agent_kind === "acp";
   const { runtime } = useConversationMetrics(
-    conversation?.id, conversation?.conversation_url, conversation?.session_api_key, isAcp,
+    conversation?.id,
+    conversation?.conversation_url,
+    conversation?.session_api_key,
+    isAcp,
   );
   const { mutate: condense, isPending } = useCondenseConversation();
   const [beforeToken, setBeforeToken] = React.useState<number | null>(null);

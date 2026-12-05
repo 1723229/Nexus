@@ -19,3 +19,5 @@ class SandboxSettings(BaseSettings):
     SANDBOX_HOST_MAX_MEMORY_MIB: int = config("SANDBOX_HOST_MAX_MEMORY_MIB", cast=int, default=0)
     SANDBOX_HOST_MAX_CPU_MILLICORES: int = config("SANDBOX_HOST_MAX_CPU_MILLICORES", cast=int, default=0)
     SANDBOX_RETAIN_DAYS: int = config("SANDBOX_RETAIN_DAYS", cast=int, default=7)
+    COSTLY_RATE_LIMIT_LIMIT: int = config("COSTLY_RATE_LIMIT_LIMIT", cast=int, default=30)
+    COSTLY_RATE_LIMIT_PERIOD: int = config("COSTLY_RATE_LIMIT_PERIOD", cast=int, default=60)

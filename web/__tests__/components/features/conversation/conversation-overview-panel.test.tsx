@@ -4,28 +4,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ConversationOverviewPanel } from "#/components/features/conversation/conversation-overview-panel";
 import { NavigationProvider } from "#/context/navigation-context";
 
-const navigateToCommits = vi.fn();
-
 vi.mock("#/hooks/use-conversation-id", () => ({
   useConversationId: () => ({ conversationId: "conv-1" }),
-}));
-
-vi.mock("#/hooks/use-conversation-overview-git-diff-stats", () => ({
-  useConversationOverviewGitDiffStats: () => ({
-    additions: 4161,
-    deletions: 1824,
-    changeCount: 3,
-    isLoading: false,
-    isError: false,
-  }),
-}));
-
-vi.mock("#/hooks/use-select-conversation-tab", () => ({
-  useSelectConversationTab: () => ({
-    navigateToTab: vi.fn(),
-    navigateToChanges: vi.fn(),
-    navigateToCommits,
-  }),
 }));
 
 vi.mock("#/hooks/query/use-active-conversation", () => ({
@@ -65,7 +45,7 @@ describe("ConversationOverviewPanel", () => {
     localStorage.clear();
   });
 
-  it("renders workspace and git changes but no Issues row", () => {
+  it("renders the workspace row and nothing about git", () => {
     renderPanel();
 
     expect(
@@ -75,13 +55,10 @@ describe("ConversationOverviewPanel", () => {
       screen.getByTestId("conversation-overview-workspace"),
     ).toBeInTheDocument();
     expect(
-      screen.queryByTestId("conversation-overview-git-title"),
+      screen.queryByTestId("conversation-overview-diffs"),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByTestId("conversation-overview-diffs"),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByTestId("conversation-overview-issues"),
+      screen.queryByTestId("conversation-overview-git-block"),
     ).not.toBeInTheDocument();
   });
 
@@ -91,7 +68,7 @@ describe("ConversationOverviewPanel", () => {
     const trigger = screen.getByTestId("conversation-overview-ellipsis");
 
     await user.click(trigger);
-    screen.getByTestId("conversation-overview-menu-pin-git").focus();
+    screen.getByTestId("conversation-overview-menu-pin-workspace").focus();
     await user.keyboard("{Escape}");
 
     expect(
@@ -100,79 +77,32 @@ describe("ConversationOverviewPanel", () => {
     expect(trigger).toHaveFocus();
   });
 
-  it("lets users pin and unpin git changes from the overflow menu", async () => {
+  it("offers only the workspace row and lets users unpin it", async () => {
     const user = userEvent.setup();
     renderPanel();
 
-    expect(
-      screen.getByTestId("conversation-overview-diffs"),
-    ).toBeInTheDocument();
-
     await user.click(screen.getByTestId("conversation-overview-ellipsis"));
     expect(
-      screen.getByTestId("conversation-overview-context-menu"),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByTestId("conversation-overview-menu-divider-git"),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByTestId("conversation-overview-menu-pin-git-changes"),
+      screen.getByTestId("conversation-overview-menu-pin-workspace"),
     ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.queryByTestId("conversation-overview-menu-pin-git"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("conversation-overview-menu-pin-git-changes"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("conversation-overview-menu-pin-git-commits"),
+    ).not.toBeInTheDocument();
 
     await user.click(
-      screen.getByTestId("conversation-overview-menu-pin-git-changes"),
+      screen.getByTestId("conversation-overview-menu-pin-workspace"),
     );
-
     expect(
-      screen.queryByTestId("conversation-overview-diffs"),
+      screen.queryByTestId("conversation-overview-workspace"),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByTestId("conversation-overview-menu-pin-git-changes"),
-    ).toHaveAttribute("aria-pressed", "false");
-
-    await user.click(
-      screen.getByTestId("conversation-overview-menu-pin-git-changes"),
-    );
-
-    expect(
-      screen.getByTestId("conversation-overview-diffs"),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByTestId("conversation-overview-menu-pin-git-changes"),
-    ).toHaveAttribute("aria-pressed", "true");
-  });
-
-  it("offers only Changes and Commits as git parts and lets users unpin the git section", async () => {
-    const user = userEvent.setup();
-    renderPanel();
-
-    expect(
-      screen.getByTestId("conversation-overview-git-block"),
-    ).toBeInTheDocument();
-
-    await user.click(screen.getByTestId("conversation-overview-ellipsis"));
-    expect(
-      screen.getByTestId("conversation-overview-menu-pin-git"),
-    ).toHaveAttribute("aria-pressed", "true");
-    expect(
-      screen.getByTestId("conversation-overview-menu-pin-git-commits"),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByTestId("conversation-overview-menu-pin-git-repository"),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByTestId("conversation-overview-menu-pin-git-branch"),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByTestId("conversation-overview-menu-pin-git-pull_requests"),
-    ).not.toBeInTheDocument();
-
-    await user.click(screen.getByTestId("conversation-overview-menu-pin-git"));
-    expect(
-      screen.queryByTestId("conversation-overview-git-block"),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.getByTestId("conversation-overview-menu-pin-git"),
+      screen.getByTestId("conversation-overview-menu-pin-workspace"),
     ).toHaveAttribute("aria-pressed", "false");
   });
 });

@@ -9,6 +9,7 @@ from ...infrastructure.auth.scope import carries_a_scope
 from ...infrastructure.config.settings import settings
 from ...infrastructure.dependencies import AsyncSessionDep
 from ..common.pagination import MAX_INTEGER_ID
+from ..gateway.throttle import costly
 from .exceptions import SandboxProfileAdminOnlyError, ScopedCredentialCannotWriteSandboxProfileError
 from .profile_schemas import SandboxProfileCreate, SandboxProfileRead, SandboxProfileSummary, SandboxProfileUpdate
 from .profile_service import SandboxProfileService
@@ -79,6 +80,7 @@ async def delete_profile(profile_id: ProfileIdDep, db: AsyncSessionDep, principa
     response_model=SandboxProfileRead,
     status_code=status.HTTP_202_ACCEPTED,
     summary="Build the profile's image; answers at once, and the status says how it went",
+    dependencies=[Depends(costly)],
 )
 async def build_profile(profile_id: ProfileIdDep, db: AsyncSessionDep, principal: WriterDep) -> SandboxProfileRead:
     return await service.start_build(db, profile_id, is_superuser=principal.is_superuser, base_image=settings.SANDBOX_IMAGE)

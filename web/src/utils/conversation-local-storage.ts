@@ -2,9 +2,7 @@ import { useEffect, useState } from "react";
 import type { ConversationTab } from "#/stores/conversation-store";
 import type { ViewMode } from "#/components/features/files-tab/view-mode";
 import {
-  DEFAULT_UNPINNED_OVERVIEW_GIT_PARTS,
   DEFAULT_UNPINNED_OVERVIEW_SECTIONS,
-  VALID_CONVERSATION_OVERVIEW_GIT_PARTS,
   VALID_CONVERSATION_OVERVIEW_SECTIONS,
 } from "#/components/features/conversation/conversation-overview-sections";
 
@@ -35,7 +33,6 @@ export interface ConversationState {
   selectedTab: ConversationTab | null;
   unpinnedTabs: string[];
   unpinnedOverviewSections?: string[];
-  unpinnedOverviewGitParts?: string[];
   draftMessage: string | null;
   rightPanelShown?: boolean;
   /**
@@ -58,7 +55,6 @@ const DEFAULT_CONVERSATION_STATE: ConversationState = {
   selectedTab: "files",
   unpinnedTabs: [],
   unpinnedOverviewSections: [...DEFAULT_UNPINNED_OVERVIEW_SECTIONS],
-  unpinnedOverviewGitParts: [...DEFAULT_UNPINNED_OVERVIEW_GIT_PARTS],
   draftMessage: null,
   rightPanelShown: false,
   filesTabDiffView: null,
@@ -70,7 +66,6 @@ const DEFAULT_CONVERSATION_STATE: ConversationState = {
 
 const VALID_CONVERSATION_TABS: ReadonlySet<ConversationTab> = new Set([
   "files",
-  "commits",
   "browser",
   "terminal",
   "tasklist",
@@ -87,6 +82,8 @@ const VALID_CONVERSATION_TABS: ReadonlySet<ConversationTab> = new Set([
 // the app legitimately store arbitrary tab keys in it (sub-conversation
 // tab ids etc.).
 const REMOVED_CONVERSATION_TABS: ReadonlySet<string> = new Set([
+  "commits",
+  "changes",
   "editor",
   "served",
   "app",
@@ -103,21 +100,15 @@ function sanitizeStoredState(
   if (
     result.selectedTab != null &&
     (REMOVED_CONVERSATION_TABS.has(result.selectedTab) ||
-      (result.selectedTab as string) === "changes" ||
       !VALID_CONVERSATION_TABS.has(result.selectedTab as ConversationTab))
   ) {
-    const selectedTab = result.selectedTab as string;
     result = { ...result };
-    if (selectedTab === "changes") {
-      result.selectedTab = "commits";
-    } else {
-      delete result.selectedTab;
-    }
+    delete result.selectedTab;
   }
 
   if (result.unpinnedTabs) {
     const filtered = result.unpinnedTabs.filter(
-      (tab) => tab !== "changes" && !REMOVED_CONVERSATION_TABS.has(tab),
+      (tab) => !REMOVED_CONVERSATION_TABS.has(tab),
     );
     if (filtered.length !== result.unpinnedTabs.length) {
       result = { ...result, unpinnedTabs: filtered };
@@ -130,15 +121,6 @@ function sanitizeStoredState(
     );
     if (filtered.length !== result.unpinnedOverviewSections.length) {
       result = { ...result, unpinnedOverviewSections: filtered };
-    }
-  }
-
-  if (result.unpinnedOverviewGitParts) {
-    const filtered = result.unpinnedOverviewGitParts.filter((part) =>
-      VALID_CONVERSATION_OVERVIEW_GIT_PARTS.has(part),
-    );
-    if (filtered.length !== result.unpinnedOverviewGitParts.length) {
-      result = { ...result, unpinnedOverviewGitParts: filtered };
     }
   }
 
@@ -351,7 +333,6 @@ export function useConversationLocalStorageState(conversationId: string): {
   setSelectedTab: (tab: ConversationTab | null) => void;
   setUnpinnedTabs: (tabs: string[]) => void;
   setUnpinnedOverviewSections?: (sections: string[]) => void;
-  setUnpinnedOverviewGitParts?: (parts: string[]) => void;
   setDraftMessage: (message: string | null, draftRevision?: string) => void;
   setRightPanelShown?: (shown: boolean) => void;
   setFilesTabDiffView: (diffView: boolean | null) => void;
@@ -429,8 +410,6 @@ export function useConversationLocalStorageState(conversationId: string): {
     setUnpinnedTabs: (tabs) => updateState({ unpinnedTabs: tabs }),
     setUnpinnedOverviewSections: (sections) =>
       updateState({ unpinnedOverviewSections: sections }),
-    setUnpinnedOverviewGitParts: (parts) =>
-      updateState({ unpinnedOverviewGitParts: parts }),
     setDraftMessage: (message, draftRevision) =>
       updateState({ draftMessage: message }, draftRevision),
     setRightPanelShown: (shown) => updateState({ rightPanelShown: shown }),

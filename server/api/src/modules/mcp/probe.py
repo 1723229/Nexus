@@ -85,7 +85,9 @@ async def probe(server: McpTestServer, timeout: float, *, factory: ClientFactory
     except Exception as error:
         leaf = _leaf(error)
         text = _scrub(f"{type(leaf).__name__}: {leaf}" if str(leaf) else type(leaf).__name__, secrets)
-        if isinstance(leaf, TimeoutError):
+        # Two clocks run for the same time here, this one and the HTTP client's own read timeout, and either
+        # may fire first. Both mean the server did not answer in time.
+        if isinstance(leaf, TimeoutError | httpx2.TimeoutException):
             return McpTestFailure(error=f"No answer within {timeout:g} seconds.", error_kind="timeout")
         if isinstance(leaf, MCPError | httpx2.HTTPError | OSError):
             return McpTestFailure(error=text, error_kind="connection")

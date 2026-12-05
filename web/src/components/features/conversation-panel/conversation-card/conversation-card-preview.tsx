@@ -1,18 +1,12 @@
 import { ConversationTitleText } from "#/components/features/conversation/conversation-title-text";
 import type { ReactNode } from "react";
 import { Folder } from "lucide-react";
-import { FaBitbucket, FaGithub, FaGitlab } from "react-icons/fa6";
-import { FaCodeBranch } from "react-icons/fa";
-import type { IconType } from "react-icons/lib";
 import { useTranslation } from "react-i18next";
 import { I18nKey } from "#/i18n/declaration";
-import type { RepositorySelection } from "#/api/nexus.types";
-import type { Provider } from "#/types/settings";
 import type { ExecutionStatus } from "#/types/agent-server/core/base/common";
 import type { SandboxStatus } from "#/api/conversation-service/agent-server-conversation-service.types";
 import { getDisplayConversationTags } from "#/api/agent-server-adapter";
 import { resolveAcpProviderIcon } from "#/constants/acp-providers";
-import AzureDevOpsLogo from "#/assets/branding/azure-devops-logo.svg?react";
 import { AgentBrandIcon } from "#/components/shared/agent-brand-icon";
 import { ConversationStatusDot } from "../conversation-status-dot";
 import { isMissingSandboxStatus } from "#/utils/conversation-archive-status";
@@ -24,7 +18,6 @@ interface ConversationCardPreviewProps {
   titlePending?: boolean;
   executionStatus?: ExecutionStatus | null;
   sandboxStatus?: SandboxStatus | null;
-  selectedRepository: RepositorySelection | null;
   workspaceWorkingDir?: string | null;
   llmModel?: string | null;
   /**
@@ -59,13 +52,6 @@ interface ConversationCardPreviewProps {
    */
   isArchived?: boolean;
 }
-
-const providerIcon: Partial<Record<Provider, IconType>> = {
-  bitbucket: FaBitbucket,
-  bitbucket_data_center: FaBitbucket,
-  github: FaGithub,
-  gitlab: FaGitlab,
-};
 
 interface PreviewRowProps {
   label: string;
@@ -126,7 +112,6 @@ export function ConversationCardPreview({
   titlePending,
   executionStatus,
   sandboxStatus,
-  selectedRepository,
   workspaceWorkingDir,
   llmModel,
   agentKind = null,
@@ -140,10 +125,6 @@ export function ConversationCardPreview({
   const { t } = useTranslation("nexus");
 
   const effectiveArchived = isArchived ?? isMissingSandboxStatus(sandboxStatus);
-  const repository = selectedRepository?.selected_repository ?? null;
-  const branch = selectedRepository?.selected_branch ?? null;
-  const provider = selectedRepository?.git_provider ?? null;
-  const ProviderIcon = provider ? providerIcon[provider] : null;
 
   const createdLabel = createdAt
     ? new Date(createdAt).toLocaleString(undefined, {
@@ -176,30 +157,7 @@ export function ConversationCardPreview({
       </div>
 
       <dl className="flex flex-col gap-1.5">
-        {repository ? (
-          <>
-            <PreviewRow label={t(I18nKey.CONVERSATION_PANEL$PREVIEW_REPO)}>
-              <PreviewValueWithIcon
-                icon={
-                  ProviderIcon ? (
-                    <ProviderIcon size={12} />
-                  ) : provider === "azure_devops" ? (
-                    <AzureDevOpsLogo className="h-3 w-3" />
-                  ) : undefined
-                }
-              >
-                {repository}
-              </PreviewValueWithIcon>
-            </PreviewRow>
-            {branch ? (
-              <PreviewRow label={t(I18nKey.CONVERSATION_PANEL$PREVIEW_BRANCH)}>
-                <PreviewValueWithIcon icon={<FaCodeBranch size={11} />}>
-                  {branch}
-                </PreviewValueWithIcon>
-              </PreviewRow>
-            ) : null}
-          </>
-        ) : workspaceWorkingDir ? (
+        {workspaceWorkingDir ? (
           <PreviewRow label={t(I18nKey.CONVERSATION_PANEL$PREVIEW_DIRECTORY)}>
             <PreviewValueWithIcon icon={<Folder size={12} />}>
               {workspaceWorkingDir}

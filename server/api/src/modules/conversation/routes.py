@@ -7,13 +7,14 @@ Every other route of a conversation is the engine's, reached through the gateway
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Path, Query, Response
+from fastapi import APIRouter, Depends, Path, Query, Response
 
 from ...infrastructure.auth.deps import CurrentPrincipalDep
 from ...infrastructure.auth.scope import carries_a_scope
 from ...infrastructure.dependencies import AsyncSessionDep
 from ...infrastructure.http_exceptions import UnprocessableEntityException
 from ..gateway.routes import get_client
+from ..gateway.throttle import costly
 from .creation import create
 from .cursor import InvalidCursorError
 from .deletion import remove
@@ -92,7 +93,13 @@ async def stop_conversation_runtime(conversation_id: UUID, db: AsyncSessionDep, 
     return Response(status_code=204)
 
 
-@router.post("", response_model=ConversationRead, status_code=201, summary="Start a conversation")
+@router.post(
+    "",
+    response_model=ConversationRead,
+    status_code=201,
+    summary="Start a conversation",
+    dependencies=[Depends(costly)],
+)
 async def create_conversation(
     payload: ConversationCreate,
     db: AsyncSessionDep,

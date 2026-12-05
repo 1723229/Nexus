@@ -78,7 +78,9 @@ export function refreshAfterAcpSelection(
 ): void {
   if (conversationId) {
     invalidateConversationQueries(queryClient, conversationId);
-    queryClient.invalidateQueries({ queryKey: ["conversation-metrics", conversationId] });
+    queryClient.invalidateQueries({
+      queryKey: ["conversation-metrics", conversationId],
+    });
     return;
   }
   // Clear the stale settings cache so the next conversation-start reads the

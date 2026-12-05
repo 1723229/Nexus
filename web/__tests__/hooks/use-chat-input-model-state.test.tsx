@@ -10,7 +10,8 @@ const useAcpModelContextMock = vi.fn();
 const useOptionalConversationIdMock = vi.fn();
 const useConversationMetricsMock = vi.fn();
 vi.mock("#/hooks/query/use-conversation-metrics", () => ({
-  useConversationMetrics: (...args: unknown[]) => useConversationMetricsMock(...args),
+  useConversationMetrics: (...args: unknown[]) =>
+    useConversationMetricsMock(...args),
 }));
 
 vi.mock("#/hooks/query/use-active-conversation", () => ({
@@ -125,29 +126,41 @@ describe("useChatInputModelState", () => {
   });
 
   it("managed ACP: reads model and effort from the running conversation", () => {
-    useActiveConversationMock.mockReturnValue({ data: {
-      id: "c1",
-      conversation_url: "/gateway/c1",
-      runtime_managed: true,
-      agent_kind: "acp",
-      acp_server: "codex",
-      llm_model: "old",
-      acp_current_effort: "high",
-    } });
+    useActiveConversationMock.mockReturnValue({
+      data: {
+        id: "c1",
+        conversation_url: "/gateway/c1",
+        runtime_managed: true,
+        agent_kind: "acp",
+        acp_server: "codex",
+        llm_model: "old",
+        acp_current_effort: "high",
+      },
+    });
     useAcpModelContextMock.mockReturnValue(
       acpContext({ isActiveAcpConversation: true, isAcpContext: true }),
     );
-    useConversationMetricsMock.mockReturnValue({ runtime: {
-      current_model_id: "qa",
-      available_models: [{ id: "qa", label: "QA" }],
-      available_efforts: [],
-      current_effort: null,
-    } });
+    useConversationMetricsMock.mockReturnValue({
+      runtime: {
+        current_model_id: "qa",
+        available_models: [{ id: "qa", label: "QA" }],
+        available_efforts: [],
+        current_effort: null,
+      },
+    });
 
     const { result } = renderHook(() => useChatInputModelState());
 
-    expect(useConversationMetricsMock).toHaveBeenCalledWith("c1", "/gateway/c1", undefined, true);
-    expect(useAcpModelDiscoveryMock).toHaveBeenCalledWith("codex", { enabled: false, secretRefs: null });
+    expect(useConversationMetricsMock).toHaveBeenCalledWith(
+      "c1",
+      "/gateway/c1",
+      undefined,
+      true,
+    );
+    expect(useAcpModelDiscoveryMock).toHaveBeenCalledWith("codex", {
+      enabled: false,
+      secretRefs: null,
+    });
     expect(result.current.displayModel).toBe("QA");
     expect(result.current.effortChoices).toEqual([]);
     expect(result.current.selectedEffort).toBeNull();

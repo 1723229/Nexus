@@ -2,13 +2,14 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Path, Response, status
+from fastapi import APIRouter, Depends, Path, Response, status
 
 from ...infrastructure.auth.deps import CurrentPrincipalDep
 from ...infrastructure.auth.scope import carries_a_scope
 from ...infrastructure.dependencies import AsyncSessionDep
 from ..common.exceptions import PermissionDeniedError
 from ..common.pagination import MAX_INTEGER_ID
+from ..gateway.throttle import costly
 from .agent_tools import router as agent_tools_router
 from .schemas import ScheduleCreate, ScheduleExecutionRead, ScheduleRead, ScheduleUpdate
 from .service import ScheduleService
@@ -70,6 +71,7 @@ async def delete_schedule(job_id: JobIdDep, db: AsyncSessionDep, principal: Curr
     response_model=ScheduleExecutionRead,
     status_code=status.HTTP_202_ACCEPTED,
     summary="Run a task now",
+    dependencies=[Depends(costly)],
 )
 async def run_schedule(job_id: JobIdDep, db: AsyncSessionDep, principal: CurrentPrincipalDep) -> ScheduleExecutionRead:
     _writer(principal)

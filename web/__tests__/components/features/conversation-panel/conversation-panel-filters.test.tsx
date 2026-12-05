@@ -504,51 +504,6 @@ describe("ConversationPanel filters and pagination", () => {
       expect(cards).toHaveLength(2);
     });
 
-    it("keeps repo/branch metadata hidden by default and toggles it from the filter dropdown", async () => {
-      const user = userEvent.setup();
-      vi.spyOn(
-        AgentServerConversationService,
-        "searchConversations",
-      ).mockResolvedValue({
-        items: [
-          createMockConversation({
-            id: "recent",
-            title: "Recent",
-            updated_at: recentIso(),
-          }),
-          createMockConversation({
-            id: "old-with-repo",
-            title: "Old With Repo",
-            updated_at: olderIso(),
-            selected_repository: "nexus/sample-repo",
-            selected_branch: "main",
-            git_provider: "github",
-          }),
-        ],
-        next_page_id: null,
-      });
-
-      renderConversationPanel();
-      await screen.findByText("Old With Repo");
-
-      expect(
-        screen.queryByTestId("conversation-card-selected-repository"),
-      ).not.toBeInTheDocument();
-      expect(
-        screen.queryByTestId("conversation-card-selected-branch"),
-      ).not.toBeInTheDocument();
-
-      await openAdvancedOptions(user);
-      await user.click(screen.getByTestId("toggle-repo-branch-metadata"));
-
-      expect(
-        await screen.findByTestId("conversation-card-selected-repository"),
-      ).toHaveTextContent("nexus/sample-repo");
-      expect(
-        await screen.findByTestId("conversation-card-selected-branch"),
-      ).toHaveTextContent("main");
-    });
-
     it("loads every page before confirming deletion, including hidden archives and overlapping rows", async () => {
       // Arrange: only the first page is visible; the second page is still
       // loading and repeats a row while introducing a hidden archived row.

@@ -33,6 +33,10 @@ def test_generate_support_id_unique():
     assert len(ids) == 100
 
 
+class FullError(ResourceExhaustedError):
+    retry_after = 30
+
+
 def _create_test_app() -> FastAPI:
     """Create a minimal FastAPI app with error handlers registered."""
     app = FastAPI()
@@ -45,6 +49,14 @@ def _create_test_app() -> FastAPI:
     @app.get("/validation")
     async def raise_validation():
         raise ValidationError("name must be at least 2 chars")
+
+    @app.get("/full")
+    async def raise_full():
+        raise FullError("limit")
+
+    @app.get("/full-without-advice")
+    async def raise_full_without_advice():
+        raise ResourceExhaustedError("limit")
 
     @app.get("/unhandled")
     async def raise_unhandled():
@@ -217,3 +229,23 @@ async def test_the_catch_all_message_does_not_repeat_the_exception(caplog):
     assert unhandled
     assert all("GET /unhandled" in record.getMessage() for record in unhandled)
     assert all("unexpected internal failure" not in record.getMessage() for record in unhandled)
+
+
+@pytest.mark.asyncio
+async def test_an_error_that_knows_when_to_retry_says_so_in_a_header(test_app):
+    async with AsyncClient(transport=ASGITransport(app=test_app), base_url="http://test") as client:
+        response = await client.get("/full")
+
+    assert response.status_code == 429
+    assert response.headers["retry-after"] == "30"
+
+
+@pytest.mark.asyncio
+async def test_an_error_with_no_advice_sends_no_retry_header(test_app):
+    async with AsyncClient(transport=ASGITransport(app=test_app), base_url="http://test") as client:
+        response = await client.get("/full-without-advice")
+        other = await client.get("/not-found")
+
+    assert response.status_code == 429
+    assert "retry-after" not in response.headers
+    assert "retry-after" not in other.headers

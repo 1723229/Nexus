@@ -2,9 +2,7 @@ import { create } from "zustand";
 import { devtools } from "zustand/middleware";
 
 export type ConversationTab =
-  "files" | "commits" | "browser" | "terminal" | "tasklist" | "usage";
-
-export type CommitsPaneSection = "uncommitted";
+  "files" | "browser" | "terminal" | "tasklist" | "usage";
 
 /**
  * The composer a queued message is meant for: the open conversation's, or the
@@ -24,7 +22,6 @@ interface ConversationState {
   isOverviewPanelShown: boolean;
   isOverviewPanelPeeked: boolean;
   selectedTab: ConversationTab | null;
-  commitsAutoExpandSection: CommitsPaneSection | null;
   images: File[];
   files: File[];
   /** Image file names (e.g. pasted screenshots) to send via file upload instead of vision embed. */
@@ -47,9 +44,6 @@ interface ConversationActions {
   setIsOverviewPanelShown: (isOverviewPanelShown: boolean) => void;
   setIsOverviewPanelPeeked: (isOverviewPanelPeeked: boolean) => void;
   setSelectedTab: (selectedTab: ConversationTab | null) => void;
-  setCommitsAutoExpandSection: (
-    commitsAutoExpandSection: CommitsPaneSection | null,
-  ) => void;
   setShouldShownAgentLoading: (shouldShownAgentLoading: boolean) => void;
   setShouldHideSuggestions: (shouldHideSuggestions: boolean) => void;
   addImages: (images: File[]) => void;
@@ -95,7 +89,6 @@ export const useConversationStore = create<ConversationStore>()(
       isOverviewPanelShown: false,
       isOverviewPanelPeeked: false,
       selectedTab: "files" as ConversationTab,
-      commitsAutoExpandSection: null,
       images: [],
       files: [],
       imagesMarkedUploadAsFile: [],
@@ -125,9 +118,6 @@ export const useConversationStore = create<ConversationStore>()(
 
       setSelectedTab: (selectedTab) =>
         set({ selectedTab }, false, "setSelectedTab"),
-
-      setCommitsAutoExpandSection: (commitsAutoExpandSection) =>
-        set({ commitsAutoExpandSection }, false, "setCommitsAutoExpandSection"),
 
       setShouldShownAgentLoading: (shouldShownAgentLoading) =>
         set({ shouldShownAgentLoading }, false, "setShouldShownAgentLoading"),

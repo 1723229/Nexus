@@ -23,7 +23,6 @@ export function useSelectConversationTab() {
     setIsOverviewPanelShown,
     setIsRightPanelShown,
     setSelectedTab,
-    setCommitsAutoExpandSection,
   } = useConversationStore();
 
   const { setSelectedTab: setPersistedSelectedTab, setRightPanelShown } =
@@ -70,16 +69,6 @@ export function useSelectConversationTab() {
     requestPanelReveal();
   };
 
-  const navigateToChanges = () => {
-    setCommitsAutoExpandSection("uncommitted");
-    navigateToTab("commits");
-  };
-
-  const navigateToCommits = () => {
-    setCommitsAutoExpandSection(null);
-    navigateToTab("commits");
-  };
-
   /**
    * Checks if a specific tab is currently active (selected and panel is visible).
    */
@@ -89,8 +78,6 @@ export function useSelectConversationTab() {
   return {
     selectTab,
     navigateToTab,
-    navigateToChanges,
-    navigateToCommits,
     isTabActive,
     onTabChange,
     selectedTab,

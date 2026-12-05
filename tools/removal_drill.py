@@ -111,6 +111,7 @@ FEATURES: dict[str, Feature] = {
             "server/api/tests/unit/modules/mcp",
             "server/api/tests/unit/modules/schedule",
             "server/api/tests/unit/modules/sandbox",
+            "server/api/tests/unit/modules/skill",
             "server/api/tests/integration/projects",
             "server/api/tests/integration/constraints",
             "server/api/tests/integration/gateway",
@@ -833,6 +834,10 @@ def check(project: Path, python: Path) -> list[Result]:
     an empty database.
     """
     backend = project / "server/api"
+    # CI has no model credentials. Setting this leaves the tests that need them out, and says so.
+    deselected = ["-m", "not live_model"] if os.environ.get("NEXUS_DRILL_DESELECT_LIVE") == "1" else []
+    if deselected:
+        print("  note: tests that need model credentials are deselected (NEXUS_DRILL_DESELECT_LIVE=1)")
     environment = {
         "PATH": "/usr/bin:/bin",
         "PYTHONPATH": str(backend),
@@ -862,7 +867,7 @@ def check(project: Path, python: Path) -> list[Result]:
                 "pyproject.toml",
             ],
         ),
-        ("tests", [str(python), "-m", "pytest", "tests", "-q", "-p", "no:randomly"]),
+        ("tests", [str(python), "-m", "pytest", "tests", "-q", "-p", "no:randomly", *deselected]),
         ("migrations", [str(python), "-c", _MIGRATION_BASELINE]),
     ]
     results = []

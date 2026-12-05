@@ -61,10 +61,8 @@ function isBashObservation(event: OHEvent): boolean {
  * diff view in sync with what the agent has actually written to disk,
  * without requiring the user to click refresh manually.
  *
- * Bash observations also refresh the git-diff queries (`file_changes` /
- * `file_diff`) and the workspace file tree. A `git commit` or `git push`
- * changes what the Diff view should display, and shell commands can create,
- * delete, or rename workspace files. They deliberately do NOT touch the
+ * Bash observations also refresh the workspace file tree, since shell commands
+ * can create, delete, or rename workspace files. They deliberately do NOT touch the
  * workspace file-content queries or the workspace mutation counter: bumping
  * the counter reloads canvas iframes, and doing that for every shell command
  * the agent runs would cause constant flicker. Invalidation only refetches
@@ -119,16 +117,6 @@ export function useAutoRefreshFilesOnEdit(): void {
     lastRefreshAtRef.current = Date.now();
     const { fileEdits, bashCommands } = pendingRef.current;
     pendingRef.current = { fileEdits: false, bashCommands: false };
-
-    // Editor and bash mutations both change what the git Diff view shows —
-    // including the per-file diff content of an already-expanded file.
-    // The commits list refreshes too (a `git commit` arrives as a bash
-    // observation); per-commit queries (`commit_changes` /
-    // `commit_file_diff`) are sha-addressed and immutable, so they are
-    // deliberately NOT invalidated.
-    queryClient.invalidateQueries({ queryKey: ["file_changes"] });
-    queryClient.invalidateQueries({ queryKey: ["file_diff"] });
-    queryClient.invalidateQueries({ queryKey: ["git_commits"] });
 
     if (fileEdits || bashCommands) {
       queryClient.invalidateQueries({ queryKey: ["workspace-files"] });

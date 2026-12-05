@@ -95,7 +95,9 @@ export function ScheduleDetail({
               {t(I18nKey.SCHED$DISABLED_BECAUSE, {
                 reason: reasonKey
                   ? t(reasonKey)
-                  : (schedule.disabled_detail ?? schedule.disabled_reason ?? ""),
+                  : (schedule.disabled_detail ??
+                    schedule.disabled_reason ??
+                    ""),
               })}
             </p>
           )}

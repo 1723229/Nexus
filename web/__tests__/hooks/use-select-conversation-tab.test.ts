@@ -166,56 +166,6 @@ describe("useSelectConversationTab", () => {
     });
   });
 
-  describe("navigateToChanges", () => {
-    it("opens the commits tab with Uncommitted requested", () => {
-      useConversationStore.setState({
-        selectedTab: "terminal",
-        isRightPanelShown: false,
-        hasRightPanelToggled: false,
-        isOverviewPanelShown: true,
-        commitsAutoExpandSection: null,
-      });
-
-      const { result } = renderHook(() => useSelectConversationTab());
-
-      act(() => {
-        result.current.navigateToChanges();
-      });
-
-      expect(useConversationStore.getState().selectedTab).toBe("commits");
-      expect(useConversationStore.getState().commitsAutoExpandSection).toBe(
-        "uncommitted",
-      );
-      expect(useConversationStore.getState().hasRightPanelToggled).toBe(true);
-      expect(useConversationStore.getState().isOverviewPanelShown).toBe(false);
-    });
-  });
-
-  describe("navigateToCommits", () => {
-    it("opens the commits tab without requesting Uncommitted", () => {
-      useConversationStore.setState({
-        selectedTab: "terminal",
-        isRightPanelShown: false,
-        hasRightPanelToggled: false,
-        isOverviewPanelShown: true,
-        commitsAutoExpandSection: "uncommitted",
-      });
-
-      const { result } = renderHook(() => useSelectConversationTab());
-
-      act(() => {
-        result.current.navigateToCommits();
-      });
-
-      expect(useConversationStore.getState().selectedTab).toBe("commits");
-      expect(
-        useConversationStore.getState().commitsAutoExpandSection,
-      ).toBeNull();
-      expect(useConversationStore.getState().hasRightPanelToggled).toBe(true);
-      expect(useConversationStore.getState().isOverviewPanelShown).toBe(false);
-    });
-  });
-
   describe("onTabChange", () => {
     it("should update both Zustand store and localStorage when changing tab", () => {
       // Arrange

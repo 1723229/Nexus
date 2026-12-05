@@ -9,7 +9,6 @@ import ConversationService from "#/api/conversation-service/conversation-service
 import { getDisplayConversationTags } from "#/api/agent-server-adapter";
 import { ExecutionStatus } from "#/types/agent-server/core/base/common";
 import { SandboxStatus } from "#/api/conversation-service/agent-server-conversation-service.types";
-import { RepositorySelection } from "#/api/nexus.types";
 import { formatTimeDelta } from "#/utils/format-time-delta";
 import {
   hoverRevealActionClassName,
@@ -45,7 +44,6 @@ interface ConversationCardProps {
   showOptions?: boolean;
   title: string;
   titlePending?: boolean;
-  selectedRepository: RepositorySelection | null;
   lastUpdatedAt: string;
   timestampLabel?: string;
   createdAt?: string;
@@ -56,8 +54,6 @@ interface ConversationCardProps {
   contextMenuOpen?: boolean;
   onContextMenuToggle?: (isOpen: boolean) => void;
   isActive?: boolean;
-  workspaceWorkingDir?: string | null;
-  showRepositoryMetadata?: boolean;
   llmModel?: string | null;
   showLlmProfiles?: boolean;
   agentKind?: "nexus" | "acp" | null;
@@ -94,7 +90,6 @@ export function ConversationCard({
   showOptions,
   title,
   titlePending,
-  selectedRepository,
   lastUpdatedAt,
   timestampLabel,
   createdAt,
@@ -105,8 +100,6 @@ export function ConversationCard({
   contextMenuOpen = false,
   onContextMenuToggle,
   isActive = false,
-  workspaceWorkingDir,
-  showRepositoryMetadata = true,
   llmModel = null,
   showLlmProfiles = false,
   agentKind = null,
@@ -276,12 +269,6 @@ export function ConversationCard({
   );
   const hasHoverActions = hasContextMenu || !!onTogglePin;
   const showPersistentPinIcon = alwaysShowPinIcon && isPinned && !!onTogglePin;
-  const shouldRenderFooter =
-    showRepositoryMetadata ||
-    effectiveArchived ||
-    (showLlmProfiles && (agentKind === "acp" || !!llmModel)) ||
-    (showTagChipRow && displayTags.length > 0);
-
   return (
     <div
       data-testid="conversation-card"
@@ -413,25 +400,20 @@ export function ConversationCard({
         </div>
       </div>
 
-      {shouldRenderFooter && (
-        <ConversationCardFooter
-          selectedRepository={selectedRepository}
-          lastUpdatedAt={lastUpdatedAt}
-          createdAt={createdAt}
-          executionStatus={executionStatus}
-          workspaceWorkingDir={workspaceWorkingDir}
-          showRepositoryMetadata={showRepositoryMetadata}
-          showTimestamp={false}
-          llmModel={llmModel}
-          showAgentChip={showLlmProfiles}
-          agentKind={agentKind}
-          acpServer={acpServer}
-          acpModels={acpModels}
-          tags={tags}
-          showTags={showTagChipRow}
-          isArchived={effectiveArchived}
-        />
-      )}
+      <ConversationCardFooter
+        lastUpdatedAt={lastUpdatedAt}
+        createdAt={createdAt}
+        executionStatus={executionStatus}
+        showTimestamp={false}
+        llmModel={llmModel}
+        showAgentChip={showLlmProfiles}
+        agentKind={agentKind}
+        acpServer={acpServer}
+        acpModels={acpModels}
+        tags={tags}
+        showTags={showTagChipRow}
+        isArchived={effectiveArchived}
+      />
     </div>
   );
 }

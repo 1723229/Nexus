@@ -140,6 +140,29 @@ async def test_a_server_that_never_answers_is_a_timeout():
     assert answer.error_kind == "timeout"
 
 
+async def test_a_timeout_of_the_http_client_is_a_timeout_too():
+    """The client's own read timeout may fire before the probe's: that is still no answer in time."""
+    release = asyncio.Event()
+
+    async def hold(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await release.wait()
+        writer.close()
+
+    def quick_client(**kwargs):
+        return plain_client(**{**kwargs, "timeout": httpx2.Timeout(0.3)})
+
+    silent = await asyncio.start_server(hold, "127.0.0.1", 0)
+    port = silent.sockets[0].getsockname()[1]
+    try:
+        answer = await probe(McpTestServer(type="http", url=f"http://127.0.0.1:{port}/mcp"), 5, factory=quick_client)
+    finally:
+        release.set()
+        silent.close()
+
+    assert isinstance(answer, McpTestFailure), answer
+    assert answer.error_kind == "timeout"
+
+
 async def test_a_failure_does_not_repeat_a_header_value_of_the_request():
     answer = await probe(
         McpTestServer(

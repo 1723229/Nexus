@@ -44,6 +44,10 @@ x-environment: &environment
   EMAIL_SMTP_TIMEOUT_SECONDS: ${EMAIL_SMTP_TIMEOUT_SECONDS:-10}
   # One nginx (the web service) sits in front of the API; without this every client shares the web container's address.
   TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-1}
+  # What one account may spend on requests that cost something outside the API: starting a conversation, testing an
+  # MCP server, running a task now, building an image. 0 turns the limit off.
+  COSTLY_RATE_LIMIT_LIMIT: ${COSTLY_RATE_LIMIT_LIMIT:-30}
+  COSTLY_RATE_LIMIT_PERIOD: ${COSTLY_RATE_LIMIT_PERIOD:-60}
   CREATE_TABLES_ON_STARTUP: "false"
   CACHE_ENABLED: "false"
   CLIENT_CACHE_ENABLED: "false"

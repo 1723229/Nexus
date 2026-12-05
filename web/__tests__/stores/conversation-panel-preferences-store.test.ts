@@ -12,7 +12,6 @@ describe("conversation-panel-preferences store", () => {
     const state = useConversationPanelPreferencesStore.getState();
     expect(state.showOlderConversations).toBe(true);
     expect(state.olderConversationCutoff).toBe("7d");
-    expect(state.showRepoBranchMetadata).toBe(false);
     expect(state.showLlmProfiles).toBe(false);
     expect(state.showTagsMetadata).toBe(true);
     expect(state.organizeMode).toBe("chronological");
@@ -38,21 +37,6 @@ describe("conversation-panel-preferences store", () => {
     expect(persisted.state.showOlderConversations).toBe(false);
   });
 
-  it("toggles showRepoBranchMetadata and persists the new value to localStorage", () => {
-    useConversationPanelPreferencesStore
-      .getState()
-      .toggleShowRepoBranchMetadata();
-
-    expect(
-      useConversationPanelPreferencesStore.getState().showRepoBranchMetadata,
-    ).toBe(true);
-
-    const persisted = JSON.parse(
-      window.localStorage.getItem(STORAGE_KEY) ?? "{}",
-    );
-    expect(persisted.state.showRepoBranchMetadata).toBe(true);
-  });
-
   it("sets the older-conversation cutoff and persists it", () => {
     useConversationPanelPreferencesStore
       .getState()
@@ -72,13 +56,9 @@ describe("conversation-panel-preferences store", () => {
     useConversationPanelPreferencesStore
       .getState()
       .setShowOlderConversations(false);
-    useConversationPanelPreferencesStore
-      .getState()
-      .setShowRepoBranchMetadata(true);
 
     const state = useConversationPanelPreferencesStore.getState();
     expect(state.showOlderConversations).toBe(false);
-    expect(state.showRepoBranchMetadata).toBe(true);
   });
 
   it("persists data fields but not action functions", () => {
@@ -101,7 +81,6 @@ describe("conversation-panel-preferences store", () => {
       "showHoverMetadata",
       "showLlmProfiles",
       "showOlderConversations",
-      "showRepoBranchMetadata",
       "showTagsMetadata",
       "threadScope",
     ]);
@@ -255,7 +234,6 @@ describe("conversation-panel-preferences store", () => {
       JSON.stringify({
         state: {
           showOlderConversations: false,
-          showRepoBranchMetadata: true,
         },
         version: 0,
       }),
@@ -266,7 +244,6 @@ describe("conversation-panel-preferences store", () => {
     const state = useConversationPanelPreferencesStore.getState();
     expect({
       showOlderConversations: state.showOlderConversations,
-      showRepoBranchMetadata: state.showRepoBranchMetadata,
       showLlmProfiles: state.showLlmProfiles,
       organizeMode: state.organizeMode,
       conversationSort: state.conversationSort,
@@ -274,7 +251,6 @@ describe("conversation-panel-preferences store", () => {
     }).toEqual({
       // Preserved from the legacy payload.
       showOlderConversations: false,
-      showRepoBranchMetadata: true,
       // Filled with defaults for missing fields.
       showLlmProfiles: false,
       organizeMode: "chronological",
@@ -289,7 +265,6 @@ describe("conversation-panel-preferences store", () => {
       JSON.stringify({
         state: {
           showOlderConversations: true,
-          showRepoBranchMetadata: false,
           showLlmProfiles: true,
         },
         version: 0,

@@ -36,7 +36,6 @@ interface ConversationPanelPreferencesState {
    */
   olderConversationCutoff: OlderConversationCutoff;
   showArchivedConversations: boolean;
-  showRepoBranchMetadata: boolean;
   showLlmProfiles: boolean;
   showTagsMetadata: boolean;
   showHoverMetadata: boolean;
@@ -56,7 +55,6 @@ export type LayoutSettingsSlice = Pick<
   | "conversationSort"
   | "threadScope"
   | "showOlderConversations"
-  | "showRepoBranchMetadata"
   | "showLlmProfiles"
   | "showTagsMetadata"
   | "showHoverMetadata"
@@ -67,7 +65,6 @@ export const DEFAULT_LAYOUT_SETTINGS: LayoutSettingsSlice = {
   conversationSort: "updated",
   threadScope: "all",
   showOlderConversations: true,
-  showRepoBranchMetadata: false,
   showLlmProfiles: false,
   showTagsMetadata: true,
   showHoverMetadata: true,
@@ -78,8 +75,6 @@ interface ConversationPanelPreferencesActions {
   toggleShowOlderConversations: () => void;
   setOlderConversationCutoff: (value: OlderConversationCutoff) => void;
   toggleShowArchivedConversations: () => void;
-  setShowRepoBranchMetadata: (value: boolean) => void;
-  toggleShowRepoBranchMetadata: () => void;
   setShowLlmProfiles: (value: boolean) => void;
   toggleShowLlmProfiles: () => void;
   toggleShowTagsMetadata: () => void;
@@ -139,13 +134,6 @@ export const useConversationPanelPreferencesStore =
         toggleShowArchivedConversations: () =>
           set((state) => ({
             showArchivedConversations: !state.showArchivedConversations,
-          })),
-
-        setShowRepoBranchMetadata: (value) =>
-          set(() => ({ showRepoBranchMetadata: value })),
-        toggleShowRepoBranchMetadata: () =>
-          set((state) => ({
-            showRepoBranchMetadata: !state.showRepoBranchMetadata,
           })),
 
         setShowLlmProfiles: (value) => set(() => ({ showLlmProfiles: value })),
@@ -215,7 +203,6 @@ export const useConversationPanelPreferencesStore =
             ? state.olderConversationCutoff
             : DEFAULT_OLDER_CONVERSATION_CUTOFF,
           showArchivedConversations: state.showArchivedConversations,
-          showRepoBranchMetadata: state.showRepoBranchMetadata,
           showLlmProfiles: state.showLlmProfiles,
           showTagsMetadata: state.showTagsMetadata,
           showHoverMetadata: state.showHoverMetadata,

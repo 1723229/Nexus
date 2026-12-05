@@ -154,12 +154,7 @@ describe("ConversationTabsContextMenu", () => {
   it("should render all default tabs when open", () => {
     render(<ConversationTabsContextMenu isOpen={true} onClose={vi.fn()} />);
 
-    const expectedTabs = [
-      "COMMON$FILES",
-      "DIFF_VIEWER$COMMITS",
-      "COMMON$TERMINAL",
-      "COMMON$BROWSER",
-    ];
+    const expectedTabs = ["COMMON$FILES", "COMMON$TERMINAL", "COMMON$BROWSER"];
     for (const tab of expectedTabs) {
       expect(screen.getByText(tab)).toBeInTheDocument();
     }
@@ -212,14 +207,14 @@ describe("ConversationTabsContextMenu", () => {
 
     const storeState = useConversationStore.getState();
     expect(storeState.hasRightPanelToggled).toBe(true);
-    // Commits follows files in the tab order, so it becomes active when files unpins.
-    expect(storeState.selectedTab).toBe("commits");
+    // Terminal follows files in the tab order, so it becomes active when files unpins.
+    expect(storeState.selectedTab).toBe("terminal");
 
     const storedState = JSON.parse(
       localStorage.getItem(`conversation-state-${CONVERSATION_ID}`)!,
     );
     expect(storedState.unpinnedTabs).toContain("files");
-    expect(storedState.selectedTab).toBe("commits");
+    expect(storedState.selectedTab).toBe("terminal");
   });
 
   it("should not close the right panel when unpinning a non-active tab", async () => {

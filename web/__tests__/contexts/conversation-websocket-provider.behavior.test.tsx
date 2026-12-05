@@ -966,11 +966,17 @@ describe("Conversation websocket behavior", () => {
   it("applies compaction support only from explicit main-session capability changes", () => {
     renderProvider();
     expect(contextCapture.current?.supportsAcpCompaction).toBeUndefined();
-    dispatchMain(makeStateEvent("caps1", "agent_state", { acp_can_compact: true }));
+    dispatchMain(
+      makeStateEvent("caps1", "agent_state", { acp_can_compact: true }),
+    );
     expect(contextCapture.current?.supportsAcpCompaction).toBe(true);
-    dispatchMain(makeStateEvent("caps2", "agent_state", { active_model: "current" }));
+    dispatchMain(
+      makeStateEvent("caps2", "agent_state", { active_model: "current" }),
+    );
     expect(contextCapture.current?.supportsAcpCompaction).toBe(true);
-    dispatchMain(makeStateEvent("caps3", "agent_state", { acp_can_compact: false }));
+    dispatchMain(
+      makeStateEvent("caps3", "agent_state", { acp_can_compact: false }),
+    );
     expect(contextCapture.current?.supportsAcpCompaction).toBe(false);
   });
 
@@ -1269,10 +1275,6 @@ describe("Conversation websocket behavior", () => {
         content: "pwd",
       },
     );
-    expect(invalidateQueries).toHaveBeenCalledWith(
-      { queryKey: ["file_changes", "conv-main"] },
-      { cancelRefetch: false },
-    );
 
     dispatchMain(
       makeStateEvent("16", "full_state", {
@@ -1546,12 +1548,8 @@ describe("Conversation websocket behavior", () => {
       useOptimisticUserMessageStore.getState().pendingMessages,
     ).toHaveLength(1);
     expect(consumeMatchingPendingMessage).not.toHaveBeenCalled();
-    // Without a conversation identity there is nothing to invalidate: the
-    // handler is skipped outright rather than aimed at a placeholder key.
-    expect(invalidateQueries).not.toHaveBeenCalledWith(
-      { queryKey: ["file_changes", "test-conversation-id"] },
-      { cancelRefetch: false },
-    );
+    // Without a conversation identity there is nothing to invalidate.
+    expect(invalidateQueries).not.toHaveBeenCalled();
   });
 
   it("combines multiple LLM costs and preserves the first non-null budget", () => {

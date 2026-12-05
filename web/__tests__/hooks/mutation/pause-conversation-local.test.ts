@@ -67,9 +67,12 @@ afterEach(() => {
 
 describe("pauseConversation local branch", () => {
   it("stops a managed sandbox through the platform", async () => {
-    vi.spyOn(AgentServerConversationService, "batchGetAppConversations")
-      .mockResolvedValue([buildConversation({ runtime_managed: true })]);
-    const stop = vi.spyOn(AgentServerConversationService, "stopRuntime")
+    vi.spyOn(
+      AgentServerConversationService,
+      "batchGetAppConversations",
+    ).mockResolvedValue([buildConversation({ runtime_managed: true })]);
+    const stop = vi
+      .spyOn(AgentServerConversationService, "stopRuntime")
       .mockResolvedValue(undefined);
     await pauseConversation("conv-local-1");
     expect(stop).toHaveBeenCalledWith("conv-local-1");

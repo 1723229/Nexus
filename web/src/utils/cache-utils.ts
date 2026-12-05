@@ -1,7 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import type { ActionEvent } from "#/types/agent-server/core/events/action-event";
 import { useModelStore } from "#/stores/model-store";
-import { stripWorkspacePrefix } from "./path-utils";
 
 /**
  * Cache invalidation utilities for TanStack Query
@@ -20,34 +19,6 @@ export const handleActionEventCacheInvalidation = (
   conversationId: string,
   queryClient: QueryClient,
 ) => {
-  const { action } = event;
-
-  // Invalidate file_changes cache for file-related actions
-  if (
-    action.kind === "StrReplaceEditorAction" ||
-    action.kind === "FileEditorAction" ||
-    action.kind === "ExecuteBashAction"
-  ) {
-    queryClient.invalidateQueries(
-      {
-        queryKey: ["file_changes", conversationId],
-      },
-      { cancelRefetch: false },
-    );
-  }
-
-  // Invalidate specific file diff cache for file modifications
-  if (
-    (action.kind === "StrReplaceEditorAction" ||
-      action.kind === "FileEditorAction") &&
-    action.path
-  ) {
-    const strippedPath = stripWorkspacePrefix(action.path);
-    queryClient.invalidateQueries({
-      queryKey: ["file_diff", conversationId, strippedPath],
-    });
-  }
-
   if (event.tool_name === "SwitchLLMTool") {
     queryClient.invalidateQueries({
       queryKey: ["user", "conversation", conversationId],

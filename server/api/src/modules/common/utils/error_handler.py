@@ -91,7 +91,9 @@ def register_exception_handlers(app: FastAPI) -> None:
         http_exception = map_exception(exc)
 
         logger.warning(f"Domain error [{support_id}] on {request.method} {request.url.path}: {type(exc).__name__}: {exc}")
+        headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after else None
         return JSONResponse(
             status_code=http_exception.status_code,
             content={"detail": http_exception.detail, "support_id": support_id},
+            headers=headers,
         )

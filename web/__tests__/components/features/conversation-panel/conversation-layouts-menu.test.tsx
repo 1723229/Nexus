@@ -13,7 +13,6 @@ beforeEach(() => {
     threadScope: "all",
     showOlderConversations: true,
     showArchivedConversations: false,
-    showRepoBranchMetadata: false,
     showLlmProfiles: false,
     showTagsMetadata: false,
     showHoverMetadata: true,

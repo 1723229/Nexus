@@ -2,7 +2,6 @@ import { useTranslation } from "react-i18next";
 import { formatTimeDelta } from "#/utils/format-time-delta";
 import { cn } from "#/utils/utils";
 import { I18nKey } from "#/i18n/declaration";
-import { RepositorySelection } from "#/api/nexus.types";
 import { ExecutionStatus } from "#/types/agent-server/core/base/common";
 import { isExecutionPaused } from "#/utils/status";
 import {
@@ -18,18 +17,13 @@ import {
   type AgentBrandIconKind,
 } from "#/components/shared/agent-brand-icon";
 import { getDisplayConversationTags } from "#/api/agent-server-adapter";
-import { ConversationRepoLink } from "./conversation-repo-link";
-import { NoRepository } from "./no-repository";
 import { ConversationTagChips } from "./conversation-tag-chips";
 import { CONVERSATION_CARD_META_CHIP_CLASSNAME } from "./conversation-card-meta-chip";
 
 interface ConversationCardFooterProps {
-  selectedRepository: RepositorySelection | null;
   lastUpdatedAt: string;
   createdAt?: string;
   executionStatus?: ExecutionStatus | null;
-  workspaceWorkingDir?: string | null;
-  showRepositoryMetadata?: boolean;
   showTimestamp?: boolean;
   llmModel?: string | null;
   /**
@@ -75,12 +69,9 @@ interface ConversationCardFooterProps {
 }
 
 export function ConversationCardFooter({
-  selectedRepository,
   lastUpdatedAt,
   createdAt,
   executionStatus,
-  workspaceWorkingDir,
-  showRepositoryMetadata = true,
   showTimestamp = true,
   llmModel,
   showAgentChip = false,
@@ -153,15 +144,9 @@ export function ConversationCardFooter({
       <div
         className={cn(
           "flex flex-row items-center gap-2 w-full min-w-0",
-          showRepositoryMetadata && metadataIndentClass,
+          metadataIndentClass,
         )}
       >
-        {showRepositoryMetadata &&
-          (selectedRepository?.selected_repository ? (
-            <ConversationRepoLink selectedRepository={selectedRepository} />
-          ) : (
-            <NoRepository workspaceWorkingDir={workspaceWorkingDir} />
-          ))}
         <div className="flex items-center gap-2 shrink-0 ml-auto">
           {showTimestamp && (createdAt ?? lastUpdatedAt) && (
             <p className="text-xs text-muted text-right">

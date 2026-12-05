@@ -195,3 +195,25 @@ def patch_redis_pipeline_for_tests(monkeypatch):
 
     monkeypatch.setattr(aioredis.Redis, "pipeline", MockPipeline)
     monkeypatch.setattr(syncredis.Redis, "pipeline", MockPipeline)
+
+
+_LIVE_MODEL_NEEDLE = "NEXUS_TEST_LLM"
+_live_by_file: dict[str, bool] = {}
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Mark every test in a file that reads the model credentials as ``live_model``.
+
+    Those tests fail, never skip, when the credentials are missing. Marking them lets a job that has no
+    credentials leave them out on purpose (``-m "not live_model"``) instead of failing for a reason it
+    cannot fix, while a job that has them runs them.
+    """
+    for item in items:
+        path = str(item.path)
+        if path not in _live_by_file:
+            try:
+                _live_by_file[path] = _LIVE_MODEL_NEEDLE in item.path.read_text(encoding="utf-8")
+            except OSError:
+                _live_by_file[path] = False
+        if _live_by_file[path]:
+            item.add_marker(pytest.mark.live_model)

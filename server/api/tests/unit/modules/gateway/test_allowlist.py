@@ -73,6 +73,10 @@ def test_a_listed_path_answers_only_to_the_methods_the_list_gives_its_shape(meth
         ("GET", "/api/file/download"),
         ("GET", "/api/file/home"),
         ("GET", "/api/git/changes"),
+        ("GET", f"/api/conversations/{CONVERSATION_ID}/git/changes"),
+        ("GET", f"/api/conversations/{CONVERSATION_ID}/git/commits"),
+        ("GET", f"/api/conversations/{CONVERSATION_ID}/git/commits/abc123/changes"),
+        ("GET", f"/api/conversations/{CONVERSATION_ID}/git/diff"),
         ("POST", "/api/init"),
         ("GET", "/server_info"),
         ("GET", "/openapi.json"),
@@ -98,7 +102,7 @@ def test_a_dot_segment_never_stands_for_the_conversation(segment: str):
 
 def test_a_dot_segment_in_another_parameter_is_refused_too():
     assert match("GET", f"/api/conversations/{CONVERSATION_ID}/events/..") is None
-    assert match("GET", f"/api/conversations/{CONVERSATION_ID}/git/commits/../changes") is None
+    assert match("GET", f"/api/conversations/{CONVERSATION_ID}/bash/bash_events/..") is None
 
 
 def test_the_method_is_read_case_insensitively():

@@ -83,12 +83,10 @@ describe("useAutoRefreshFilesOnEdit", () => {
     );
     expect(invalidatedKeys).toContain("workspace-files");
     expect(invalidatedKeys).toContain("workspace-file-content");
-    expect(invalidatedKeys).toContain("file_changes");
-    expect(invalidatedKeys).toContain("file_diff");
   });
 
   it.each(["ExecuteBashObservation", "TerminalObservation"])(
-    "refreshes git diff queries and the file tree when a %s arrives",
+    "refreshes the file tree when a %s arrives",
     (kind) => {
       // Arrange
       const client = new QueryClient();
@@ -105,18 +103,13 @@ describe("useAutoRefreshFilesOnEdit", () => {
           .addEvent(makeObservationEvent("1", kind, "git commit -m 'done'"));
       });
 
-      // Assert — the diff, commit-list, and workspace tree queries refresh.
+      // Assert — the workspace tree query refreshes.
       // Per-file content still waits for file-editor observations so terminal
       // commands do not cache-bust rich previews or iframes on every command.
       const invalidatedKeys = spy.mock.calls.map(
         (call) => (call[0] as { queryKey: unknown[] }).queryKey[0],
       );
-      expect(invalidatedKeys).toEqual([
-        "file_changes",
-        "file_diff",
-        "git_commits",
-        "workspace-files",
-      ]);
+      expect(invalidatedKeys).toEqual(["workspace-files"]);
     },
   );
 

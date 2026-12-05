@@ -80,7 +80,7 @@ export function ConversationTabs({
 
   // `files` is intentionally the leftmost of the conversation's own tabs —
   // it's the primary entry point for inspecting agent output (workspace
-  // files + git diff). Only a project conversation's Project tab precedes it.
+  // files). Only a project conversation's Project tab precedes it.
   const tabs = [
     {
       tabValue: "files",
@@ -90,15 +90,6 @@ export function ConversationTabs({
       tooltipContent: t(CONVERSATION_TAB_LABEL_KEYS.files),
       tooltipAriaLabel: t(CONVERSATION_TAB_LABEL_KEYS.files),
       label: t(CONVERSATION_TAB_LABEL_KEYS.files),
-    },
-    {
-      tabValue: "commits",
-      isActive: isTabActive("commits"),
-      icon: LuFileDiff,
-      onClick: () => selectTab("commits"),
-      tooltipContent: t(CONVERSATION_TAB_LABEL_KEYS.commits),
-      tooltipAriaLabel: t(CONVERSATION_TAB_LABEL_KEYS.commits),
-      label: t(CONVERSATION_TAB_LABEL_KEYS.commits),
     },
     {
       tabValue: "terminal",
@@ -132,7 +123,7 @@ export function ConversationTabs({
 
   if (hasTaskList) {
     // Insert after the file-related tabs.
-    tabs.splice(tabs.findIndex((tab) => tab.tabValue === "commits") + 1, 0, {
+    tabs.splice(1, 0, {
       tabValue: "tasklist",
       isActive: isTabActive("tasklist"),
       icon: DoubleCheckIcon,

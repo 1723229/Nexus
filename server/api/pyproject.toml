@@ -81,6 +81,7 @@ markers = [
     "timeout: per-test timeout, used by the engine regression tests",
     "stress: engine stress tests, deselected by default",
     "acp_live: engine live ACP tests that need the network, deselected by default",
+    "live_model: needs a real model credential (NEXUS_TEST_LLM_*) and the built sandbox image",
 ]
 
 [tool.mypy]

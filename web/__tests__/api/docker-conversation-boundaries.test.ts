@@ -1,6 +1,5 @@
 import i18n from "#/i18n";
 import { I18nKey } from "#/i18n/declaration";
-import AgentServerGitService from "#/api/git-service/agent-server-git-service.api";
 import { beforeEach, describe, expect, it } from "vitest";
 import { http, HttpResponse } from "msw";
 import { server } from "#/mocks/node";
@@ -65,10 +64,6 @@ beforeEach(() => {
             workspace: { working_dir: "/workspace" },
           },
         ]);
-      if (url.pathname.endsWith("/git/changes"))
-        return HttpResponse.json([{ path: "file.txt", status: "M" }]);
-      if (url.pathname.endsWith("/git/diff"))
-        return HttpResponse.json({ original: "before", modified: "after" });
       if (url.pathname.endsWith("/file/download"))
         return HttpResponse.text("plan contents");
       if (url.pathname.endsWith("/bash/execute_bash_command"))
@@ -86,19 +81,6 @@ beforeEach(() => {
 });
 
 describe("conversation runtime boundaries", () => {
-  it("scopes live unified git calls even before conversation URL hydration", async () => {
-    expect(
-      await AgentServerGitService.getGitChanges(cid, null, null, "/workspace"),
-    ).toHaveLength(1);
-    expect(
-      await AgentServerGitService.getGitChangeDiff(cid, null, null, "file.txt"),
-    ).toEqual({ original: "before", modified: "after" });
-    expect(paths).toContain(
-      `/api/conversations/${cid}/git/changes?path=%2Fworkspace`,
-    );
-    expect(paths).toContain(`/api/conversations/${cid}/git/diff?path=file.txt`);
-  });
-
   it("uses a new isolated workspace without reading host home or hooks", async () => {
     expect(
       await resolveNewConversationWorkspace({ conversationId: cid }),
@@ -199,11 +181,5 @@ describe("conversation runtime boundaries", () => {
     expect(paths).toContain(
       `/api/conversations/${cid}/bash/execute_bash_command`,
     );
-  });
-
-  it("retains cid for legacy servers without canonical capability", async () => {
-    capabilities = false;
-    await AgentServerGitService.getGitChangeDiff(cid, null, null, "file.txt");
-    expect(paths).toContain(`/api/git/diff?path=file.txt&cid=${cid}`);
   });
 });

@@ -15,12 +15,16 @@ from starlette.responses import Response
 
 from ...infrastructure.auth.dependencies import get_current_principal
 from ...infrastructure.auth.deps import CurrentPrincipalDep
-from .guards import refuse_mcp_config_writes
+from .guards import refuse_mcp_config_writes, throttle_profile_validation
 
 router = APIRouter(
     prefix="/api",
     tags=["Preferences"],
-    dependencies=[Depends(get_current_principal), Depends(refuse_mcp_config_writes)],
+    dependencies=[
+        Depends(get_current_principal),
+        Depends(refuse_mcp_config_writes),
+        Depends(throttle_profile_validation),
+    ],
 )
 
 

@@ -12,6 +12,8 @@ class DomainError(Exception):
     """Base class for all domain-specific errors."""
 
     public_detail: ClassVar[str | None] = None
+    retry_after: ClassVar[int | None] = None
+    """Seconds after which the same request may be sent again, when the error can say."""
 
 
 class ResourceNotFoundError(DomainError):

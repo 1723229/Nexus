@@ -59,6 +59,38 @@ def session_dirs(data_dir: str, conversation_id: str) -> SessionDirs:
     return SessionDirs(Path(data_dir) / "sessions" / conversation_id)
 
 
+CODEX_SETTINGS = "[features]\nplugins = false\n"
+"""What codex reads from its home at startup, before any conversation exists to carry settings of its own.
+
+Codex syncs a catalogue of plugins into its home when it starts. Every conversation has a home of its own, so each
+one paid about 200 MB and a fetch from the internet for plugins Nexus does not use. The conversation's own
+``CODEX_CONFIG`` does not reach that sync, which has begun by the time a thread is opened; this file does.
+"""
+
+
+def keep_codex_plugins_off(home: Path) -> bool:
+    """Write the settings that stop codex fetching its plugins, in the home of a conversation it will run in.
+
+    The directory is the container user's to write, as the rest of the state is; the file is ours, and is
+    written again whenever codex has rewritten it without the setting. A home that codex made itself, before this
+    existed, belongs to the container user and cannot be written from here: that is left as it is, and the answer
+    says so, because a conversation must never fail to open over a setting that saves disk.
+    """
+    directory = home / ".codex"
+    path = directory / "config.toml"
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        if path.is_file() and path.read_text(encoding="utf-8") == CODEX_SETTINGS:
+            return True
+        directory.chmod(0o777)
+        path.write_text(CODEX_SETTINGS, encoding="utf-8")
+        path.chmod(0o666)
+    except OSError:
+        return False
+
+    return True
+
+
 def prepare(dirs: SessionDirs, memory: Path | None = None, project_memory: Path | None = None) -> None:
     """Make the directories, writable by the container's user, which is not the API's.
 
@@ -75,6 +107,7 @@ def prepare(dirs: SessionDirs, memory: Path | None = None, project_memory: Path 
         path.chmod(0o777)
 
     dirs.state.chmod(0o777)
+    keep_codex_plugins_off(dirs.home)
 
 
 def launch_spec(

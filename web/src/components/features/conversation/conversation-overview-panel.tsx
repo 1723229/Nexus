@@ -5,17 +5,14 @@ import { useConversationOverviewStats } from "#/hooks/use-conversation-overview-
 import { useConversationId } from "#/hooks/use-conversation-id";
 import { useConversationLocalStorageState } from "#/utils/conversation-local-storage";
 import { useCloseOnEscape } from "#/hooks/use-close-on-escape";
-import { ConversationOverviewDiffsRow } from "./conversation-overview-diffs-row";
 import { ConversationOverviewContextMenu } from "./conversation-overview-context-menu";
 import { EllipsisButton } from "#/components/features/conversation-panel/ellipsis-button";
 import { Divider } from "#/ui/divider";
 import { I18nKey } from "#/i18n/declaration";
 import { cn } from "#/utils/utils";
 import {
-  CONVERSATION_OVERVIEW_GIT_PART,
   CONVERSATION_OVERVIEW_SECTION,
   CONVERSATION_OVERVIEW_SECTION_GROUPS,
-  isOverviewGitPartPinned,
   isOverviewSectionPinned,
   type ConversationOverviewSection,
 } from "./conversation-overview-sections";
@@ -63,13 +60,11 @@ function OverviewSectionDivider() {
   );
 }
 
-type OverviewPanelBlock =
-  | {
-      kind: "sections";
-      key: string;
-      sections: ConversationOverviewSection[];
-    }
-  | { kind: "git"; key: "git" };
+type OverviewPanelBlock = {
+  kind: "sections";
+  key: string;
+  sections: ConversationOverviewSection[];
+};
 
 export function ConversationOverviewPanel() {
   const { t } = useTranslation("nexus");
@@ -83,23 +78,11 @@ export function ConversationOverviewPanel() {
   const isPinned = (section: ConversationOverviewSection) =>
     isOverviewSectionPinned(section, state.unpinnedOverviewSections ?? []);
 
-  const showChanges = isOverviewGitPartPinned(
-    CONVERSATION_OVERVIEW_GIT_PART.changes,
-    state.unpinnedOverviewGitParts ?? [],
-  );
-
-  const showGitBlock =
-    isPinned(CONVERSATION_OVERVIEW_SECTION.git) && showChanges;
-
   const workspaceSections = CONVERSATION_OVERVIEW_SECTION_GROUPS.flatMap(
     (group) => group.sections.filter((section) => isPinned(section)),
   );
 
-  // Git content first (untitled); Workspace sits below it.
   const panelBlocks: OverviewPanelBlock[] = [];
-  if (showGitBlock) {
-    panelBlocks.push({ kind: "git", key: "git" });
-  }
   if (workspaceSections.length > 0) {
     panelBlocks.push({
       kind: "sections",
@@ -120,9 +103,6 @@ export function ConversationOverviewPanel() {
             value={stats.workspaceName ?? t(I18nKey.CONVERSATION$OVERVIEW_NONE)}
           />
         );
-      case CONVERSATION_OVERVIEW_SECTION.git:
-        // Rendered as its own panel block (not a group row).
-        return null;
       default: {
         const _exhaustive: never = section;
         return _exhaustive;
@@ -159,19 +139,9 @@ export function ConversationOverviewPanel() {
       {panelBlocks.map((block, blockIndex) => (
         <React.Fragment key={block.key}>
           {blockIndex > 0 ? <OverviewSectionDivider /> : null}
-          {block.kind === "git" ? (
-            <div data-testid="conversation-overview-git-block">
-              {showChanges ? (
-                <ul className="px-2">
-                  <ConversationOverviewDiffsRow />
-                </ul>
-              ) : null}
-            </div>
-          ) : (
-            <ul className="px-2">
-              {block.sections.map((section) => renderSection(section))}
-            </ul>
-          )}
+          <ul className="px-2">
+            {block.sections.map((section) => renderSection(section))}
+          </ul>
         </React.Fragment>
       ))}
     </aside>

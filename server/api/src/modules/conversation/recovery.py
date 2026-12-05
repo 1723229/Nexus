@@ -31,7 +31,7 @@ from .exceptions import (
     SandboxImageUnavailableError,
     SandboxStartFailedError,
 )
-from .launch import launch_spec, project_memory_dir, session_dirs
+from .launch import keep_codex_plugins_off, launch_spec, project_memory_dir, session_dirs
 from .models import Conversation
 from .reservation import RESERVATION_LOCK, check_capacity
 
@@ -97,6 +97,8 @@ async def _restore_spec(db: AsyncSession, row: Conversation, instance: SandboxIn
     required = [dirs.conversations / UUID(row.id).hex, dirs.persistence, dirs.home, dirs.workspace]
     if not instance.image_digest or not all(path.is_dir() for path in required):
         raise SandboxDataMissingError()
+    if not keep_codex_plugins_off(dirs.home):
+        logger.info("conversation %s keeps the codex home it was started with; its plugin sync is not turned off", row.id)
     spec = launch_spec(
         conversation_id=row.id,
         image=instance.image_digest,

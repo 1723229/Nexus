@@ -14,6 +14,7 @@ from ...infrastructure.auth.scope import carries_a_scope
 from ...infrastructure.config.settings import settings
 from ...infrastructure.dependencies import AsyncSessionDep
 from ..common.pagination import MAX_INTEGER_ID
+from ..gateway.throttle import costly
 from .exceptions import McpProjectScopeDeferredError, ScopedCredentialCannotWriteMcpError
 from .probe import probe
 from .schemas import DEFAULT_TEST_TIMEOUT, McpTestRequest, McpTestResponse
@@ -52,7 +53,7 @@ def _no_project_scope(scope: str) -> None:
         raise McpProjectScopeDeferredError()
 
 
-@router.post("/test", response_model=McpTestResponse)
+@router.post("/test", response_model=McpTestResponse, dependencies=[Depends(costly)])
 async def test_mcp_server(body: McpTestRequest, principal: CurrentPrincipalDep) -> McpTestResponse:
     await public_endpoint(body.server.url)
 
@@ -165,6 +166,7 @@ async def delete_binding(binding_id: BindingIdDep, db: AsyncSessionDep, principa
     "/servers/{server_id}/test",
     response_model=McpTestResponse,
     summary="Test the connection of a stored MCP server",
+    dependencies=[Depends(costly)],
     responses={
         404: {"description": "No such server, or none the caller can see"},
         422: {"description": "A command server cannot be tested here, or the address is not a public one"},

@@ -146,7 +146,6 @@ describe("conversation localStorage utilities", () => {
       expect(state.selectedTab).toBe("files");
       expect(state.unpinnedTabs).toEqual([]);
       expect(state.unpinnedOverviewSections).toEqual([]);
-      expect(state.unpinnedOverviewGitParts).toEqual([]);
     });
 
     it("persists and sanitizes unpinnedOverviewSections", () => {
@@ -163,17 +162,6 @@ describe("conversation localStorage utilities", () => {
       const state = getConversationState(conversationId);
       // Legacy section ids (mcp/skills/secrets/…) are dropped by the allowlist.
       expect(state.unpinnedOverviewSections).toEqual(["workspace"]);
-    });
-
-    it("persists and sanitizes unpinnedOverviewGitParts", () => {
-      const conversationId = "conv-overview-git-pins";
-      setConversationState(conversationId, {
-        unpinnedOverviewGitParts: ["branch", "not-a-part", "issues"],
-      });
-
-      const state = getConversationState(conversationId);
-      // Legacy git part ids (issues) are dropped by the allowlist.
-      expect(state.unpinnedOverviewGitParts).toEqual(["branch"]);
     });
 
     it("merges stored state with defaults when partial state exists", () => {
@@ -212,21 +200,17 @@ describe("conversation localStorage utilities", () => {
       expect(state.selectedTab).toBe("files");
     });
 
-    it("migrates a stored Diffs (changes) tab selection to Commits", () => {
+    it("falls back to Files for a stored Diffs or Commits tab selection", () => {
       const conversationId = "conv-123";
-      const consolidatedKey = `${LOCAL_STORAGE_KEYS.CONVERSATION_STATE}-${conversationId}`;
+      const key = `${LOCAL_STORAGE_KEYS.CONVERSATION_STATE}-${conversationId}`;
 
-      localStorage.setItem(
-        consolidatedKey,
-        JSON.stringify({
-          selectedTab: "changes",
-          unpinnedTabs: [],
-        }),
-      );
-
-      const state = getConversationState(conversationId);
-
-      expect(state.selectedTab).toBe("commits");
+      for (const removed of ["changes", "commits"]) {
+        localStorage.setItem(
+          key,
+          JSON.stringify({ selectedTab: removed, unpinnedTabs: [] }),
+        );
+        expect(getConversationState(conversationId).selectedTab).toBe("files");
+      }
     });
 
     it("filters obsolete tabs out of stored unpinnedTabs (editor / served / app / changes)", () => {
