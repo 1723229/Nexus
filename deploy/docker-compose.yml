@@ -159,6 +159,26 @@ services:
     restart: unless-stopped
     networks: [internal]
 
+  # Optional TLS in front of the web service: docker compose --profile tls up -d (script/start.sh does it when
+  # NEXUS_DOMAIN is set). With it the browser reaches the API through two proxies, hence TRUSTED_PROXY_HOPS=2 below.
+  proxy:
+    profiles: [tls]
+    image: caddy:2-alpine
+    logging: *logging
+    environment:
+      NEXUS_DOMAIN: ${NEXUS_DOMAIN:-}
+    volumes:
+      - ./images/proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${DOCKER_VOLUME_DIRECTORY:-.}/data/caddy:/data
+    ports:
+      - "80:80"
+      - "443:443"
+    depends_on:
+      web:
+        condition: service_started
+    restart: unless-stopped
+    networks: [internal]
+
   redis:
     image: redis:7-alpine
     logging: *logging

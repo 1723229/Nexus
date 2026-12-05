@@ -1,0 +1,22 @@
+# TLS in front of the web service. Caddy gets and renews the certificate for NEXUS_DOMAIN by itself, which needs
+# ports 80 and 443 reachable from the internet and the name pointing at this host.
+{$NEXUS_DOMAIN} {
+	encode zstd gzip
+
+	# A turn can stream for a long time without a byte on the wire, and the sockets stay open for as long as a
+	# conversation is on screen, so neither a response nor an idle connection may be cut short.
+	reverse_proxy web:80 {
+		flush_interval -1
+		transport http {
+			read_timeout 1h
+			write_timeout 1h
+		}
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "same-origin"
+		-Server
+	}
+}

@@ -1,14 +1,18 @@
 """Tests for the error handler module."""
 
+import importlib
 import logging
+import pkgutil
 
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from pydantic import BaseModel
 
+import src.modules as modules
 from src.modules.common.constants import GENERIC_ERROR_MESSAGE
 from src.modules.common.exceptions import (
+    DomainError,
     PersistenceError,
     ResourceExhaustedError,
     ResourceExistsError,
@@ -249,3 +253,51 @@ async def test_an_error_with_no_advice_sends_no_retry_header(test_app):
     assert response.status_code == 429
     assert "retry-after" not in response.headers
     assert "retry-after" not in other.headers
+
+
+def test_a_domain_error_names_itself_by_its_class_without_the_error_suffix():
+    assert ResourceNotFoundError.code() == "resource_not_found"
+    assert ServiceUnavailableError.code() == "service_unavailable"
+    assert FullError.code() == "full"
+
+
+@pytest.mark.parametrize(
+    ("path", "status", "code"),
+    [
+        ("/not-found", 404, "resource_not_found"),
+        ("/validation", 422, "validation"),
+        ("/full", 429, "full"),
+    ],
+)
+async def test_the_response_carries_the_code_beside_the_english_detail(path, status, code):
+    app = _create_test_app()
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get(path)
+
+    body = response.json()
+    assert response.status_code == status
+    assert body["code"] == code
+    assert body["detail"]
+    assert set(body) == {"detail", "code", "support_id"}
+
+
+def test_every_error_a_feature_words_has_a_distinct_code():
+    """A client translates by code, so two errors sharing one would show each other's text."""
+    for info in pkgutil.iter_modules(modules.__path__):
+        try:
+            importlib.import_module(f"src.modules.{info.name}.exceptions")
+        except ModuleNotFoundError:
+            continue
+
+    seen: dict[str, str] = {}
+    pending = list(DomainError.__subclasses__())
+    while pending:
+        error = pending.pop()
+        pending.extend(error.__subclasses__())
+        if not error.__module__.startswith("src.modules"):
+            continue
+        code = error.code()
+        assert code not in seen or seen[code] == f"{error.__module__}.{error.__name__}", (
+            f"{error.__module__}.{error.__name__} and {seen[code]} share the code {code!r}"
+        )
+        seen[code] = f"{error.__module__}.{error.__name__}"
