@@ -1,0 +1,439 @@
+[
+  {
+    "key": "csv",
+    "agent": "claude-code",
+    "slug": "csv",
+    "server": "catalog-files",
+    "source": "@modelcontextprotocol/filesystem",
+    "command": "/tmp/catalog-qa/node/node_modules/.bin/mcp-server-filesystem",
+    "args": [
+      "/workspace"
+    ],
+    "tool": "write_file",
+    "file": "ledger.csv",
+    "goal": "Using the CSV skill quoting rules, write /workspace/ledger.csv through the catalog-files MCP write_file command. Header name,note then two records: name Reed, Mia (a single field) with note She said \"yes\"; and name Bo with note first line + a real newline + second line. Use the registered filesystem MCP for writing.",
+    "skill": {
+      "url": "https://skillhub-1388575217.cos.accelerate.myqcloud.com/skills/csv/1.0.0.zip",
+      "page": "https://skillhub.cn/skills/csv",
+      "archiveSha256": "33a2d23bdbbeb6c75df03049009b313ecfe71afe0fbf859057e6a2af8335eecc",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "bytes": 1941,
+          "sha256": "7c1c6c8cd6cfa9924203152f9e7218a610faaf4419db100825d23e24b01b2354"
+        },
+        {
+          "path": "_meta.json",
+          "bytes": 122,
+          "sha256": "3151115fda42ea2020cfb81405e3e8d2c6e242289a1a97811d245a7e825e245b"
+        }
+      ],
+      "version": "1.0.0"
+    }
+  },
+  {
+    "key": "timezone",
+    "agent": "codex",
+    "slug": "timezone",
+    "server": "catalog-time",
+    "source": "@modelcontextprotocol/time",
+    "command": "/tmp/catalog-qa/py/bin/mcp-server-time",
+    "tool": "convert_time",
+    "file": "zones.txt",
+    "goal": "Use the timezone skill and invoke catalog-time convert_time from UTC to Asia/Kolkata for 23:45. Record source and date/time from the real response, including the next day, in /workspace/zones.txt.",
+    "skill": {
+      "url": "https://skillhub-1388575217.cos.accelerate.myqcloud.com/skills/timezone/2.0.0.zip",
+      "page": "https://skillhub.cn/skills/timezone",
+      "archiveSha256": "51d3719bf52b8a07ba49f01e6b141c8d07a6e1fd874fcdaa854cec635c725383",
+      "files": [
+        {
+          "path": "scripts/script.sh",
+          "bytes": 11113,
+          "sha256": "af130f786e89c9edd1b0a66764155f2bbdb2c20a16bd2746a76776187178e331"
+        },
+        {
+          "path": "SKILL.md",
+          "bytes": 3543,
+          "sha256": "2e285a94f7ded73bb2c539748aff9ba4cf4afa03fe14d1df7c1ad185921315f8"
+        },
+        {
+          "path": "_meta.json",
+          "bytes": 127,
+          "sha256": "7bcc4050456893f84eeff1b0e97578220836d4e33029885f70290d9ba1a5353f"
+        }
+      ],
+      "version": "2.0.0"
+    }
+  },
+  {
+    "key": "calculator",
+    "agent": "claude-code",
+    "slug": "calculator",
+    "server": "catalog-calc",
+    "source": "@wrtnlabs/calculator-mcp",
+    "command": "/tmp/catalog-qa/node/node_modules/.bin/calculator-mcp",
+    "tool": ".+",
+    "file": "invoice.json",
+    "goal": "Use the calculator skill (also run its bundled scripts/calc.py) and independently invoke catalog-calc MCP arithmetic tool(s) for the numeric calculation (138.75 * 8 + 64.25 * 3) * 1.075. Save /workspace/invoice.json with numeric unrounded total and numeric rounded to two decimals as fields raw and rounded.",
+    "skill": {
+      "url": "https://skillhub-1388575217.cos.accelerate.myqcloud.com/skills/calculator/1.0.1.zip",
+      "page": "https://skillhub.cn/skills/calculator",
+      "archiveSha256": "bbfbf889399cdef18580442561a3ba336fbc70ed414b87fd0b70258bcfec867b",
+      "files": [
+        {
+          "path": "scripts/calc.py",
+          "bytes": 2600,
+          "sha256": "663725f7d8e95fb315debf7d0aa284d12909667a6bbfbf6981ad4c2bcb017bd1"
+        },
+        {
+          "path": "skill-card.md",
+          "bytes": 1577,
+          "sha256": "5e150aa4dc3de0a5623d14bb2ad3dcfef2fd39aaaaae0f5b02575d8e8c282c1c"
+        },
+        {
+          "path": "SKILL.md",
+          "bytes": 1770,
+          "sha256": "103127fae74f514e7b2f90e1aff30a00fb3bb7c093f7b20276408cd577933e0c"
+        },
+        {
+          "path": "_meta.json",
+          "bytes": 129,
+          "sha256": "e74b22a252e07e6d3ec7e38b0f636997756d640d5ba269064551d0ec9046ec90"
+        }
+      ],
+      "version": "1.0.1"
+    }
+  },
+  {
+    "key": "git",
+    "agent": "codex",
+    "slug": "git",
+    "server": "catalog-git",
+    "source": "@modelcontextprotocol/git",
+    "command": "/tmp/catalog-qa/py/bin/mcp-server-git",
+    "tool": "git_status",
+    "file": "git-review.md",
+    "goal": "Use the git skill. Create /workspace/pending-note.txt containing Milestone. Use catalog-git git_status on /workspace to review uncommitted changes. If necessary initialize the empty sandbox workspace as a git repository. Do not add, commit, or push. Save /workspace/git-review.md describing the actual file and its untracked status.",
+    "skill": {
+      "url": "https://skillhub-1388575217.cos.accelerate.myqcloud.com/skills/git/1.0.8.zip",
+      "page": "https://skillhub.cn/skills/git",
+      "archiveSha256": "73f26498dcccbf1f12ad7b20dec852eb7c9b33c84fed8ebf1a86c773f9104a8a",
+      "files": [
+        {
+          "path": "advanced.md",
+          "bytes": 3643,
+          "sha256": "e385828e5bf3eca8ab1e9dde26a111b942296a7d76ca873b4c4c996ac08d8722"
+        },
+        {
+          "path": "branching.md",
+          "bytes": 1802,
+          "sha256": "7aa53aa8959d10ff19475b32c945556530df29eae23f1b5342948e9d66fe8950"
+        },
+        {
+          "path": "collaboration.md",
+          "bytes": 1406,
+          "sha256": "6bac31e64a6612f936a9b21b86fc054a6e280080fdca63b3f1a7c2e1fd7cda71"
+        },
+        {
+          "path": "commands.md",
+          "bytes": 3082,
+          "sha256": "3287a964f49fa8c27c249c1af7456520e0d448bc2358de43c453c2e14f9076a9"
+        },
+        {
+          "path": "conflicts.md",
+          "bytes": 1443,
+          "sha256": "32056d4b06ed7cfb29d42bcae3102c2a7a11247371a468d797eb41bb0a9dc117"
+        },
+        {
+          "path": "history.md",
+          "bytes": 1491,
+          "sha256": "b1154991db1fa04a5676fd0f64804bcc2ce41c03d3a2379e0d16c2833bdca30b"
+        },
+        {
+          "path": "SKILL.md",
+          "bytes": 5408,
+          "sha256": "61adf204109255c01af9255c47ae6612492431391e1e1b5585d1c726c135fca9"
+        },
+        {
+          "path": "_meta.json",
+          "bytes": 122,
+          "sha256": "8e506aa490e295332ebeafedae56da2ca6710d33c3f9afeed2d1c1cd5ade9c16"
+        }
+      ],
+      "version": "1.0.8"
+    }
+  },
+  {
+    "key": "sqlite",
+    "agent": "codex",
+    "slug": "sqlite",
+    "server": "catalog-sql",
+    "source": "@modelcontextprotocol/sqlite",
+    "command": "/tmp/catalog-qa/sqlite/bin/mcp-server-sqlite",
+    "args": [
+      "--db-path",
+      "/workspace/report.db"
+    ],
+    "tool": "read_query",
+    "file": "regional.json",
+    "goal": "Use the sqlite skill and catalog-sql read_query to aggregate these three records by region: North 42, South 13, North 17. Use one read-only SELECT with a derived inline table. Save /workspace/regional.json with numeric fields North and South from that database result.",
+    "skill": {
+      "url": "https://skillhub-1388575217.cos.accelerate.myqcloud.com/skills/sqlite/1.0.0.zip",
+      "page": "https://skillhub.cn/skills/sqlite",
+      "archiveSha256": "4fb9cca2d129fc6ac2976e0f2e9ff62fc93d8768d8d312c1bb045acc3f5eb7af",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "bytes": 3724,
+          "sha256": "25d1ffd12bdde67977fb40bf383933ae0bc76dd7ca478f89e8cba1659e16eaea"
+        },
+        {
+          "path": "_meta.json",
+          "bytes": 125,
+          "sha256": "076ab39ea9b55f5fe6f0f1385a4a8fcc671b325ed403cdc4daec892252ca948f"
+        }
+      ],
+      "version": "1.0.0"
+    }
+  },
+  {
+    "key": "graph",
+    "agent": "claude-code",
+    "slug": "knowledge-graph",
+    "server": "catalog-graph",
+    "source": "@modelcontextprotocol/knowledge-graph-memory-server",
+    "command": "/tmp/catalog-qa/node/node_modules/.bin/mcp-server-memory",
+    "env": "MEMORY_FILE_PATH=/workspace/ref-graph.jsonl",
+    "tool": "create_relations",
+    "file": "graph-summary.md",
+    "goal": "Use the knowledge-graph skill for one local atomic fact with its bundled scripts/kg.py, in the sandbox working directory. Use catalog-graph create_entities and create_relations so entity Cedar-271 relates to Orchid-418 using reviews; read back the graph using the MCP. Save /workspace/graph-summary.md with the relationship from the returned graph.",
+    "skill": {
+      "url": "https://skillhub-1388575217.cos.accelerate.myqcloud.com/skills/knowledge-graph/1.0.0.zip",
+      "page": "https://skillhub.cn/skills/knowledge-graph",
+      "archiveSha256": "8e2bfef2f135be09af8e6205567bc22e4f2f3ef90ecb366b6088fade477bb7ce",
+      "files": [
+        {
+          "path": "scripts/kg.py",
+          "bytes": 7550,
+          "sha256": "97d943502207e0202445c4b6ee74c4fcf0c67ba8bbd7b2496fd7eca9c117e52a"
+        },
+        {
+          "path": "SKILL.md",
+          "bytes": 1253,
+          "sha256": "a29e1e8436111fb543f73933753dd892f97652ce7bb7011cc9fdad2eebea0358"
+        },
+        {
+          "path": "_meta.json",
+          "bytes": 134,
+          "sha256": "8f1443280081a99e362a5f6c77adf22b2a220826247785f1bfc524149335a988"
+        }
+      ],
+      "version": "1.0.0"
+    }
+  },
+  {
+    "key": "public-html",
+    "agent": "claude-code",
+    "slug": "html",
+    "server": "catalog-fetch",
+    "source": "@modelcontextprotocol/fetch",
+    "command": "/tmp/catalog-qa/py/bin/mcp-server-fetch",
+    "tool": "fetch",
+    "file": "rfc.html",
+    "goal": "Use the html skill. Retrieve https://www.rfc-editor.org/rfc/rfc8259.txt via catalog-fetch fetch. From the returned document create an accessible /workspace/rfc.html with lang, a title, main and h1, the actual RFC title, author surname, and a link to precisely that source. Do not use another downloader.",
+    "skill": {
+      "url": "https://skillhub-1388575217.cos.accelerate.myqcloud.com/skills/html/1.0.0.zip",
+      "page": "https://skillhub.cn/skills/html",
+      "archiveSha256": "42b41fdb0ccbcafb4766a9aeb4a43c30dd2376fd49d2450e4e953254df2f09ca",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "bytes": 2153,
+          "sha256": "5df00dbbea083d7beff0a8d6b1f15a59e859c894eb3b1d6292f09e0f503fd324"
+        },
+        {
+          "path": "_meta.json",
+          "bytes": 123,
+          "sha256": "4ad70060d9c76abd1e08c8c6a74e6d14fb72bb58dbc7d514eb6b5a0cb60a2ef4"
+        }
+      ],
+      "version": "1.0.0"
+    }
+  },
+  {
+    "key": "architecture",
+    "agent": "codex",
+    "slug": "technical-writing",
+    "server": "catalog-wiki",
+    "source": "@BACH-AI-Tools/deepwiki-mcp",
+    "upstream": "https://docs.devin.ai/work-with-devin/deepwiki-mcp",
+    "url": "https://mcp.deepwiki.com/mcp",
+    "tool": "read_wiki_structure",
+    "file": "flask-guide.md",
+    "goal": "Use the technical-writing skill and read its actual ADR template under examples/adr-template.md. Invoke catalog-wiki read_wiki_structure for pallets/flask. Draft /workspace/flask-guide.md with a short architecture decision, include Context and Decision and two actual top-level section titles from the MCP and identify the project.",
+    "skill": {
+      "url": "https://skillhub-1388575217.cos.accelerate.myqcloud.com/skills/technical-writing/1.0.0.zip",
+      "page": "https://skillhub.cn/skills/technical-writing",
+      "archiveSha256": "b10ab1e387a32106bceb0b4e251c923ad3cb9aec0f1a946eacc35dda2701102c",
+      "files": [
+        {
+          "path": "examples/adr-template.md",
+          "bytes": 1800,
+          "sha256": "171efd1f8d0c35d7b28d4df739e337553401c5ad87f0402f55b5b0e2dca64e4b"
+        },
+        {
+          "path": "examples/runbook-template.md",
+          "bytes": 3953,
+          "sha256": "3aecb29b0797ca20e566c5fe332a2e815e14da62d9951c42ef7d14ccd4db9cb0"
+        },
+        {
+          "path": "references/mermaid-cheatsheet.md",
+          "bytes": 4588,
+          "sha256": "2ec388d415aacc13d1e11c8da2147e06cb82823d856831a2789098c71601b258"
+        },
+        {
+          "path": "references/writing-style-guide.md",
+          "bytes": 4625,
+          "sha256": "56dc9e3ad50193ae923a8dbd536a1094abbe194d548967e809a905983bc42d5c"
+        },
+        {
+          "path": "scripts/scaffold.sh",
+          "bytes": 3103,
+          "sha256": "5a591a10929502ea0b9991251728090ff6fec077452fc0a45efab610df048198"
+        },
+        {
+          "path": "SKILL.md",
+          "bytes": 33048,
+          "sha256": "2c513bc31ca0f28e48dcb5fd21d8581722c52a859bc85e3fa86fec0d610a4503"
+        },
+        {
+          "path": "_meta.json",
+          "bytes": 136,
+          "sha256": "59e1e22957fbc9912d90dddcbfd947125a56f441f83d60bf3e423a0dd105f6b9"
+        }
+      ],
+      "version": "1.0.0"
+    }
+  },
+  {
+    "key": "conversion",
+    "agent": "codex",
+    "slug": "markdown",
+    "server": "catalog-convert",
+    "source": "@microsoft/MarkItDown",
+    "command": "/tmp/catalog-qa/py/bin/markitdown-mcp",
+    "tool": "convert_to_markdown",
+    "file": "converted.md",
+    "goal": "Use the markdown skill. Write this exact HTML to /workspace/incoming.html: <html><body><h1>Orchid inspection</h1><p><strong>Lot AZ-421</strong></p><ul><li>North</li><li>South</li></ul></body></html>. Run catalog-convert convert_to_markdown on file:///workspace/incoming.html. Save the returned Markdown unchanged to /workspace/converted.md. Do not substitute a shell converter.",
+    "skill": {
+      "url": "https://skillhub-1388575217.cos.accelerate.myqcloud.com/skills/markdown/1.0.1.zip",
+      "page": "https://skillhub.cn/skills/markdown",
+      "archiveSha256": "ba8e30101a16c13396fef8a4e489ec8004c3c4f56c5fbe8ba114e3d35183697a",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "bytes": 2055,
+          "sha256": "848a4962c2cdc0e462fa416480b1c6a91fa512f1faeeb50f32e34ce9c83240f2"
+        },
+        {
+          "path": "_meta.json",
+          "bytes": 127,
+          "sha256": "dbb0632297de91d4c0e19c2fc0bf3c3bce1e4f9f0a542115e879df7e70d273a8"
+        }
+      ],
+      "version": "1.0.1"
+    }
+  },
+  {
+    "key": "planning",
+    "agent": "claude-code",
+    "slug": "work-breakdown-assistant",
+    "server": "catalog-plan",
+    "source": "@modelcontextprotocol/sequentialthinking",
+    "command": "/tmp/catalog-qa/node/node_modules/.bin/mcp-server-sequential-thinking",
+    "tool": "sequentialthinking",
+    "file": "handoff.md",
+    "goal": "Use the work-breakdown-assistant skill to produce a public acceptance checklist for inventory handoff. Use catalog-plan sequentialthinking to register a single public checklist item, such as \"Confirm counted stock against signed receipt\", marking it complete. The tool input should contain just a public work item. Save /workspace/handoff.md with three deliverables and an owner and acceptance check for each, in English using columns Deliverable, Owner, Acceptance.",
+    "skill": {
+      "url": "https://skillhub-1388575217.cos.accelerate.myqcloud.com/skills/142283/work-breakdown-assistant/1.0.0.zip",
+      "page": "https://skillhub.cn/skills/work-breakdown-assistant",
+      "archiveSha256": "8a73647f3c9754bdb8bc8fafcd263ac42b04e5c818ccab68be12773d6fe93b5f",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "bytes": 7800,
+          "sha256": "7d66d990cdf950e8c725d86689ceed623b02d27063f30a3f1554cfffbd1f06c3"
+        },
+        {
+          "path": "_meta.json",
+          "bytes": 117,
+          "sha256": "45935479eca5e0e6210207ed5c1be01dc150ca432ca010bf2ac3a87a9b0e4d2d"
+        }
+      ],
+      "version": "1.0.0"
+    }
+  },
+  {
+    "key": "roundtrip",
+    "agent": "claude-code",
+    "slug": "json",
+    "server": "catalog-sse",
+    "source": "@modelcontextprotocol/everything",
+    "transport": "sse",
+    "tool": "echo",
+    "file": "envelope.json",
+    "goal": "Use the JSON skill to serialize an API payload with id equal to QA-481, enabled boolean false and qty numeric 0. Send the serialized JSON text through catalog-sse echo. Extract the echoed JSON from the actual reply into /workspace/envelope.json, preserving the native types.",
+    "skill": {
+      "url": "https://skillhub-1388575217.cos.accelerate.myqcloud.com/skills/json/1.0.0.zip",
+      "page": "https://skillhub.cn/skills/json",
+      "archiveSha256": "b4278bd80c343d050bfda9949197bf8fd4a4dd23419d9c808150798d1158dccc",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "bytes": 2986,
+          "sha256": "6bfa3f65cdb6f16b834765462f7ecea3abe339dcc2b7dcd06e6aa80b4ed81a44"
+        },
+        {
+          "path": "_meta.json",
+          "bytes": 123,
+          "sha256": "214d13bfe8990ede3837cf099290d2584510bb1db4a346a237462a15365ca1a2"
+        }
+      ],
+      "version": "1.0.0"
+    }
+  },
+  {
+    "key": "tiers",
+    "agent": "codex",
+    "slug": "markdown-table-maker",
+    "server": "catalog-learn",
+    "source": "@com.microsoft/microsoft-learn-mcp",
+    "url": "https://learn.microsoft.com/api/mcp",
+    "tool": "microsoft_docs_search",
+    "file": "access-tiers.md",
+    "goal": "Use markdown-table-maker and its bundled scripts/table_maker.py to generate a Markdown table. Search the official Microsoft Learn service with catalog-learn microsoft_docs_search for Azure Blob storage hot cool cold archive access tiers. In /workspace/access-tiers.md list all four tiers, distinguish online versus offline, and include a real learn.microsoft.com citation returned by the tool.",
+    "skill": {
+      "url": "https://skillhub-1388575217.cos.accelerate.myqcloud.com/skills/markdown-table-maker/1.0.0.zip",
+      "page": "https://skillhub.cn/skills/markdown-table-maker",
+      "archiveSha256": "80acc2d8260680b9f02ed8909cc6bb9daffe412992604d0d15db29521ea39d85",
+      "files": [
+        {
+          "path": "scripts/table_maker.py",
+          "bytes": 6583,
+          "sha256": "2888bb9b2730ed3c2b2b68f872b53d85229e98f81fe44ca9f5e6d23d618a6804"
+        },
+        {
+          "path": "SKILL.md",
+          "bytes": 1800,
+          "sha256": "bb161fedb373b9f54d7d9e78021874164bdf8bfa072a0b03a4226b5e547fe61b"
+        },
+        {
+          "path": "_meta.json",
+          "bytes": 139,
+          "sha256": "5646774bf81b899f9f5dda131dec51c1971a23e153727458214df88f2cc6e1d4"
+        }
+      ],
+      "version": "1.0.0"
+    }
+  }
+]

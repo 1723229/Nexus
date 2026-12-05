@@ -1,0 +1,130 @@
+import {
+  QueryCache,
+  MutationCache,
+  QueryClient,
+  type Query,
+} from "@tanstack/react-query";
+import { AxiosError } from "axios";
+import { CURRENT_USER_QUERY_KEY } from "#/hooks/query/use-current-user";
+import i18n from "#/i18n";
+import { I18nKey } from "./i18n/declaration";
+import { retrieveAxiosErrorMessage } from "./utils/retrieve-axios-error-message";
+import { displayErrorToast } from "./utils/custom-toast-handlers";
+import { recordBackendSuccess } from "#/api/backend-registry/health-store";
+import { getQueryRetryDelay } from "./utils/rate-limit-retry";
+import { isTransientRequestError } from "./utils/transient-error-retry";
+
+const handle401Error = (error: AxiosError, client: QueryClient) => {
+  if (error?.response?.status === 401 || error?.status === 401) {
+    void client.invalidateQueries({ queryKey: CURRENT_USER_QUERY_KEY, exact: true });
+  }
+};
+
+const shownErrors = new Set<string>();
+
+export const createAgentServerQueryClient = () => {
+  const reportedQueryErrors = new WeakMap<Query<unknown, unknown>, string>();
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: {
+        // Jittered exponential backoff, with extra backoff on a confirmed
+        // 429, so a burst of queries that all got rate-limited together
+        // (e.g. every open browser tab refetching on window focus at once)
+        // don't retry in lockstep and immediately re-trip the limiter.
+        // Queries that set their own `retryDelay` are unaffected.
+        retryDelay: getQueryRetryDelay,
+      },
+    },
+    queryCache: new QueryCache({
+      onSuccess: (_data, query) => {
+        reportedQueryErrors.delete(query);
+        const backendId =
+          query.meta?.backendId ?? query.options.meta?.backendId;
+        if (typeof backendId === "string") {
+          recordBackendSuccess(backendId);
+        }
+      },
+      onError: (error, query) => {
+        const isAuthQuery =
+          query.queryKey.length === 1 && query.queryKey[0] === CURRENT_USER_QUERY_KEY[0];
+        if (!isAuthQuery) {
+          handle401Error(error, client);
+        }
+
+        const disableToast =
+          query.meta?.disableToast ?? query.options.meta?.disableToast;
+
+        // Keep cached content during a transient refresh failure; the query
+        // still exposes its error, and the next successful fetch clears it.
+        if (query.state.data !== undefined && isTransientRequestError(error))
+          return;
+
+        if (!disableToast) {
+          const errorMessage = retrieveAxiosErrorMessage(error);
+          if (reportedQueryErrors.get(query) === (errorMessage || "")) return;
+          reportedQueryErrors.set(query, errorMessage || "");
+
+          if (!shownErrors.has(errorMessage || "")) {
+            displayErrorToast(errorMessage || i18n.t(I18nKey.ERROR$GENERIC));
+            shownErrors.add(errorMessage || "");
+
+            setTimeout(() => {
+              shownErrors.delete(errorMessage || "");
+            }, 3000);
+          }
+        }
+      },
+    }),
+    mutationCache: new MutationCache({
+      onError: (error, _, __, mutation) => {
+        handle401Error(error, client);
+
+        const disableToast =
+          mutation?.meta?.disableToast ?? mutation?.options.meta?.disableToast;
+
+        if (!disableToast) {
+          const message = retrieveAxiosErrorMessage(error);
+          displayErrorToast(message || i18n.t(I18nKey.ERROR$GENERIC));
+        }
+      },
+    }),
+  });
+
+  return client;
+};
+
+let defaultQueryClient: QueryClient | null = null;
+let activeQueryClient: QueryClient | null = null;
+
+export const getDefaultQueryClient = () => {
+  if (!defaultQueryClient) {
+    defaultQueryClient = createAgentServerQueryClient();
+    if (import.meta.env.DEV || import.meta.env.VITE_MOCK_API === "true") {
+      (
+        window as unknown as { __NX_QUERY_CLIENT__?: typeof defaultQueryClient }
+      ).__NX_QUERY_CLIENT__ = defaultQueryClient;
+    }
+  }
+
+  return defaultQueryClient;
+};
+
+export const getQueryClient = () =>
+  activeQueryClient ?? getDefaultQueryClient();
+
+export const setQueryClient = (client?: QueryClient | null) => {
+  activeQueryClient = client ?? getDefaultQueryClient();
+  return activeQueryClient;
+};
+
+export const queryClient = new Proxy({} as QueryClient, {
+  get: (_target, prop) => {
+    const client = getQueryClient();
+    const value = Reflect.get(client, prop, client);
+    return typeof value === "function" ? value.bind(client) : value;
+  },
+  set: (_target, prop, value) => {
+    const client = getQueryClient();
+    return Reflect.set(client, prop, value, client);
+  },
+}) as QueryClient;

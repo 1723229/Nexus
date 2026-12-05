@@ -1,0 +1,98 @@
+# Nexus deployment
+
+Compose stack for one host: Postgres, Redis, the schema migration, the API, a taskiq worker and the scheduler.
+Sandboxes are started by the API, one container per conversation, on the `nexus-sandbox` network.
+
+## Layout
+
+| Path | Purpose |
+| --- | --- |
+| `docker-compose.yml` | The stack |
+| `.env.example` | Settings; `script/init.sh` copies it to `.env` and fills the keys |
+| `script/init.sh` | Create `.env`, the data directories and their permissions; safe to repeat |
+| `images/` | The Dockerfiles: `api/` (API, worker, scheduler) and `sandbox/` (one container per conversation) |
+| `script/start.sh` | `init.sh`, build the sandbox image if missing, `docker compose up -d --build` |
+| `script/stop.sh` | Stop the sandboxes and the stack, keeping data |
+| `data/` | Everything the stack keeps (git-ignored): `postgres/`, `redis/`, `nexus/` |
+
+## Start
+
+```bash
+./script/start.sh
+```
+
+The web client is served on `${WEB_BIND_ADDRESS:-127.0.0.1}:${WEB_PORT:-8080}` (nginx; it forwards `/api` and `/sockets` to the API, so browsers see one origin). The API itself listens only on `127.0.0.1:${API_PORT:-8000}`. Use a dedicated Docker host and restrict accounts to trusted users: sandbox code can use the credentials injected into its conversation, and the API controls that host's Docker daemon. Put TLS in front of the web port and set `SESSION_SECURE_COOKIES=true` before exposing the application. Change `WEB_BIND_ADDRESS` only when a trusted proxy needs to reach another host interface. The build context is the repository root, so this directory has to stay inside the checkout.
+
+The API reads the client address from the last `X-Forwarded-For` entry its trusted proxies added, and
+`TRUSTED_PROXY_HOPS` (default 1, for the web service's nginx) says how many proxies that is. Per-IP limits and login
+lockout key on it, so with 0 every user would share the web container's address and its budget. If you put another
+proxy in front of the web port, set it to 2 and make that proxy append to `X-Forwarded-For` rather than replace it.
+
+## Upgrade from a release before project memory isolation
+
+Revision `741b4daece25` retires project sandboxes that may still mount their creator's personal memory. Run this upgrade from `deploy/` during a maintenance window.
+
+1. Put the external proxy in maintenance mode for both HTTP and WebSockets, drain in-flight requests, and close existing client connections. Pause any direct API clients on the host.
+2. With the existing `.env`, Compose project name, deployment label and network, run the updated `./script/stop.sh`. It stops the web service, scheduler, worker and API, then stops this deployment's running sandboxes before taking the stack down. Drain any additional API, worker or scheduler replicas using the same database. Keep ingress closed throughout the upgrade.
+3. Confirm no old application process or sandbox is still running. Use `docker compose ps --status running` and `docker ps --filter 'label=nexus.deployment=<existing SANDBOX_DEPLOYMENT>' --filter 'network=<existing SANDBOX_NETWORK>'` with the values from the stopped deployment. Back up `.env`, `data/` and any separately configured `NEXUS_DATA_DIR` while the stack is stopped. Retain these paths and the secret key for the new release.
+4. Start the updated checkout with `./script/start.sh --rebuild`. Compose runs the migration before starting the API, worker and scheduler. Check `docker compose ps -a` for a successful `migrate` exit, a healthy API, and running worker, scheduler and web services. `docker compose logs migrate` records the applied revision.
+5. While ingress is still closed, reopen an existing project conversation using a member account through the local web port. Verify its history is readable and inspect the restored sandbox's mounts with `docker inspect --format '{{json .Mounts}}' "$container_id"`, using its new container ID. When memory is enabled, verify that the project memory comes from `NEXUS_DATA_DIR/projects/<project_id>/memory` and that the mount list excludes the creator's `users/<id>/memory` directory. Restore external traffic after these checks pass.
+
+## Manage Automations in chat
+
+New private, interactive chats can manage the signed-in user's Automations using the platform schedule MCP.
+Compose sets `SANDBOX_PLATFORM_API_URL=http://api:8000` on the sandbox network. For a custom deployment, set
+it to the API address reachable from the sandbox. Project chats and scheduled runs receive no personal schedule
+tools. Moving a conversation revokes any scheduling access it was originally granted.
+
+## Chat voice controls
+
+The microphone next to Send records a draft. Click once to record and again to transcribe, or use Cancel to discard it. Recording requires microphone permission and a browser opened over HTTPS or localhost. The speaker below each completed text reply reads it aloud, including replies in reopened conversations.
+
+Set `VOICE_ASR_ENABLED=true` and `VOICE_ASR_BASE_URL` for transcription. Set `VOICE_TTS_ENABLED=true` and `VOICE_TTS_BASE_URL` for playback. Add the matching `VOICE_ASR_API_KEY` and `VOICE_TTS_API_KEY` when the provider requires authentication, and choose the provider's model and voice in `deploy/.env`. Recreate the API service after changing these settings. Each disabled control explains the missing capability in its tooltip.
+
+## First administrator
+
+Nobody can sign up as an administrator, and a global model endpoint (the default every account without its own
+key uses) can only be written by one. With the stack running:
+
+```bash
+ADMIN_NAME="Admin" ADMIN_EMAIL=admin@example.com ADMIN_USERNAME=admin ADMIN_PASSWORD='...' ./script/create-admin.sh
+```
+
+The password has to meet the password policy. An account already registered with that email is never promoted.
+Then sign in and create the global model endpoint through `POST /api/model-endpoints` (agent kind, base URL,
+key, default model); accounts that save their own key and endpoint in the agent settings override it.
+
+## Account email
+
+Set `FRONTEND_URL` to the public HTTPS origin so verification and password-reset links reach the Web app. For production, set `EMAIL_BACKEND=smtp`, `EMAIL_FROM`, and the `EMAIL_SMTP_*` settings in `.env` before starting the stack. The API and Taskiq worker use the same settings. The default `console` backend is for local development only: it writes email contents, including links, to logs instead of sending them.
+
+## Data
+
+All of it lives under `data/`; back that directory up with the stack stopped. `.env` holds `SECRET_KEY`, the
+master key for sealed model keys, account secrets and session keys: back it up with the data, because changing
+or losing it makes what was sealed unreadable.
+
+`data/nexus` is mounted into the API, the worker and every sandbox at the same absolute path, `NEXUS_DATA_DIR`.
+The API starts sandboxes through the Docker socket, so the host's daemon reads each bind source: it has to be the
+absolute host path, which `init.sh` writes into `.env`. If you move this directory, change `NEXUS_DATA_DIR` too.
+`init.sh` restricts the `data/nexus` root to the deployment owner and Docker group. The API and worker use that group to reach it. The daemon mounts only the session directories and other explicitly selected data into a sandbox. Use a deployment account in the Docker group (or root), and make the parent paths traversable by the API container. A private parent such as `/root` is not a suitable deployment location.
+
+### Cold backup and restore
+
+1. Run `bash script/stop.sh` and confirm the deployment and its sandboxes have stopped. This flushes writes from PostgreSQL, Redis and the agent runtime. Give separate deployments distinct `SANDBOX_NETWORK` and `SANDBOX_DEPLOYMENT` values.
+2. Copy `.env` and the entire `DOCKER_VOLUME_DIRECTORY/data` in one backup. Use a tool that preserves numeric ownership and modes (such as `tar --numeric-owner` on Linux); keep the backup encrypted and access-restricted. Record the deployed image digests and retain the corresponding sandbox images or a way to retrieve them.
+3. Restore onto a stopped deployment. Keep the original data aside until verification succeeds; do not extract on top of a live stack. Restore `.env` and its original `SECRET_KEY`, PostgreSQL data with a compatible major version, Redis data, and the Nexus volume at the same absolute `NEXUS_DATA_DIR`. Use the same host path for this procedure: persisted conversations can reference that path. Correct the local `DOCKER_GID` if the restored host differs.
+4. Start the matching images, verify `/health/ready`, then sign in as a test account, reopen a preserved conversation, read its history and a workspace file, and use a previously saved credential without resetting it. Check that the scheduler and worker are healthy and process a test run. A successful restore must verify the workspace and decryption, not just that PostgreSQL starts.
+
+## Notes
+
+Build and deploy the API and sandbox images from the same source revision. For separate Python installations, install the
+matching `sdk` and `tools` wheels together. The native task tracker in this revision imports `nexus.sdk_standalone`;
+an older SDK wheel may carry the same upstream version number and lack that module.
+
+After a sandbox profile builds, its engine probe has 120 seconds to start and exit. The API then requests forced removal. Docker daemon calls for creation, startup, failure logs and removal use the SDK's 60-second transport timeout per request. If removal fails, the profile build log includes the probe container ID for inspection after daemon connectivity returns.
+
+- The API container has the Docker socket: whoever takes over the API controls the host's Docker.
+- Keep `.env` with LF line endings.

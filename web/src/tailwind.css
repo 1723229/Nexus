@@ -1,0 +1,1326 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/* HeroUI v3: import only the component styles in use. The full
+   "@heroui/styles" entry also pulls the default theme, whose layered
+   :root/.light variables would override Canvas tokens (color-scheme: light,
+   light --background/--accent); HeroUI tokens map onto --nx-* below. */
+@import "@heroui/styles/base/base.css" layer(base);
+@import "@heroui/styles/components/label.css" layer(components);
+@import "@heroui/styles/components/header.css" layer(components);
+@import "@heroui/styles/components/input.css" layer(components);
+@import "@heroui/styles/components/input-group.css" layer(components);
+@import "@heroui/styles/components/list-box.css" layer(components);
+@import "@heroui/styles/components/list-box-item.css" layer(components);
+@import "@heroui/styles/components/list-box-section.css" layer(components);
+@import "@heroui/styles/components/popover.css" layer(components);
+@import "@heroui/styles/components/combo-box.css" layer(components);
+@import "@heroui/styles/components/tooltip.css" layer(components);
+@import "@heroui/styles/components/spinner.css" layer(components);
+@import "@heroui/styles/utilities";
+
+@config "../tailwind.config.js";
+@source '../node_modules/@heroui/styles/dist/**/*.{js,ts,jsx,tsx}';
+
+@plugin 'tailwind-scrollbar' {
+  nocompatible: true;
+  preferredstrategy: "pseudoelements";
+}
+
+@theme inline {
+  /* Colour emoji first, for reaction chips: theme fonts can carry plain emoji glyphs. */
+  --font-emoji:
+    "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  /* HeroUI utilities its imported component CSS applies, on Canvas tokens.
+     Radius scale stays Canvas-owned; only HeroUI's field/shadow slots map. */
+  --color-overlay: var(--overlay);
+  --color-background: var(--background);
+  --color-default: var(--default);
+  --color-default-foreground: var(--default-foreground);
+  --color-field: var(--field-background, var(--default));
+  --color-field-hover: var(--field-hover);
+  --color-field-foreground: var(--field-foreground, var(--foreground));
+  --color-field-placeholder: var(--field-placeholder, var(--muted));
+  --color-field-border-invalid: var(--nx-color-danger);
+  --shadow-overlay: var(--overlay-shadow);
+  --shadow-field: var(--field-shadow);
+  --radius-field: var(--field-radius, calc(var(--radius) * 1.5));
+  --border-width-field: var(--field-border-width, var(--border-width));
+  --ease-smooth: ease;
+  --ease-out-quart: cubic-bezier(0.165, 0.84, 0.44, 1);
+  --animate-spin-fast: spin 0.75s linear infinite;
+
+  /* Preserve existing absolute control geometry, independent of root font size. */
+  --radius-pill: 100px;
+  --radius-composer: 15px;
+  --radius-file-action: 7px;
+  --radius-facet-control: 3px;
+
+  /* Markdown code padding follows the code's own font size, not the root. */
+  --spacing-code-inline-x: 0.4em;
+  --spacing-code-inline-y: 0.2em;
+  --spacing-code-block: 1em;
+
+  /* Compact metadata retains its original pixel sizes and inherited leading. */
+  --text-2xs: 11px;
+  --text-3xs: 10px;
+  --text-4xs: 9px;
+  --text-xs-plus: 13px;
+  --text-sm-plus: 15px;
+  --text-title: 32px;
+
+  /* Keep signed letter spacing and its original px/em units. */
+  --tracking-metadata: 0.11px;
+  --tracking-label: 0.01em;
+  --tracking-title: -0.01em;
+  --tracking-heading: -0.02em;
+  --tracking-auth-code: 0.08em;
+  --tracking-device-code: 0.3em;
+
+  --color-primary: var(--nx-color-primary);
+  --color-logo: var(--nx-color-logo);
+  --color-canvas-base: var(--nx-color-base);
+  --color-canvas-background: var(--nx-background);
+  /* Keep color names distinct from font sizes such as text-base. */
+  --color-on-primary: var(--nx-color-base);
+  --color-base-secondary: var(--nx-color-base-secondary);
+  --color-danger: var(--nx-color-danger);
+  --color-danger-foreground: var(--nx-danger-foreground);
+  --color-success: var(--nx-color-success);
+  /* @spec MCP-004 — Form feedback follows readable theme text roles */
+  --color-feedback-error: var(--nx-feedback-error);
+  --color-feedback-success: var(--nx-feedback-success);
+  /* @spec WN-001 — Warning text has a separate readable theme role */
+  --color-feedback-warning: var(--nx-feedback-warning);
+  /* GitHub Markdown alert ink also owns its border and translucent fill. */
+  --color-markdown-alert-note: var(--nx-markdown-alert-note);
+  --color-markdown-alert-tip: var(--nx-markdown-alert-tip);
+  --color-markdown-alert-important: var(--nx-markdown-alert-important);
+  --color-markdown-alert-warning: var(--nx-markdown-alert-warning);
+  --color-markdown-alert-caution: var(--nx-markdown-alert-caution);
+  --color-basic: var(--nx-color-basic);
+  --color-tertiary: var(--nx-color-tertiary);
+  --color-tertiary-light: var(--nx-color-tertiary-light);
+  --color-tertiary-alt: var(--nx-text-dim);
+  --color-content: var(--nx-color-content);
+  --color-content-2: var(--nx-color-content-2);
+
+  /* Semantic surface aliases */
+  --color-surface: var(--nx-surface);
+  --color-surface-raised: var(--nx-surface-raised);
+  --color-surface-deep: var(--nx-surface-deep);
+
+  /* Semantic text aliases */
+  --color-foreground: var(--nx-foreground);
+  --color-contrast: var(--nx-contrast);
+  --color-contrast-foreground: var(--nx-contrast-foreground);
+  --color-text-secondary: var(--nx-text-secondary);
+  --color-text-tertiary: var(--nx-text-tertiary);
+  --color-muted: var(--nx-muted);
+  --color-link: var(--nx-link);
+  --color-text-dim: var(--nx-text-dim);
+  --color-text-subtle: var(--nx-text-subtle);
+  --color-modal-title: var(--nx-modal-title-foreground);
+  --color-modal-description: var(--nx-modal-description-foreground);
+
+  /* Semantic border aliases */
+  --color-border: var(--nx-border);
+  --color-scroll-fade: var(--nx-scroll-fade-from, var(--nx-color-base));
+  --color-border-input: var(--nx-border-input);
+  /* Existing dark border for informational Git chips and Workspace mode. */
+  --color-git-control: rgba(71, 74, 84, 0.5);
+  --color-border-subtle: var(--nx-border-subtle);
+  --color-divider: var(--nx-divider);
+  /* The ring and popover bar share a readable track across palettes. */
+  --color-context-window-track: color-mix(
+    in srgb,
+    var(--nx-context-window-foreground) var(--nx-context-window-track-weight),
+    transparent
+  );
+
+  /* Existing inset highlights keep their pixel geometry and public colors. */
+  --shadow-badge-inset: inset 0 1px 0
+    color-mix(in srgb, var(--nx-contrast) 18%, transparent);
+  --shadow-reorder-before: inset 0 2px 0 0 var(--nx-focus);
+  --shadow-reorder-after: inset 0 -2px 0 0 var(--nx-focus);
+
+  /* Focus / interactive state aliases */
+  --color-focus: var(--nx-focus);
+  --color-interactive-hover: var(--nx-interactive-hover);
+  --color-interactive-hover-low: var(--nx-interactive-hover-low);
+  --color-interactive-active: var(--nx-interactive-active);
+  --color-interactive-selected: var(--nx-interactive-selected);
+
+  /* Status / accent / warning (danger & success already aliased above) */
+  --color-semantic-success: var(--nx-success);
+  --color-semantic-danger: var(--nx-danger);
+  --color-status-success: var(--nx-status-success);
+  --color-status-error: var(--nx-status-error);
+  --color-accent: var(--nx-accent);
+  --color-on-accent: var(--nx-accent-foreground);
+  --color-info: var(--nx-info);
+  --color-warning: var(--nx-warning);
+  /* Existing update feedback colors and the version dialog's host text hook. */
+  --color-canvas-update: #3b82f6;
+  --color-canvas-update-surface: #1e3a5f;
+  --color-canvas-version-copy: var(--nx-text);
+
+  /* Status badge / banner pairs (see status-tone-classes.ts) */
+  --color-success-soft: var(--nx-success-soft);
+  --color-success-soft-foreground: var(--nx-success-soft-foreground);
+  --color-warning-soft: var(--nx-warning-soft);
+  --color-warning-soft-foreground: var(--nx-warning-soft-foreground);
+  --color-danger-soft: var(--nx-danger-soft);
+  --color-danger-soft-foreground: var(--nx-danger-soft-foreground);
+  --color-info-soft: var(--nx-info-soft);
+  --color-info-soft-foreground: var(--nx-info-soft-foreground);
+
+  /* Cool Grey scale */
+  --color-cool-grey-50: var(--cool-grey-50);
+  --color-cool-grey-100: var(--cool-grey-100);
+  --color-cool-grey-200: var(--cool-grey-200);
+  --color-cool-grey-300: var(--cool-grey-300);
+  --color-cool-grey-400: var(--cool-grey-400);
+  --color-cool-grey-500: var(--cool-grey-500);
+  --color-cool-grey-600: var(--cool-grey-600);
+  --color-cool-grey-700: var(--cool-grey-700);
+  --color-cool-grey-800: var(--cool-grey-800);
+  --color-cool-grey-900: var(--cool-grey-900);
+  --color-cool-grey-925: var(--cool-grey-925);
+  --color-cool-grey-950: var(--cool-grey-950);
+  --color-cool-grey-975: var(--cool-grey-975);
+  --animate-chat-status-pulse: pulse 1.2s ease-in-out infinite;
+}
+
+:root {
+  color-scheme: dark;
+  --nx-color-primary: #ffffff;
+  --nx-color-logo: #cfb755;
+  --nx-color-base: var(--cool-grey-950);
+  --nx-color-base-secondary: var(--cool-grey-925);
+  --nx-color-danger: #e76a5e;
+  --nx-color-success: #a5e75e;
+  /* Small feedback text has its own contrast contract, separate from controls. */
+  --nx-feedback-error: var(--nx-color-danger);
+  --nx-feedback-success: var(--nx-color-success);
+  --nx-markdown-alert-note: #8ec5ff;
+  --nx-markdown-alert-tip: #5ee9b5;
+  --nx-markdown-alert-important: #d8b4fe;
+  --nx-markdown-alert-warning: #ffe02a;
+  --nx-markdown-alert-caution: #ffb3bf;
+  --nx-color-basic: var(--cool-grey-400);
+  --nx-color-tertiary: var(--cool-grey-800);
+  --nx-color-tertiary-light: var(--cool-grey-300);
+  --nx-color-content: var(--cool-grey-100);
+  --nx-color-content-2: var(--cool-grey-50);
+  --nx-background: var(--cool-grey-950);
+  --nx-foreground: var(--cool-grey-100);
+  --nx-contrast: #ffffff;
+  --nx-contrast-foreground: #000000;
+  --nx-surface: var(--cool-grey-925);
+  --nx-surface-foreground: var(--cool-grey-100);
+  --nx-surface-raised: var(--cool-grey-900); /* elevated within a panel */
+  --nx-surface-deep: var(--cool-grey-975); /* deep inset, context menus */
+  --nx-overlay: var(--cool-grey-925);
+  --nx-overlay-foreground: var(--cool-grey-100);
+  --nx-modal-title-foreground: #ffffff;
+  --nx-modal-description-foreground: #a3a3a3;
+  --nx-font-heading: inherit;
+  --nx-muted: var(--cool-grey-400);
+  --nx-text-secondary: var(--cool-grey-300); /* readable secondary text */
+  --nx-text-tertiary: var(--cool-grey-200); /* tertiary, slightly dimmer */
+  --nx-text-dim: var(--cool-grey-500); /* placeholders, very muted */
+  --nx-text-subtle: var(--cool-grey-600); /* subtle labels, breadcrumbs */
+  --nx-interactive-hover: var(
+    --cool-grey-700
+  ); /* hover on mid surfaces (800 bg) */
+  --nx-interactive-hover-low: var(
+    --cool-grey-900
+  ); /* hover on dark base (950 bg) */
+  --nx-interactive-active: var(
+    --cool-grey-800
+  ); /* selected/active on dark base */
+  --nx-interactive-selected: var(
+    --cool-grey-600
+  ); /* selected within a panel (on 800/925 bg) */
+  --nx-context-window-foreground: var(--nx-foreground);
+  --nx-context-window-track-weight: 42%;
+  --nx-scrollbar: color-mix(in srgb, var(--cool-grey-400) 30%, transparent);
+  --nx-scrollbar-hover: color-mix(
+    in srgb,
+    var(--cool-grey-400) 50%,
+    transparent
+  );
+  --nx-default: var(--cool-grey-800);
+  --nx-default-foreground: var(--cool-grey-100);
+  --nx-accent: #c9b974;
+  --nx-accent-foreground: var(--cool-grey-950);
+  --nx-success: #a5e75e;
+  --nx-success-foreground: var(--cool-grey-950);
+  --nx-warning: #c9b974;
+  --nx-warning-foreground: var(--cool-grey-950);
+  /* @spec WN-001 — Default warning text stays distinct from warning controls */
+  --nx-feedback-warning: #c9b974;
+  --nx-danger: #e76a5e;
+  --nx-danger-foreground: var(--cool-grey-50);
+  --nx-segment: var(--cool-grey-925);
+  --nx-segment-foreground: var(--cool-grey-100);
+  --nx-border-width: 1px;
+  --nx-field-border-width: 1px;
+  --nx-border: var(--cool-grey-700);
+  --nx-border-input: var(
+    --cool-grey-700
+  ); /* unified with --nx-border; same stroke weight everywhere */
+  --nx-border-subtle: var(
+    --cool-grey-800
+  ); /* within-panel separators, list dividers */
+  --nx-separator: rgba(113, 120, 136, 0.5);
+  --nx-divider: var(
+    --nx-border-subtle
+  ); /* rules between rows inside a card or panel */
+  --nx-focus: #ffffff;
+  --nx-status-success: #1fbd53;
+  --nx-status-error: #ff684e;
+  --nx-link: var(--cool-grey-100);
+  /* informational blue: content links, update notices */
+  --nx-info: oklch(62.3% 0.214 259.815);
+  /* Status badge fills + inks. Dark palettes keep a translucent tint, so the ink
+     is lightened until it clears 4.5:1 on the tint over every panel surface.
+     Light palettes override the fill with an opaque tint (see light-plus.ts). */
+  --nx-success-soft: color-mix(
+    in srgb,
+    var(--nx-color-success) 10%,
+    transparent
+  );
+  --nx-success-soft-foreground: color-mix(
+    in srgb,
+    var(--nx-color-success) 55%,
+    #ffffff
+  );
+  --nx-warning-soft: color-mix(in srgb, var(--nx-warning) 10%, transparent);
+  --nx-warning-soft-foreground: color-mix(
+    in srgb,
+    var(--nx-warning) 55%,
+    #ffffff
+  );
+  --nx-danger-soft: color-mix(in srgb, var(--nx-color-danger) 10%, transparent);
+  --nx-danger-soft-foreground: color-mix(
+    in srgb,
+    var(--nx-color-danger) 55%,
+    #ffffff
+  );
+  --nx-info-soft: color-mix(in srgb, var(--nx-info) 10%, transparent);
+  --nx-info-soft-foreground: color-mix(in srgb, var(--nx-info) 55%, #ffffff);
+  --nx-radius: 8px;
+  --nx-field-radius: 8px;
+  --nx-surface-shadow: none;
+  --nx-overlay-shadow: none;
+  --nx-field-shadow: none;
+  --background: var(--nx-background);
+  --foreground: var(--nx-foreground);
+  --surface: var(--nx-surface);
+  --surface-raised: var(--nx-surface-raised);
+  --surface-deep: var(--nx-surface-deep);
+  --surface-foreground: var(--nx-surface-foreground);
+  --overlay: var(--nx-overlay);
+  --overlay-foreground: var(--nx-overlay-foreground);
+  --muted: var(--nx-muted);
+  --scrollbar: var(--nx-scrollbar);
+  --default: var(--nx-default);
+  --default-foreground: var(--nx-default-foreground);
+  --accent: var(--nx-accent);
+  --accent-foreground: var(--nx-accent-foreground);
+  --success: var(--nx-success);
+  --success-foreground: var(--nx-success-foreground);
+  --warning: var(--nx-warning);
+  --warning-foreground: var(--nx-warning-foreground);
+  --danger: var(--nx-danger);
+  --danger-foreground: var(--nx-danger-foreground);
+  --segment: var(--nx-segment);
+  --segment-foreground: var(--nx-segment-foreground);
+  --border-width: var(--nx-border-width);
+  --field-border-width: var(--nx-field-border-width);
+  --border: var(--nx-border);
+  --separator: var(--nx-separator);
+  --focus: var(--nx-focus);
+  --link: var(--nx-link);
+  --radius: var(--nx-radius);
+  --field-radius: var(--nx-field-radius);
+  --surface-shadow: var(--nx-surface-shadow);
+  --overlay-shadow: var(--nx-overlay-shadow);
+  --field-shadow: var(--nx-field-shadow);
+
+  /* HeroUI tokens its imported CSS reads, derived from Canvas tokens
+     (its default-theme fallbacks are light values). */
+  --disabled-opacity: 0.5;
+  --ring-offset-width: 2px;
+  --cursor-interactive: pointer;
+  --cursor-disabled: not-allowed;
+  --default-hover: color-mix(
+    in oklab,
+    var(--nx-default) 96%,
+    var(--nx-default-foreground) 4%
+  );
+  --field-background: var(--nx-surface);
+  --field-foreground: var(--nx-foreground);
+  --field-placeholder: var(--nx-muted);
+  --field-border: var(--nx-border);
+  --field-hover: color-mix(
+    in oklab,
+    var(--field-background) 90%,
+    var(--field-foreground) 2%
+  );
+  --field-focus: var(--field-background);
+  --field-border-hover: color-mix(
+    in oklab,
+    var(--nx-border) 88%,
+    var(--nx-foreground) 10%
+  );
+  --field-border-focus: color-mix(
+    in oklab,
+    var(--nx-border) 74%,
+    var(--nx-foreground) 22%
+  );
+  --scrollbar-thumb: var(--nx-scrollbar);
+  --scrollbar-track: transparent;
+  --scrollbar-gutter: auto;
+  --scrollbar-width: thin;
+  --scrollbar-color: var(--nx-scrollbar) transparent;
+}
+
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+}
+
+@utility scrollbar-hide {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Skills / MCP / Automations tiles: no border at rest; hover/focus-visible only. */
+.extension-module-card-interactive {
+  cursor: pointer;
+  border: 1px solid transparent;
+  outline: none;
+  box-shadow: none;
+  transition: border-color 150ms;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button.extension-module-card-interactive {
+  appearance: none;
+}
+
+.extension-module-card-interactive:hover {
+  border-color: color-mix(in srgb, var(--nx-foreground) 40%, transparent);
+}
+
+.extension-module-card-interactive:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+.extension-module-card-interactive:focus:not(:focus-visible) {
+  border-color: transparent;
+}
+
+.extension-module-card-interactive:focus-visible {
+  outline: none;
+  border-color: color-mix(in srgb, var(--nx-foreground) 40%, transparent);
+}
+
+.button-base {
+  @apply bg-tertiary border border-[var(--nx-border)] rounded-xs;
+}
+
+.skeleton {
+  @apply rounded-md animate-pulse motion-reduce:animate-none;
+  background-color: var(--nx-interactive-active);
+}
+
+.skeleton-round {
+  @apply rounded-full animate-pulse motion-reduce:animate-none;
+  background-color: var(--nx-interactive-active);
+}
+
+/**
+ * Stagger pulse in a 3-step wave for sibling groups (same rhythm as the
+ * conversation list loading rows).
+ */
+.skeleton-stagger > :nth-child(3n + 1) .skeleton,
+.skeleton-stagger > :nth-child(3n + 1) .skeleton-round,
+.skeleton-stagger > :nth-child(3n + 1).skeleton,
+.skeleton-stagger > :nth-child(3n + 1).skeleton-round {
+  animation-delay: 0ms;
+}
+.skeleton-stagger > :nth-child(3n + 2) .skeleton,
+.skeleton-stagger > :nth-child(3n + 2) .skeleton-round,
+.skeleton-stagger > :nth-child(3n + 2).skeleton,
+.skeleton-stagger > :nth-child(3n + 2).skeleton-round {
+  animation-delay: 180ms;
+}
+.skeleton-stagger > :nth-child(3n + 3) .skeleton,
+.skeleton-stagger > :nth-child(3n + 3) .skeleton-round,
+.skeleton-stagger > :nth-child(3n + 3).skeleton,
+.skeleton-stagger > :nth-child(3n + 3).skeleton-round {
+  animation-delay: 360ms;
+}
+
+.heading {
+  @apply text-[28px] leading-8 -tracking-[0.02em] font-bold text-content-2;
+}
+
+/* Display type is optional; dense controls, messages and code retain their fonts. */
+h1,
+h2,
+.heading {
+  font-family: var(--nx-font-heading);
+}
+
+/* Custom Chat Input */
+.custom-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Hide scrollbar by default */
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 3px;
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  opacity: 0;
+}
+
+/* Show scrollbar on hover */
+.custom-scrollbar:hover::-webkit-scrollbar-thumb {
+  background: var(--nx-scrollbar);
+  opacity: 1;
+}
+
+.custom-scrollbar:hover::-webkit-scrollbar-thumb:hover {
+  background: var(--nx-scrollbar-hover);
+}
+
+/* Firefox scrollbar styling */
+.custom-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  transition: scrollbar-color 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.custom-scrollbar:hover {
+  scrollbar-color: var(--nx-scrollbar) transparent;
+}
+
+/* Always visible scrollbar for chat interface */
+.custom-scrollbar-always::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.custom-scrollbar-always::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.custom-scrollbar-always::-webkit-scrollbar-thumb {
+  background: var(--nx-scrollbar);
+  border-radius: 3px;
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.custom-scrollbar-always::-webkit-scrollbar-thumb:hover {
+  background: var(--nx-scrollbar-hover);
+}
+
+/* Firefox scrollbar styling for always visible */
+.custom-scrollbar-always {
+  scrollbar-width: thin;
+  scrollbar-color: var(--nx-scrollbar) transparent;
+}
+
+/*
+ * Sidebar conversation list: reserve a stable gutter so short lists keep the
+ * same right inset as when a vertical scrollbar is present (aligns with nav).
+ */
+.conversation-panel-list-scroll {
+  scrollbar-gutter: stable;
+}
+
+@supports not (scrollbar-gutter: stable) {
+  .conversation-panel-list-scroll {
+    padding-right: 0.5rem;
+  }
+}
+
+/* Custom styles for contenteditable */
+.chat-input:empty:before {
+  content: attr(data-placeholder);
+  color: var(--cool-grey-400);
+  pointer-events: none;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 20px;
+}
+
+.chat-input:focus {
+  outline: none;
+}
+
+.chat-input {
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* Drag and drop styles */
+.drag-over {
+  backdrop-filter: blur(2px);
+  background: color-mix(in srgb, var(--nx-contrast) 50%, transparent);
+  border-radius: 15px;
+  height: 100%;
+  left: 0;
+  position: absolute;
+  top: 0;
+  width: 100%;
+  z-index: 100;
+}
+
+.drag-over-content-wrapper {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  justify-content: center;
+  left: 0;
+  position: absolute;
+  width: 100%;
+  z-index: 100;
+  padding-top: 2rem;
+}
+
+.drag-over-ui-content {
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 20px;
+  color: #fff;
+}
+
+/* File preview styles */
+.file-preview {
+  background: rgba(208, 217, 250, 0.1);
+  border: 1px solid rgba(208, 217, 250, 0.3);
+  border-radius: 8px;
+  padding: 8px;
+  margin: 4px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--cool-grey-200);
+}
+
+.file-preview .file-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.file-preview .file-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-preview .file-size {
+  color: var(--cool-grey-400);
+  font-size: 10px;
+}
+
+.file-preview .remove-file {
+  background: rgba(255, 255, 255, 0.1);
+  border: none;
+  border-radius: 50%;
+  width: 16px;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: var(--cool-grey-200);
+  font-size: 10px;
+  transition: background-color 0.2s;
+}
+
+.file-preview .remove-file:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.loader {
+  background: var(--nx-color-primary);
+  animation: l5 1s infinite linear alternate;
+}
+
+@keyframes l5 {
+  0% {
+    box-shadow:
+      20px 0 var(--nx-color-primary),
+      -20px 0 color-mix(in srgb, var(--nx-color-primary) 10%, transparent);
+    background: var(--nx-color-primary);
+  }
+  33% {
+    box-shadow:
+      20px 0 var(--nx-color-primary),
+      -20px 0 color-mix(in srgb, var(--nx-color-primary) 10%, transparent);
+    background: color-mix(in srgb, var(--nx-color-primary) 10%, transparent);
+  }
+  66% {
+    box-shadow:
+      20px 0 color-mix(in srgb, var(--nx-color-primary) 10%, transparent),
+      -20px 0 var(--nx-color-primary);
+    background: color-mix(in srgb, var(--nx-color-primary) 10%, transparent);
+  }
+  100% {
+    box-shadow:
+      20px 0 color-mix(in srgb, var(--nx-color-primary) 10%, transparent),
+      -20px 0 var(--nx-color-primary);
+    background: var(--nx-color-primary);
+  }
+}
+
+/*
+ * Syntax-highlighter tokens are inline text runs. Prism names each span after
+ * its grammar type (`token table` for TOML section headers and Markdown
+ * tables, `token static`, ...), and Tailwind generates a utility for any of
+ * those words it finds in the sources (`.table` is `display: table`, which
+ * puts `[`, the section name and `]` on separate lines). Theme colors arrive
+ * as inline styles, so they still apply. Unlayered, so it outranks utilities.
+ */
+code .token {
+  display: inline;
+  position: static;
+}
+
+/* Custom styling for xterm */
+/* XTerm.js scrollbar styling - follows custom-scrollbar pattern */
+.xterm-viewport::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.xterm-viewport::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.xterm-viewport::-webkit-scrollbar-thumb {
+  background: var(--nx-scrollbar);
+  border-radius: 4px;
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  opacity: 1;
+}
+
+.xterm-viewport:hover::-webkit-scrollbar-thumb {
+  background: var(--nx-scrollbar-hover);
+  opacity: 1;
+}
+
+.xterm-viewport::-webkit-scrollbar-thumb:hover {
+  background: var(--nx-scrollbar-hover);
+}
+
+/* Firefox scrollbar styling for xterm */
+.xterm-viewport {
+  scrollbar-width: thin;
+  scrollbar-color: var(--nx-scrollbar) transparent;
+  transition: scrollbar-color 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.xterm-viewport:hover {
+  scrollbar-color: var(--nx-scrollbar-hover) transparent;
+}
+
+/* Force text wrapping and proper overflow handling for xterm */
+.xterm {
+  word-wrap: break-word;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  max-width: 100%;
+  background: transparent !important;
+  box-sizing: border-box !important;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+
+.xterm-viewport {
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  max-width: 100%;
+}
+
+.xterm-screen {
+  word-wrap: break-word;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  max-width: 100%;
+}
+
+/* Ensure terminal text doesn't overflow horizontally */
+.xterm .xterm-viewport {
+  overflow-x: hidden !important;
+  background: transparent !important;
+}
+
+.xterm .xterm-screen {
+  max-width: 100%;
+  word-break: break-all;
+  background: transparent !important;
+}
+
+/* Ensure all xterm DOM elements have transparent backgrounds. Exclude canvas elements */
+.xterm {
+  background: transparent !important;
+}
+
+/* Ensure xterm respects container boundaries */
+.xterm-viewport {
+  box-sizing: border-box !important;
+  max-width: 100% !important;
+  width: 100% !important;
+}
+
+.xterm-screen {
+  box-sizing: border-box !important;
+  max-width: 100% !important;
+  width: 100% !important;
+}
+
+.context-menu-box-shadow {
+  box-shadow:
+    0 10px 15px -3px rgba(0, 0, 0, 0.1),
+    0 4px 6px -2px rgba(0, 0, 0, 0.05),
+    0 0 0 1px rgba(0, 0, 0, 0.05);
+}
+
+.modal-box-shadow {
+  box-shadow:
+    0 183px 51px 0 rgba(0, 0, 0, 0),
+    0 117px 47px 0 rgba(0, 0, 0, 0.01),
+    0 66px 40px 0 rgba(0, 0, 0, 0.03),
+    0 29px 29px 0 rgba(0, 0, 0, 0.04),
+    0 7px 16px 0 rgba(0, 0, 0, 0.05);
+}
+
+.table-box-shadow {
+  box-shadow:
+    0 26px 7px 0 rgba(0, 0, 0, 0),
+    0 17px 7px 0 rgba(0, 0, 0, 0.01),
+    0 9px 6px 0 rgba(0, 0, 0, 0.03),
+    0 4px 4px 0 rgba(0, 0, 0, 0.04),
+    0 1px 2px 0 rgba(0, 0, 0, 0.05);
+}
+
+.git-external-link-icon {
+  background: linear-gradient(
+    90deg,
+    rgba(69, 69, 69, 0) 0.35%,
+    var(--cool-grey-800) 41.39%
+  );
+}
+
+.api-configuration-modal {
+  box-shadow:
+    0 183px 51px 0 rgba(0, 0, 0, 0),
+    0 117px 47px 0 rgba(0, 0, 0, 0.01),
+    0 66px 40px 0 rgba(0, 0, 0, 0.03),
+    0 29px 29px 0 rgba(0, 0, 0, 0.04),
+    0 7px 16px 0 rgba(0, 0, 0, 0.05);
+}
+
+/* Shine text effect for streaming content */
+@keyframes shine {
+  0% {
+    background-position: 200% 0%;
+  }
+  100% {
+    background-position: -200% 0%;
+  }
+}
+
+.shine-text {
+  color: transparent;
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  animation: shine 2s linear infinite;
+  background:
+    radial-gradient(circle at center, rgb(24 24 27 / 85%), transparent) -200%
+      50% / 200% 100% no-repeat,
+    var(--cool-grey-50);
+}
+
+/* Flowing gradient text used for live agent activity (matches Proton). */
+@keyframes gradient-slide {
+  0% {
+    background-position: 200% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.gradient-flow {
+  color: transparent;
+  background-image: linear-gradient(
+    90deg,
+    var(--nx-muted) 0%,
+    var(--nx-foreground) 50%,
+    var(--nx-muted) 100%
+  );
+  background-size: 200% 100%;
+  background-repeat: repeat-x;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: gradient-slide 1.25s linear infinite;
+}
+
+/* CTA card gradient and shadow */
+.cta-card-gradient {
+  background:
+    radial-gradient(
+      85.36% 123.38% at 50% 0%,
+      rgba(255, 255, 255, 0.14) 0%,
+      rgba(0, 0, 0, 0) 100%
+    ),
+    #000000;
+  box-shadow:
+    0px 4px 6px -4px rgba(0, 0, 0, 0.1),
+    0px 10px 15px -3px rgba(0, 0, 0, 0.1);
+}
+
+/* Fixed SVG illustration coordinates stay in pixels in embedded roots. */
+@utility file-drop-image {
+  top: -40px;
+  left: -10px;
+  rotate: -27deg;
+}
+
+@utility file-drop-arrow {
+  top: -16px;
+  left: -20px;
+}
+
+@utility message-word-break {
+  word-break: break-word;
+}
+
+/* Window drag handle for the macOS desktop app's hidden title bar. */
+@utility app-region-drag {
+  -webkit-app-region: drag;
+}
+
+/* Reset each nested panel locally until its own measurement is available. */
+@utility add-backend-panel-height {
+  --add-backend-panel-height: auto;
+  height: var(--add-backend-panel-height);
+  transition-property: height;
+}
+
+/* Dragged sidebar width, never more than 40% of the window so the main view stays usable. */
+@utility sidebar-expanded-width {
+  width: min(var(--sidebar-width), 40vw);
+  min-width: min(var(--sidebar-width), 40vw);
+}
+
+/* Sidebar text reads one step larger than the default small sizes. */
+@utility sidebar-text-scale {
+  --text-xs: 0.8125rem;
+  --text-sm: 0.9375rem;
+}
+
+/* Match wide-table fades to the Files rich-preview surface. */
+@utility file-preview-markdown {
+  --nx-scroll-fade-from: var(--nx-surface);
+}
+
+/* Keep the Files prose palette together, including dark prose-invert mode. */
+@utility file-preview-prose {
+  --tw-prose-body: var(--nx-foreground);
+  --tw-prose-bold: var(--nx-foreground);
+  --tw-prose-headings: var(--nx-foreground);
+  --tw-prose-lead: var(--nx-text-secondary);
+  --tw-prose-counters: var(--nx-text-secondary);
+  --tw-prose-quotes: var(--nx-foreground);
+  --tw-prose-quote-borders: var(--nx-border-subtle);
+  --tw-prose-bullets: var(--nx-muted);
+  --tw-prose-hr: var(--nx-border-subtle);
+  --tw-prose-captions: var(--nx-muted);
+  --tw-prose-kbd: var(--nx-foreground);
+}
+
+/* Keep extension add/detail dialogs within their existing viewport limits. */
+@utility extension-dialog-viewport {
+  max-width: 90vw;
+  max-height: 85vh;
+}
+
+/* Keep setup content and both docked composers on the same scroll rail. */
+@utility automation-setup-scroll-gutter {
+  scrollbar-gutter: stable;
+}
+
+/* Matches the detail page's max-w-4xl, so view and edit share one column. */
+@utility automation-setup-content {
+  max-width: 56rem;
+}
+
+@utility automation-setup-card {
+  border-radius: 15px;
+}
+
+@utility automation-setup-composer-dock {
+  @apply automation-setup-card shadow-[0_12px_40px_rgba(0,0,0,0.55)];
+}
+
+/* The tray starts under the card's rounded edge, with half a rem of space. */
+@utility automation-setup-joined-card {
+  @apply automation-setup-card;
+  margin-bottom: -15px;
+}
+
+@utility automation-setup-joined-tray {
+  border-bottom-right-radius: 15px;
+  border-bottom-left-radius: 15px;
+  padding-top: calc(15px + 0.5rem);
+}
+
+@utility automation-setup-prompt-input {
+  min-height: 120px;
+}
+
+@utility automation-setup-code-scroll {
+  min-height: 256px;
+}
+
+@utility automation-setup-details-grid {
+  grid-template-columns: 2fr 1fr;
+}
+
+/* Widths belong to this row; width utilities still merge with shared fields. */
+@utility automation-setup-schedule-row {
+  --automation-setup-cron-width: 14rem;
+  --automation-setup-datetime-width: 15rem;
+  --automation-setup-time-width: 9.5rem;
+  --automation-setup-timezone-width: 12.5rem;
+}
+
+@utility automation-setup-model-trigger {
+  max-width: 200px;
+}
+
+@utility automation-setup-model-popover {
+  min-width: 200px;
+  max-width: 320px;
+  max-height: 60vh;
+}
+
+@utility automation-setup-repository-dialog {
+  width: 520px;
+  max-width: 90vw;
+  max-height: 85vh;
+}
+
+/* The repository row is a size container, so the menu opened from its start
+   stays within the row however deeply the card nests it. */
+@utility automation-setup-repository-menu {
+  width: min(28rem, 100cqw);
+}
+
+/* Command palette geometry and effects keep their viewport and filter composition. */
+@utility command-menu-overlay {
+  padding-top: 10vh;
+}
+
+@utility command-menu-backdrop {
+  @apply backdrop-blur-[2px];
+}
+
+@utility command-menu-panel {
+  max-height: min(720px, 78vh);
+  @apply shadow-[0_24px_90px_rgba(0,0,0,0.52),0_0_0_1px_rgba(255,255,255,0.03)_inset];
+}
+
+@utility command-menu-active-option {
+  @apply shadow-[0_0_0_1px_color-mix(in_srgb,var(--nx-contrast)_8%,transparent)_inset];
+}
+
+/* Fixed hint sizes inherit line height; tracking still composes through Tailwind. */
+@utility command-menu-label {
+  font-size: 11px;
+  @apply tracking-[0.18em];
+}
+
+@utility command-menu-result-hint {
+  font-size: 10px;
+  @apply tracking-[0.14em];
+}
+
+@utility command-menu-footer {
+  font-size: 11px;
+}
+
+@utility command-menu-trigger-hint {
+  font-size: 10px;
+  @apply tracking-[0.12em];
+}
+
+/* Keep the resting boundary overridable by caller colors and control states.
+   Appearance changes the color without adding selector specificity. */
+@utility border-control {
+  border-color: var(--nx-border-input);
+
+  &:where(.dark *) {
+    border-color: var(--nx-border);
+  }
+}
+
+@utility transition-control-shell {
+  transition-property: background-color, border-color, box-shadow, opacity;
+  transition-timing-function: var(
+    --tw-ease,
+    var(--default-transition-timing-function)
+  );
+  transition-duration: var(--tw-duration, var(--default-transition-duration));
+}
+
+@utility transition-control-transform {
+  transition-property: transform;
+  transition-timing-function: var(
+    --tw-ease,
+    var(--default-transition-timing-function)
+  );
+  transition-duration: var(--tw-duration, var(--default-transition-duration));
+}
+
+@utility transition-context-ring {
+  transition-property: stroke-dashoffset, stroke;
+  transition-timing-function: var(
+    --tw-ease,
+    var(--default-transition-timing-function)
+  );
+  transition-duration: var(--tw-duration, var(--default-transition-duration));
+}
+
+@utility transition-panel-width {
+  transition-property: width;
+  transition-timing-function: var(
+    --tw-ease,
+    var(--default-transition-timing-function)
+  );
+  transition-duration: var(--tw-duration, var(--default-transition-duration));
+}
+
+@utility transition-sidebar-width {
+  transition-property: width, min-width;
+  transition-timing-function: var(
+    --tw-ease,
+    var(--default-transition-timing-function)
+  );
+  transition-duration: var(--tw-duration, var(--default-transition-duration));
+}
+
+/* Workspace picker geometry preserves its original mixed rem/px tracks. */
+@utility workspace-folder-columns {
+  grid-template-columns: minmax(0, 1fr) 4rem;
+}
+
+@utility workspace-folder-columns-desktop {
+  grid-template-columns: 1fr 120px;
+}
+
+@utility workspace-section-label {
+  font-size: 11px;
+}
+
+@utility workspace-manager-dialog {
+  max-height: 70vh;
+}
+
+@utility home-dropdown-sticky-list {
+  max-height: calc(15rem - 3rem);
+}
+
+@utility context-menu-icon-stroke {
+  stroke-width: 1.75;
+}
+
+@utility catalog-remove-icon-stroke {
+  stroke-width: 2.5;
+}
+
+/* Menu geometry keeps its existing pixel, rem and viewport units. */
+@utility tools-menu-offset {
+  left: -16px;
+}
+
+@utility tools-submenu-offset {
+  top: -4px;
+}
+
+@utility tools-git-submenu-offset {
+  top: -6px;
+}
+
+@utility profile-menu-height {
+  max-height: 60vh;
+}
+
+@utility new-conversation-menu-height {
+  max-height: 40vh;
+}
+
+@utility menu-caption-text {
+  font-size: 11px;
+}
+
+@utility menu-detail-text {
+  font-size: 10px;
+}
+
+@utility conversation-meta-text {
+  font-size: 10px;
+}
+
+/* Keep committed hashes and the uncommitted placeholder aligned. */
+@utility w-commit-sha {
+  width: 7ch;
+}
+
+@utility conversation-card-menu-width {
+  max-width: min(280px, 100vw - 16px);
+}
+
+@utility conversation-tag-popover-width {
+  min-width: 10rem;
+  max-width: 16rem;
+}
+
+@utility conversation-tag-popover-columns {
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+}
+
+@utility skill-pill-popover-width {
+  max-width: 20rem;
+}
+
+@utility conversation-git-actions-width {
+  min-width: 8rem;
+}
+
+@utility automation-actions-menu-width {
+  min-width: 10rem;
+}
+
+@utility dropdown-menu-width {
+  max-width: min(26rem, calc(100vw - 2rem));
+}
+
+@utility dropdown-menu-viewport-height {
+  max-height: min(60vh, calc(100dvh - 5rem));
+}
+
+@utility file-strip-scrollbar-hidden {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@utility file-discovery-viewport-height {
+  max-height: 90vh;
+}
+
+@utility dialog-viewport-width {
+  max-width: 90vw;
+}
+
+@utility dialog-viewport-height {
+  max-height: 90vh;
+  max-height: 90dvh;
+}
+
+@utility onboarding-viewport-height {
+  max-height: 90vh;
+}
+
+@utility onboarding-step-height {
+  max-height: calc(90vh - 7rem);
+}
+
+@utility dialog-content-height {
+  max-height: 80vh;
+}
+
+@utility setup-dialog-height {
+  max-height: 85vh;
+}
+
+@utility setup-dialog-width {
+  width: 92vw;
+}
+
+@utility automation-import-width {
+  width: min(36rem, calc(100vw - 2rem));
+}
+
+@utility dialog-scroll-height {
+  max-height: 60vh;
+}
+
+@utility automation-log-min-height {
+  min-height: 12rem;
+}
+
+@utility conversation-dialog-reading-height {
+  height: 60vh;
+}
+
+@utility conversation-options-bleed-width {
+  width: calc(100% + 3rem);
+}
+
+/* Fixed content columns shared by metadata and automation summaries. */
+/* Markdown artifact cards blend table edges into their existing surface. */
+@utility scroll-fade-surface {
+  --nx-scroll-fade-from: var(--nx-surface);
+}
+
+/* Message bubbles blend wide-table edges into their tertiary fill. */
+@utility scroll-fade-tertiary {
+  --nx-scroll-fade-from: var(--nx-color-tertiary);
+}
+
+@utility metadata-grid-columns {
+  grid-template-columns: auto 1fr;
+}
+
+@utility automation-summary-columns {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+@utility run-log-detail-columns {
+  grid-template-columns: 5rem minmax(0, 1fr);
+}

@@ -1,0 +1,207 @@
+# Nexus on one host: Postgres, Redis, the schema migration, the API, a worker, the scheduler and the web client.
+# Run it through script/start.sh, which prepares .env and the data directories first.
+#
+# Everything the stack keeps lives under ${DOCKER_VOLUME_DIRECTORY}/data (this directory's data/):
+#   data/postgres  the database
+#   data/redis     the task broker's append-only file
+#   data/nexus     every conversation's directories, the accounts' own files and the projects' memory
+#
+# Sandboxes are not services here. The API starts one container per conversation on the shared network
+# below and reaches each by its name, so no sandbox port is published on the host. It starts them through
+# the Docker socket, so the host's daemon reads the source of each bind mount: NEXUS_DATA_DIR has to be
+# the absolute host path of data/nexus, and it is mounted at that same path in the API, the worker and
+# every sandbox. script/init.sh writes it into .env.
+
+name: nexus
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "5"
+
+x-environment: &environment
+  TZ: ${TZ:-UTC}
+  ENVIRONMENT: ${ENVIRONMENT:-local}
+  SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY}
+  POSTGRES_USER: ${POSTGRES_USER:-nexus}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+  POSTGRES_DB: ${POSTGRES_DB:-nexus}
+  POSTGRES_SERVER: postgres
+  POSTGRES_PORT: "5432"
+  SESSION_BACKEND: database
+  RATE_LIMITER_BACKEND: database
+  SESSION_SECURE_COOKIES: ${SESSION_SECURE_COOKIES:-false}
+  FRONTEND_URL: ${FRONTEND_URL:-http://localhost:${WEB_PORT:-8080}}
+  EMAIL_BACKEND: ${EMAIL_BACKEND:-console}
+  EMAIL_FROM: ${EMAIL_FROM:-no-reply@localhost}
+  EMAIL_FROM_NAME: ${EMAIL_FROM_NAME:-}
+  EMAIL_SMTP_HOST: ${EMAIL_SMTP_HOST:-}
+  EMAIL_SMTP_PORT: ${EMAIL_SMTP_PORT:-587}
+  EMAIL_SMTP_USER: ${EMAIL_SMTP_USER:-}
+  EMAIL_SMTP_PASSWORD: ${EMAIL_SMTP_PASSWORD:-}
+  EMAIL_SMTP_STARTTLS: ${EMAIL_SMTP_STARTTLS:-true}
+  EMAIL_SMTP_TIMEOUT_SECONDS: ${EMAIL_SMTP_TIMEOUT_SECONDS:-10}
+  # One nginx (the web service) sits in front of the API; without this every client shares the web container's address.
+  TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-1}
+  CREATE_TABLES_ON_STARTUP: "false"
+  CACHE_ENABLED: "false"
+  CLIENT_CACHE_ENABLED: "false"
+  ADMIN_ENABLED: "false"
+  LITELLM_MODE: PRODUCTION
+  SANDBOX_IMAGE: ${SANDBOX_IMAGE:-nexus-sandbox-base:latest}
+  SANDBOX_DATA_DIR: ${NEXUS_DATA_DIR:?run script/init.sh to set NEXUS_DATA_DIR}
+  SANDBOX_NETWORK: ${SANDBOX_NETWORK:-nexus-sandbox}
+  SANDBOX_PLATFORM_API_URL: ${SANDBOX_PLATFORM_API_URL:-http://api:8000}
+  SANDBOX_DEPLOYMENT: ${SANDBOX_DEPLOYMENT:-compose}
+  SANDBOX_IDLE_MINUTES: ${SANDBOX_IDLE_MINUTES:-10}
+  SANDBOX_HOST_MAX_CPU_MILLICORES: ${SANDBOX_HOST_MAX_CPU_MILLICORES:-0}
+  SANDBOX_HOST_MAX_MEMORY_MIB: ${SANDBOX_HOST_MAX_MEMORY_MIB:-0}
+  TASKIQ_BROKER_TYPE: redis
+  TASKIQ_REDIS_HOST: redis
+  TASKIQ_REDIS_PORT: "6379"
+  TASKIQ_REDIS_DB: "3"
+
+x-engine-access: &engine-access
+  group_add:
+    - "${DOCKER_GID:?run script/init.sh to set DOCKER_GID}"
+  volumes:
+    - /var/run/docker.sock:/var/run/docker.sock
+    - ${NEXUS_DATA_DIR:?run script/init.sh to set NEXUS_DATA_DIR}:${NEXUS_DATA_DIR}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    logging: *logging
+    environment:
+      TZ: ${TZ:-UTC}
+      POSTGRES_USER: ${POSTGRES_USER:-nexus}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-nexus}
+    volumes:
+      - ${DOCKER_VOLUME_DIRECTORY:-.}/data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    networks: [internal]
+
+  migrate:
+    build:
+      context: ..
+      dockerfile: deploy/images/api/Dockerfile
+      target: migrate
+    image: ${MIGRATE_IMAGE:-nexus-migrate}
+    logging: *logging
+    environment: *environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [internal]
+
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/images/api/Dockerfile
+      target: prod
+    image: ${API_IMAGE:-nexus-api}
+    logging: *logging
+    environment:
+      <<: *environment
+      WORKERS: ${WORKERS:-2}
+      VOICE_ASR_ENABLED: ${VOICE_ASR_ENABLED:-false}
+      VOICE_ASR_BASE_URL: ${VOICE_ASR_BASE_URL:-}
+      VOICE_ASR_API_KEY: ${VOICE_ASR_API_KEY:-}
+      VOICE_ASR_MODEL: ${VOICE_ASR_MODEL:-moss-transcribe-diarize}
+      VOICE_ASR_TIMEOUT_SECONDS: ${VOICE_ASR_TIMEOUT_SECONDS:-28800}
+      VOICE_ASR_MAX_BYTES: ${VOICE_ASR_MAX_BYTES:-1073741824}
+      VOICE_TTS_ENABLED: ${VOICE_TTS_ENABLED:-false}
+      VOICE_TTS_BASE_URL: ${VOICE_TTS_BASE_URL:-}
+      VOICE_TTS_API_KEY: ${VOICE_TTS_API_KEY:-}
+      VOICE_TTS_MODEL: ${VOICE_TTS_MODEL:-Qwen3-TTS-12Hz-0.6B-CustomVoice}
+      VOICE_TTS_DEFAULT_VOICE: ${VOICE_TTS_DEFAULT_VOICE:-vivian}
+      VOICE_TTS_VOICES: ${VOICE_TTS_VOICES:-vivian,serena,uncle_fu,dylan,eric,ryan,aiden,ono_anna,sohee}
+      VOICE_TTS_RESPONSE_FORMAT: ${VOICE_TTS_RESPONSE_FORMAT:-wav}
+      VOICE_TTS_MAX_INPUT_CHARS: ${VOICE_TTS_MAX_INPUT_CHARS:-32768}
+      VOICE_TTS_TIMEOUT_SECONDS: ${VOICE_TTS_TIMEOUT_SECONDS:-600}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    <<: *engine-access
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+    networks: [internal, sandbox]
+
+  # The one entry point for browsers: the web client, with /api and /sockets forwarded to the API.
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/images/web/Dockerfile
+    image: ${WEB_IMAGE:-nexus-web}
+    logging: *logging
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${WEB_BIND_ADDRESS:-127.0.0.1}:${WEB_PORT:-8080}:80"
+    restart: unless-stopped
+    networks: [internal]
+
+  redis:
+    image: redis:7-alpine
+    logging: *logging
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - ${DOCKER_VOLUME_DIRECTORY:-.}/data/redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    networks: [internal]
+
+  # The worker runs the scheduled tasks, among them the reclaim of idle sandboxes, so it stops containers
+  # the way the API does: the same socket, the same data directory and the same sandbox network.
+  worker:
+    image: ${API_IMAGE:-nexus-api}
+    pull_policy: never
+    logging: *logging
+    command: ["taskiq", "worker", "src.infrastructure.taskiq.worker:default_broker"]
+    environment: *environment
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    <<: *engine-access
+    restart: unless-stopped
+    networks: [internal, sandbox]
+
+  # Exactly one scheduler may run; it only enqueues the cron tasks.
+  scheduler:
+    image: ${API_IMAGE:-nexus-api}
+    pull_policy: never
+    logging: *logging
+    command: ["taskiq", "scheduler", "src.infrastructure.taskiq.scheduler:scheduler"]
+    environment: *environment
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    networks: [internal]
+
+networks:
+  internal: {}
+  sandbox:
+    name: ${SANDBOX_NETWORK:-nexus-sandbox}

@@ -16,6 +16,7 @@ its scratch copy on disk whether or not ``--keep`` was passed.
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -37,114 +38,152 @@ class Feature:
 FEATURES: dict[str, Feature] = {
     "accounts": Feature(
         paths=(
-            "backend/src/infrastructure/auth",
-            "backend/src/modules/user",
-            "backend/scripts/create_first_superuser.py",
-            "backend/scripts/canonicalize_emails.py",
-            "backend/scripts/unlock_account.py",
-            "backend/tests/unit/scripts/test_create_first_superuser.py",
-            "backend/tests/unit/scripts/test_unlock_account.py",
-            "backend/tests/unit/scripts/test_setup_initial_data.py",
-            "backend/tests/unit/scripts/test_canonicalize_emails.py",
-            "backend/tests/fixtures/accounts.py",
-            "backend/tests/integration/auth",
-            "backend/tests/integration/api/v1/users",
-            "backend/tests/integration/accounts",
-            "backend/tests/unit/infrastructure/auth",
-            "backend/tests/unit/modules/user",
+            "server/api/src/infrastructure/auth",
+            "server/api/src/modules/user",
+            "server/api/scripts/create_first_superuser.py",
+            "server/api/scripts/canonicalize_emails.py",
+            "server/api/scripts/unlock_account.py",
+            "server/api/tests/unit/scripts/test_create_first_superuser.py",
+            "server/api/tests/unit/scripts/test_unlock_account.py",
+            "server/api/tests/unit/scripts/test_setup_initial_data.py",
+            "server/api/tests/unit/scripts/test_canonicalize_emails.py",
+            "server/api/tests/fixtures/accounts.py",
+            "server/api/tests/integration/auth",
+            "server/api/tests/integration/api/v1/users",
+            "server/api/tests/integration/accounts",
+            "server/api/tests/unit/infrastructure/auth",
+            "server/api/tests/unit/modules/user",
         ),
     ),
     "rbac": Feature(
         paths=(
-            "backend/src/modules/role",
-            "backend/tests/unit/modules/role",
-            "backend/tests/integration/rbac",
+            "server/api/src/modules/role",
+            "server/api/tests/unit/modules/role",
+            "server/api/tests/integration/rbac",
         ),
     ),
     "ratelimit": Feature(
         paths=(
-            "backend/src/infrastructure/ratelimit",
-            "backend/tests/unit/infrastructure/ratelimit",
-            "backend/tests/integration/ratelimit",
+            "server/api/src/infrastructure/ratelimit",
+            "server/api/tests/unit/infrastructure/ratelimit",
+            "server/api/tests/integration/ratelimit",
         ),
     ),
     "tiers": Feature(
         paths=(
-            "backend/src/modules/tier",
-            "backend/scripts/create_first_tier.py",
-            "backend/tests/fixtures/tiers.py",
-            "backend/tests/unit/modules/tier",
-            "backend/tests/integration/tiers",
+            "server/api/src/modules/tier",
+            "server/api/scripts/create_first_tier.py",
+            "server/api/tests/fixtures/tiers.py",
+            "server/api/tests/unit/modules/tier",
+            "server/api/tests/integration/tiers",
         ),
         combination_paths={
             "admin": (
-                "backend/src/modules/tier/admin.py",
-                "backend/tests/unit/modules/tier/test_admin.py",
+                "server/api/src/modules/tier/admin.py",
+                "server/api/tests/unit/modules/tier/test_admin.py",
             )
         },
     ),
     "tier_limits": Feature(
         paths=(
-            "backend/src/modules/rate_limit",
-            "backend/tests/unit/modules/rate_limit",
-            "backend/tests/integration/tier_limits",
+            "server/api/src/modules/rate_limit",
+            "server/api/tests/unit/modules/rate_limit",
+            "server/api/tests/integration/tier_limits",
         ),
+    ),
+    "nexus": Feature(
+        paths=(
+            "server/api/src/modules/project",
+            "server/api/src/modules/conversation",
+            "server/api/src/modules/sandbox",
+            "server/api/src/modules/skill",
+            "server/api/src/modules/mcp",
+            "server/api/src/modules/schedule",
+            "server/api/src/modules/model",
+            "server/api/src/modules/gateway",
+            "server/api/src/modules/preferences",
+            "server/api/src/infrastructure/sandbox",
+            "server/api/tests/unit/modules/project",
+            "server/api/tests/unit/modules/gateway",
+            "server/api/tests/unit/modules/conversation",
+            "server/api/tests/unit/modules/model",
+            "server/api/tests/unit/modules/preferences",
+            "server/api/tests/unit/modules/mcp",
+            "server/api/tests/unit/modules/schedule",
+            "server/api/tests/unit/modules/sandbox",
+            "server/api/tests/integration/projects",
+            "server/api/tests/integration/constraints",
+            "server/api/tests/integration/gateway",
+            "server/api/tests/integration/conversation",
+            "server/api/tests/integration/model",
+            "server/api/tests/integration/sandbox",
+            "server/api/tests/integration/mcp_domain",
+            "server/api/tests/integration/skill_domain",
+            "server/api/tests/integration/schedule",
+        ),
+    ),
+    "voice": Feature(
+        paths=(
+            "server/api/src/modules/voice",
+            "server/api/tests/unit/modules/voice",
+        ),
+        combination_paths={"accounts": ("server/api/src/modules/voice/routes.py", "server/api/tests/integration/voice")},
     ),
     "api_keys": Feature(
         paths=(
-            "backend/src/modules/api_keys",
-            "backend/scripts/cleanup_api_key_json.py",
-            "backend/scripts/prune_key_usage.py",
-            "backend/scripts/revoke_scrypt_api_keys.py",
-            "backend/tests/unit/modules/api_keys",
-            "backend/tests/integration/api/v1/api_keys",
+            "server/api/src/modules/api_keys",
+            "server/api/scripts/cleanup_api_key_json.py",
+            "server/api/scripts/prune_key_usage.py",
+            "server/api/scripts/revoke_scrypt_api_keys.py",
+            "server/api/tests/unit/modules/api_keys",
+            "server/api/tests/integration/api/v1/api_keys",
         ),
         combination_paths={
             "taskiq": (
-                "backend/src/modules/api_keys/tasks.py",
-                "backend/tests/unit/modules/api_keys/test_tasks.py",
+                "server/api/src/modules/api_keys/tasks.py",
+                "server/api/tests/unit/modules/api_keys/test_tasks.py",
             ),
-            "rbac": ("backend/tests/integration/api_keys_rbac",),
-            "ratelimit": ("backend/tests/integration/api_keys_ratelimit",),
-            "tier_limits": ("backend/tests/integration/api_keys_tiers",),
+            "rbac": ("server/api/tests/integration/api_keys_rbac",),
+            "ratelimit": ("server/api/tests/integration/api_keys_ratelimit",),
+            "tier_limits": ("server/api/tests/integration/api_keys_tiers",),
         },
     ),
     "admin": Feature(
         paths=(
-            "backend/src/interfaces/admin",
-            "backend/tests/unit/interfaces/admin",
-            "backend/src/wiring/admin.py",
+            "server/api/src/interfaces/admin",
+            "server/api/tests/unit/interfaces/admin",
+            "server/api/src/wiring/admin.py",
         ),
         combination_paths={
             "accounts": (
-                "backend/src/modules/user/admin.py",
-                "backend/tests/unit/modules/user/test_admin.py",
+                "server/api/src/modules/user/admin.py",
+                "server/api/tests/unit/modules/user/test_admin.py",
             ),
             "tiers": (
-                "backend/src/modules/tier/admin.py",
-                "backend/tests/unit/modules/tier/test_admin.py",
+                "server/api/src/modules/tier/admin.py",
+                "server/api/tests/unit/modules/tier/test_admin.py",
             ),
             "rbac": (
-                "backend/src/modules/role/admin.py",
-                "backend/tests/unit/modules/role/test_admin.py",
+                "server/api/src/modules/role/admin.py",
+                "server/api/tests/unit/modules/role/test_admin.py",
             ),
         },
     ),
     "cache": Feature(
         paths=(
-            "backend/src/infrastructure/cache",
-            "backend/tests/unit/infrastructure/cache",
+            "server/api/src/infrastructure/cache",
+            "server/api/tests/unit/infrastructure/cache",
         ),
     ),
     "taskiq": Feature(
         paths=(
-            "backend/src/infrastructure/taskiq",
-            "backend/tests/unit/infrastructure/taskiq",
+            "server/api/src/infrastructure/taskiq",
+            "server/api/tests/unit/infrastructure/taskiq",
         ),
         combination_paths={
             "accounts": (
-                "backend/src/infrastructure/taskiq/email.py",
-                "backend/tests/unit/infrastructure/taskiq/test_email.py",
+                "server/api/src/infrastructure/taskiq/email.py",
+                "server/api/tests/unit/infrastructure/taskiq/test_email.py",
             ),
         },
     ),
@@ -176,7 +215,10 @@ COPY_EXCLUDES = (
     ".git",
     ".venv",
     ".env",
-    "bp-and-fastro",
+    "agent",
+    "web",
+    "node_modules",
+    "data",
     "site",
     "__pycache__",
     ".mypy_cache",
@@ -221,6 +263,16 @@ def _wiring_settings(chosen: set[str]) -> str:
             "APIKeySettings",
         ),
         (
+            "nexus",
+            "from ..modules.sandbox.settings import SandboxSettings",
+            "SandboxSettings",
+        ),
+        (
+            "voice",
+            "from ..modules.voice.settings import VoiceSettings",
+            "VoiceSettings",
+        ),
+        (
             "admin",
             "from ..interfaces.admin.settings import SQLAdminSettings",
             "SQLAdminSettings",
@@ -262,7 +314,7 @@ def _wiring_app(chosen: set[str]) -> str:
         "",
         "from ..infrastructure.composition import Lifecycle, RouterMount",
     ]
-    root_routers = "()"
+    root_routers: list[str] = []
     throttle = "()"
     lifecycles: list[str] = []
     installers: list[str] = []
@@ -281,7 +333,7 @@ def _wiring_app(chosen: set[str]) -> str:
             "from ..modules.user.routes import router as users_router",
         ]
         user_mounts.append('RouterMount(users_router, "/users", throttled=True)')
-        root_routers = "accounts_root_routers"
+        root_routers.append("*accounts_root_routers")
         lifecycles.append("accounts_lifecycle")
         installers.append("accounts_install")
         docs_guard = "get_current_superuser"
@@ -304,6 +356,36 @@ def _wiring_app(chosen: set[str]) -> str:
         collection_mounts.append('RouterMount(rate_limits_router, "/rate-limits", throttled=True)')
     if "accounts" in chosen:
         collection_mounts.append('RouterMount(auth_router, "/auth", throttled=False)')
+    if "nexus" in chosen:
+        imports.append("from ..modules.project.routes import router as projects_router")
+        collection_mounts.append('RouterMount(projects_router, "/projects", throttled=True)')
+        imports.append("from ..modules.conversation.routes import router as conversation_router")
+        imports.append("from ..modules.preferences.install import install as preferences_install")
+        imports.append("from ..modules.preferences.routes import router as preferences_router")
+        imports.append("from ..modules.mcp.routes import router as mcp_router")
+        imports.append("from ..modules.model.routes import router as model_router")
+        imports.append("from ..modules.skill.routes import router as skill_router")
+        imports.append("from ..modules.schedule.routes import router as schedule_router")
+        imports.append("from ..modules.sandbox.profile_routes import router as sandbox_profile_router")
+        installers.append("preferences_install")
+        imports.append("from ..modules.gateway.routes import lifecycle as gateway_lifecycle")
+        imports.append("from ..modules.gateway.routes import router as gateway_router")
+        lifecycles.append("gateway_lifecycle")
+        root_routers.extend(
+            [
+                "preferences_router",
+                "mcp_router",
+                "skill_router",
+                "schedule_router",
+                "sandbox_profile_router",
+                "model_router",
+                "conversation_router",
+                "gateway_router",
+            ]
+        )
+    if {"voice", "accounts"} <= chosen:
+        imports.append("from ..modules.voice.routes import router as voice_router")
+        root_routers.append("voice_router")
     if "api_keys" in chosen:
         imports.append("from ..modules.api_keys.install import install as api_keys_install")
         imports.append("from ..modules.api_keys.routes import router as api_keys_router")
@@ -337,7 +419,7 @@ def _wiring_app(chosen: set[str]) -> str:
         '"""The composition root: what the app mounts, starts and installs."""\n\n'
         + "\n".join(imports)
         + f"\n\nROUTER_MOUNTS: tuple[RouterMount, ...] = {tuple_of(mounts)}\n"
-        f"ROOT_ROUTERS: tuple[APIRouter, ...] = {root_routers}\n"
+        f"ROOT_ROUTERS: tuple[APIRouter, ...] = {tuple_of(root_routers)}\n"
         f"API_THROTTLE: tuple[Any, ...] = {throttle}\n"
         f"LIFECYCLES: tuple[Lifecycle, ...] = {tuple_of(lifecycles)}\n"
         f"INSTALLERS: tuple[Callable[[FastAPI], None], ...] = {tuple_of(installers)}\n"
@@ -404,6 +486,8 @@ def _wiring_tasks(chosen: set[str]) -> str:
     declared = [
         ("accounts", "src.infrastructure.taskiq.email"),
         ("api_keys", "src.modules.api_keys.tasks"),
+        ("nexus", "src.modules.conversation.tasks"),
+        ("nexus", "src.modules.schedule.tasks"),
     ]
     registered = tuple(module for feature, module in declared if {feature, "taskiq"} <= chosen)
     modules = repr(registered) if registered else "()"
@@ -556,6 +640,10 @@ def build(preset: str, into: Path) -> Path:
     project = into / preset
     copy_repository(REPO, project)
 
+    # Each preset generates its own baseline against the models it kept.
+    for revision in (project / "server/api/migrations/versions").glob("*.py"):
+        revision.unlink()
+
     for name, feature in FEATURES.items():
         if name in chosen:
             for partner, paths in feature.combination_paths.items():
@@ -569,19 +657,19 @@ def build(preset: str, into: Path) -> Path:
             for path in paths:
                 _remove(project / path)
 
-    (project / "backend/src/wiring/settings.py").write_text(_wiring_settings(chosen))
-    (project / "backend/src/wiring/app.py").write_text(_wiring_app(chosen))
-    (project / "backend/src/wiring/hooks.py").write_text(_wiring_hooks(chosen))
-    (project / "backend/src/wiring/email.py").write_text(_wiring_email(chosen))
-    (project / "backend/src/wiring/tasks.py").write_text(_wiring_tasks(chosen))
-    (project / "backend/src/wiring/tables.py").write_text(_wiring_tables(chosen))
-    (project / "backend/src/wiring/transports.py").write_text(_wiring_transports(chosen))
-    (project / "backend/src/wiring/cache.py").write_text(_wiring_cache(chosen))
-    (project / "backend/src/wiring/models.py").write_text(_wiring_models(chosen))
+    (project / "server/api/src/wiring/settings.py").write_text(_wiring_settings(chosen))
+    (project / "server/api/src/wiring/app.py").write_text(_wiring_app(chosen))
+    (project / "server/api/src/wiring/hooks.py").write_text(_wiring_hooks(chosen))
+    (project / "server/api/src/wiring/email.py").write_text(_wiring_email(chosen))
+    (project / "server/api/src/wiring/tasks.py").write_text(_wiring_tasks(chosen))
+    (project / "server/api/src/wiring/tables.py").write_text(_wiring_tables(chosen))
+    (project / "server/api/src/wiring/transports.py").write_text(_wiring_transports(chosen))
+    (project / "server/api/src/wiring/cache.py").write_text(_wiring_cache(chosen))
+    (project / "server/api/src/wiring/models.py").write_text(_wiring_models(chosen))
     if "admin" in chosen:
-        (project / "backend/src/wiring/admin.py").write_text(_wiring_admin(chosen))
-    (project / "backend/scripts/seeders.py").write_text(_seeders(chosen))
-    (project / "backend/tests/wiring.py").write_text(_tests_wiring(chosen))
+        (project / "server/api/src/wiring/admin.py").write_text(_wiring_admin(chosen))
+    (project / "server/api/scripts/seeders.py").write_text(_seeders(chosen))
+    (project / "server/api/tests/wiring.py").write_text(_tests_wiring(chosen))
 
     _format(project)
 
@@ -594,12 +682,12 @@ def _format(project: Path) -> None:
     for command in (["--fix", "-q"], ["--select", "I", "--fix", "-q"]):
         subprocess.run(
             [sys.executable, "-m", "ruff", "check", *command, *generated],
-            cwd=project / "backend",
+            cwd=project / "server/api",
             capture_output=True,
         )
     subprocess.run(
         [sys.executable, "-m", "ruff", "format", "-q", *generated],
-        cwd=project / "backend",
+        cwd=project / "server/api",
         capture_output=True,
     )
 
@@ -744,7 +832,7 @@ def check(project: Path, python: Path) -> list[Result]:
     autogenerates this project's baseline against the models it kept and applies it to
     an empty database.
     """
-    backend = project / "backend"
+    backend = project / "server/api"
     environment = {
         "PATH": "/usr/bin:/bin",
         "PYTHONPATH": str(backend),
@@ -753,13 +841,27 @@ def check(project: Path, python: Path) -> list[Result]:
         "SESSION_BACKEND": "memory",
         "RATE_LIMITER_BACKEND": "memory",
         "HOME": str(Path.home()),
+        **{name: value for name, value in os.environ.items() if name.startswith(("NEXUS_TEST_", "DOCKER_"))},
     }
     quiet = "import warnings, logging; warnings.simplefilter('ignore'); logging.disable(50); "
     steps = [
         ("app imports", [str(python), "-c", quiet + "import src.interfaces.main"]),
         ("every module imports", [str(python), "-c", quiet + _IMPORT_EVERY_MODULE]),
         ("ruff", [str(python), "-m", "ruff", "check", "src", "tests"]),
-        ("mypy", [str(python), "-m", "mypy", "src", "scripts", "migrations", "tests", "--config-file", "pyproject.toml"]),
+        (
+            "mypy",
+            [
+                str(python),
+                "-m",
+                "mypy",
+                "src",
+                "scripts",
+                "migrations",
+                "tests",
+                "--config-file",
+                "pyproject.toml",
+            ],
+        ),
         ("tests", [str(python), "-m", "pytest", "tests", "-q", "-p", "no:randomly"]),
         ("migrations", [str(python), "-c", _MIGRATION_BASELINE]),
     ]
@@ -774,7 +876,12 @@ def check(project: Path, python: Path) -> list[Result]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("presets", nargs="*", metavar="PRESET", help=f"one or more of: {', '.join(PRESETS)}")
+    parser.add_argument(
+        "presets",
+        nargs="*",
+        metavar="PRESET",
+        help=f"one or more of: {', '.join(PRESETS)}",
+    )
     parser.add_argument("--keep", action="store_true", help="leave the scratch copies on disk")
     arguments = parser.parse_args()
 

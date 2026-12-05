@@ -1,0 +1,10 @@
+{
+  "name": "Nexus",
+  "short_name": "Nexus",
+  "description": "Coding agents in per-conversation sandboxes.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "categories": ["productivity"],
+  "icons": [{ "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

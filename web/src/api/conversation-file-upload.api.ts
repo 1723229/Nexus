@@ -1,0 +1,148 @@
+import { assertActiveEnvironment } from "#/utils/assert-active-environment";
+import { FileClient } from "@nexus/client/clients";
+import { RUNTIME_RECOVERY_TIMEOUT_MS } from "#/api/agent-server-config";
+import { getAgentServerClientOptions } from "#/api/agent-server-client-options";
+import { getActiveBackend } from "#/api/backend-registry/active-store";
+import type { AppConversation } from "#/api/conversation-service/agent-server-conversation-service.types";
+import type { FileUploadSuccessResponse } from "#/api/nexus.types";
+import {
+  buildWorkspaceUploadPath,
+  getSafeUploadFileName,
+  resolveConversationUploadWorkingDir,
+} from "#/api/workspace-upload-path";
+
+const FILE_UPLOAD_CONCURRENCY = 5;
+
+export interface ConversationRuntimeContext {
+  conversationUrl: string | null;
+  sessionApiKey: string | null;
+}
+
+/**
+ * Resolve the sandbox runtime URL + session key needed for file upload and
+ * send-event calls. Cloud conversations only exist on the provisioned runtime,
+ * not on the bundled local agent-server.
+ */
+export async function resolveConversationRuntime(
+  conversationId: string,
+  currentConversation?: AppConversation | null,
+): Promise<ConversationRuntimeContext> {
+  if (
+    currentConversation?.id === conversationId &&
+    currentConversation.conversation_url?.trim() &&
+    currentConversation.session_api_key?.trim()
+  ) {
+    return {
+      conversationUrl: currentConversation.conversation_url.trim(),
+      sessionApiKey: currentConversation.session_api_key.trim(),
+    };
+  }
+
+  return { conversationUrl: null, sessionApiKey: null };
+}
+
+/**
+ * Upload attachments into the conversation workspace. Local conversations use
+ * the bundled agent-server; cloud conversations target the provisioned runtime.
+ */
+export async function uploadFilesToConversation(
+  conversationId: string,
+  files: File[],
+  currentConversation?: AppConversation | null,
+): Promise<FileUploadSuccessResponse> {
+  const environment = getActiveBackend();
+  const runtime = await resolveConversationRuntime(
+    conversationId,
+    currentConversation,
+  );
+  assertActiveEnvironment(environment);
+
+  const sessionApiKey =
+    currentConversation?.id === conversationId
+      ? (currentConversation.session_api_key ?? runtime.sessionApiKey)
+      : runtime.sessionApiKey;
+  const conversationUrl =
+    currentConversation?.id === conversationId
+      ? (currentConversation.conversation_url ?? runtime.conversationUrl)
+      : runtime.conversationUrl;
+
+  const workingDir = await resolveConversationUploadWorkingDir(
+    conversationId,
+    currentConversation,
+  );
+  assertActiveEnvironment(environment);
+  return uploadFilesToRuntime({
+    conversationId,
+    files,
+    workingDir,
+    conversationUrl,
+    sessionApiKey,
+    managed:
+      currentConversation?.id === conversationId &&
+      currentConversation.runtime_managed === true,
+  });
+}
+
+async function uploadFilesToRuntime(options: {
+  conversationId: string;
+  files: File[];
+  workingDir: string;
+  conversationUrl: string | null;
+  sessionApiKey: string | null;
+  managed: boolean;
+}): Promise<FileUploadSuccessResponse> {
+  const { files, workingDir, conversationUrl, sessionApiKey } = options;
+  const environment = getActiveBackend();
+  const client = new FileClient({
+    ...getAgentServerClientOptions({
+      conversationId: options.conversationId,
+      conversationUrl,
+      sessionApiKey,
+      workingDir,
+      timeout: options.managed ? RUNTIME_RECOVERY_TIMEOUT_MS : undefined,
+    }),
+    scopedRoutes: options.managed,
+  });
+
+  const uploadFile = async (file: File) => {
+    try {
+      const safeName = getSafeUploadFileName(file.name);
+      // @spec WUP-001 — Build an absolute upload path that's anchored against
+      // the agent-server's home dir (when `workingDir` is relative) instead
+      // of the filesystem root. Without this, default conversations whose
+      // working_dir is `workspace/project/<hex>` (relative) land at
+      // `/workspace/project/<hex>/...` on the agent-server, which on macOS
+      // and fresh containers is a read-only mount.
+      const uploadPath = await buildWorkspaceUploadPath(file.name, workingDir, {
+        conversationUrl,
+        sessionApiKey,
+      });
+      assertActiveEnvironment(environment);
+      await client.uploadFile(file, uploadPath);
+      return { uploadedFile: safeName, skippedFile: null };
+    } catch (error) {
+      return {
+        uploadedFile: null,
+        skippedFile: {
+          name: file.name,
+          reason: error instanceof Error ? error.message : "Upload failed",
+        },
+      };
+    }
+  };
+
+  const results: Awaited<ReturnType<typeof uploadFile>>[] = [];
+  for (let index = 0; index < files.length; index += FILE_UPLOAD_CONCURRENCY) {
+    const batch = files.slice(index, index + FILE_UPLOAD_CONCURRENCY);
+    results.push(...(await Promise.all(batch.map(uploadFile))));
+  }
+
+  return {
+    uploaded_files: results.flatMap((result) =>
+      result.uploadedFile ? [result.uploadedFile] : [],
+    ),
+    skipped_files: results.flatMap((result) =>
+      result.skippedFile ? [result.skippedFile] : [],
+    ),
+  };
+}

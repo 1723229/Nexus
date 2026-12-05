@@ -15,28 +15,22 @@ jobs:
         uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
-          cache-dependency-glob: uv.lock
+          cache-dependency-glob: server/uv.lock
 
       - name: Set up Python
-        run: uv python install 3.11
+        run: uv python install 3.12
 
       - name: Sync workspace
-        run: uv sync --all-packages --all-extras --locked --python 3.11
+        run: cd server && uv sync --all-packages --all-extras --locked --python 3.12
 
-      - name: Mypy (backend)
-        run: cd backend && uv run --no-sync mypy src scripts migrations tests --config-file pyproject.toml
-        env:
-          ENVIRONMENT: local
-          SECRET_KEY: test-secret-key-for-testing-only
-
-      - name: Mypy (cli)
-        run: cd cli && uv run --no-sync mypy -p cli
+      - name: Mypy (api)
+        run: cd server/api && uv run --no-sync mypy src scripts migrations tests --config-file pyproject.toml
         env:
           ENVIRONMENT: local
           SECRET_KEY: test-secret-key-for-testing-only
 
       - name: Mypy (tools)
-        run: uv run --no-sync mypy tools
+        run: cd server && uv run --no-sync mypy ../tools
         env:
           ENVIRONMENT: local
           SECRET_KEY: test-secret-key-for-testing-only

@@ -1,0 +1,531 @@
+import { SettingsClient } from "@nexus/client/clients";
+import type { MCPConfigPatch, MCPServer, MCPServerPatch } from "@nexus/client";
+import { DEFAULT_SETTINGS } from "#/services/settings";
+import { Settings, SettingsSchema, SettingsValue } from "#/types/settings";
+import { getActiveBackend } from "../backend-registry/active-store";
+import {
+  getAgentServerClientOptions,
+  type AgentServerClientOptions,
+} from "../agent-server-client-options";
+import { withRetry } from "../with-retry";
+
+/**
+ * Fields the agent-server stores under `misc_settings.app_preferences` (see
+ * SDK `nexus.sdk.settings.AppPreferences`). Mirrored here as a flat
+ * partial of Settings so the rest of the frontend can keep treating them as
+ * top-level keys (`settings.language`, `settings.disabled_skills`, …).
+ */
+export const APP_PREFERENCE_FIELDS = [
+  "language",
+  "user_consents_to_analytics",
+  "enable_sound_notifications",
+  "git_user_name",
+  "git_user_email",
+  "title_llm_profile",
+  "disabled_skills",
+  "enabled_skills",
+  "run_router_at_conversation_start",
+  "workspace_file_discovery",
+  "home_pinned_automations",
+  "default_profile_migrated",
+] as const;
+
+export type AppPreferenceField = (typeof APP_PREFERENCE_FIELDS)[number];
+
+export type AppPreferences = Partial<Pick<Settings, AppPreferenceField>>;
+
+/**
+ * Container for frontend-owned settings the agent doesn't interpret.
+ * Mirrors the SDK `MiscSettings` model introduced in agent-server 1.27.
+ *
+ * Single nested category today (`app_preferences`). Adding a future
+ * category (e.g. `ui_preferences`) is a non-breaking change for the wire
+ * shape — it just adds another optional sibling here.
+ */
+export interface MiscSettings {
+  app_preferences?: AppPreferences;
+}
+
+/**
+ * Response from GET /api/settings
+ * Mirrors the SettingsResponse model in the agent server.
+ */
+export interface SettingsApiResponse {
+  agent_settings: Record<string, SettingsValue>;
+  conversation_settings: Record<string, SettingsValue>;
+  llm_api_key_is_set: boolean;
+  /**
+   * Frontend-owned settings the agent does not interpret (currently just
+   * `app_preferences`). Added in agent-server 1.27; earlier servers omit
+   * the field entirely, in which case the frontend falls back to defaults.
+   */
+  misc_settings?: MiscSettings;
+}
+
+/**
+ * Request payload for PATCH /api/settings.
+ *
+ * `misc_settings_diff` is deep-merged into the persisted `misc_settings`
+ * block, matching the semantics of `agent_settings_diff` /
+ * `conversation_settings_diff`. A partial diff like
+ * `{ app_preferences: { language: "fr" } }` updates only `language` and
+ * leaves every other `app_preferences` field alone. Lists
+ * (`disabled_skills`, `enabled_skills`) are replaced wholesale rather than
+ * merged.
+ */
+export interface SettingsUpdateRequest {
+  agent_settings_diff?: Record<string, SettingsValue>;
+  conversation_settings_diff?: Record<string, SettingsValue>;
+  misc_settings_diff?: MiscSettings;
+  // Permit additional keys so this stays assignable to the underlying
+  // typescript-client SDK type, which uses `[key: string]: unknown` for
+  // forward compatibility.
+  [key: string]: unknown;
+}
+
+const APP_PREFERENCE_FIELD_SET: ReadonlySet<string> = new Set(
+  APP_PREFERENCE_FIELDS,
+);
+
+const isAppPreferenceField = (key: string): key is AppPreferenceField =>
+  APP_PREFERENCE_FIELD_SET.has(key);
+
+/**
+ * Split known app-preference keys out of a save payload so callers can
+ * route them through `misc_settings_diff.app_preferences` (local) or as
+ * flat top-level keys (cloud), while the remaining fields flow into the
+ * `agent_settings_diff` / `conversation_settings_diff` branches.
+ */
+const extractAppPreferences = (
+  input: Record<string, unknown>,
+): { extracted: AppPreferences; rest: Record<string, unknown> } => {
+  const extracted: AppPreferences = {};
+  const rest: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(input)) {
+    if (isAppPreferenceField(key)) {
+      (extracted as Record<string, unknown>)[key] = value;
+    } else {
+      rest[key] = value;
+    }
+  }
+  return { extracted, rest };
+};
+
+/**
+ * Secret exposure mode for X-Expose-Secrets header.
+ *
+ * - undefined: Returns redacted secrets ("**********")
+ * - "encrypted": Returns cipher-encrypted values (safe for frontend to round-trip)
+ * - "plaintext": Returns raw secret values (backend use only!)
+ */
+export type ExposeSecretsMode = "encrypted" | "plaintext" | undefined;
+
+const deepClone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
+const mergeRecords = (
+  base: Record<string, SettingsValue> | null | undefined,
+  next: Record<string, SettingsValue> | null | undefined,
+) => ({ ...(base ?? {}), ...(next ?? {}) });
+
+const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+
+type SettingsExposureMode = "redacted" | "encrypted";
+
+interface SettingsCacheEntry {
+  backendId: string;
+  connectionRevision: number;
+  exposureMode: SettingsExposureMode;
+  response: SettingsApiResponse;
+  fetchedAt: number;
+}
+
+/**
+ * Local settings are owned by a specific backend connection and exposure
+ * mode. Keeping that identity in the cache prevents one backend (or its
+ * encrypted conversation payload) from being reused for another.
+ */
+const settingsCache = new Map<string, SettingsCacheEntry>();
+
+const getSettingsCacheKey = (
+  backendId: string,
+  connectionRevision: number,
+  exposureMode: SettingsExposureMode,
+) => JSON.stringify([backendId, connectionRevision, exposureMode]);
+
+const readCachedSettings = (
+  backendId: string,
+  connectionRevision: number,
+  exposureMode: SettingsExposureMode,
+): SettingsApiResponse | null => {
+  const key = getSettingsCacheKey(backendId, connectionRevision, exposureMode);
+  const entry = settingsCache.get(key);
+  if (!entry) return null;
+
+  if (Date.now() - entry.fetchedAt >= CACHE_TTL_MS) {
+    settingsCache.delete(key);
+    return null;
+  }
+
+  return entry.response;
+};
+
+const cacheSettings = (
+  backendId: string,
+  connectionRevision: number,
+  exposureMode: SettingsExposureMode,
+  response: SettingsApiResponse,
+) => {
+  // A connection revision replaces every cached representation for the prior
+  // connection, so repeated host/API-key edits do not retain old revisions.
+  settingsCache.forEach((entry, key) => {
+    if (
+      entry.backendId === backendId &&
+      entry.connectionRevision !== connectionRevision
+    ) {
+      settingsCache.delete(key);
+    }
+  });
+
+  settingsCache.set(
+    getSettingsCacheKey(backendId, connectionRevision, exposureMode),
+    {
+      backendId,
+      connectionRevision,
+      exposureMode,
+      response,
+      fetchedAt: Date.now(),
+    },
+  );
+};
+
+const clearCache = () => {
+  settingsCache.clear();
+};
+
+/**
+ * Transform API response into Settings object with derived fields.
+ */
+const transformApiResponse = (
+  response: SettingsApiResponse,
+): Partial<Settings> => {
+  const agentSettings = response.agent_settings ?? {};
+  const conversationSettings = response.conversation_settings ?? {};
+
+  const partial: Partial<Settings> = {
+    agent_settings: agentSettings,
+    conversation_settings: conversationSettings,
+    llm_api_key_set: response.llm_api_key_is_set,
+  };
+
+  // App-level user preferences come back nested under
+  // `misc_settings.app_preferences` from the local agent-server (added in
+  // 1.27, restructured into the `misc_settings` container in the follow-up
+  // refactor). Hoist them onto the flat Settings shape the rest of the
+  // frontend already speaks. Older servers omit the `misc_settings` field
+  // entirely; the migration helper invoked from `getSettings` promotes any
+  // leftover localStorage values to the server on first run, so the omitted
+  // case just falls back to defaults.
+  const prefs = response.misc_settings?.app_preferences;
+  if (prefs) {
+    for (const key of APP_PREFERENCE_FIELDS) {
+      const value = prefs[key];
+      if (value !== undefined) {
+        (partial as Record<string, unknown>)[key] = value;
+      }
+    }
+  }
+
+  return partial;
+};
+
+/**
+ * Sync derived settings fields from agent_settings and conversation_settings.
+ * This ensures backward compatibility with code that reads top-level fields.
+ */
+const syncDerivedSettings = (settings: Partial<Settings>): Settings => {
+  const agentSettings = mergeRecords(
+    DEFAULT_SETTINGS.agent_settings ?? {},
+    settings.agent_settings ?? {},
+  );
+  const conversationSettings = mergeRecords(
+    DEFAULT_SETTINGS.conversation_settings ?? {},
+    settings.conversation_settings ?? {},
+  );
+
+  const merged = {
+    ...deepClone(DEFAULT_SETTINGS),
+    ...settings,
+    provider_tokens_set: {
+      ...(DEFAULT_SETTINGS.provider_tokens_set ?? {}),
+      ...(settings.provider_tokens_set ?? {}),
+    },
+    agent_settings: agentSettings,
+    conversation_settings: conversationSettings,
+  } as Settings;
+
+  const llm = agentSettings.llm as Record<string, SettingsValue> | undefined;
+  const condenser = agentSettings.condenser as
+    Record<string, SettingsValue> | undefined;
+
+  if (typeof agentSettings.agent === "string") {
+    merged.agent = agentSettings.agent;
+  }
+  if (typeof llm?.model === "string" && llm.model.length > 0) {
+    merged.llm_model = llm.model;
+  }
+  if (typeof llm?.base_url === "string") {
+    merged.llm_base_url = llm.base_url;
+  }
+  // Note: api_key may be redacted ("**********") when fetched without expose header
+  // We don't sync it to top-level llm_api_key to avoid overwriting with redacted value
+  if (typeof condenser?.enabled === "boolean") {
+    merged.enable_default_condenser = condenser.enabled;
+  }
+  if (typeof condenser?.max_size === "number") {
+    merged.condenser_max_size = condenser.max_size;
+  }
+  if (typeof conversationSettings.confirmation_mode === "boolean") {
+    merged.confirmation_mode = conversationSettings.confirmation_mode;
+  }
+  if (
+    typeof conversationSettings.security_analyzer === "string" ||
+    conversationSettings.security_analyzer === null
+  ) {
+    merged.security_analyzer = conversationSettings.security_analyzer as
+      string | null;
+  }
+  if (typeof conversationSettings.max_iterations === "number") {
+    merged.max_iterations = conversationSettings.max_iterations;
+  }
+
+  merged.search_api_key_set = !!merged.search_api_key;
+
+  return merged;
+};
+
+class SettingsService {
+  /**
+   * Fetch settings from the agent server API with retry logic.
+   *
+   * @param exposeSecrets - Controls how secrets are returned:
+   *   - undefined: Secrets are redacted ("**********") - safe for display
+   *   - "encrypted": Secrets are cipher-encrypted - safe for round-trip to start conversation
+   *   - "plaintext": Raw secrets - DO NOT USE from frontend
+   */
+  static async fetchSettingsFromApi(
+    exposeSecrets?: ExposeSecretsMode,
+    clientOptions: AgentServerClientOptions = getAgentServerClientOptions(),
+  ): Promise<SettingsApiResponse> {
+    return withRetry(() =>
+      new SettingsClient(clientOptions).getSettings({
+        exposeSecrets,
+      }),
+    ) as Promise<SettingsApiResponse>;
+  }
+
+  /**
+   * Get settings for display (secrets are redacted).
+   * Uses in-memory cache for performance.
+   */
+  static async getSettings(): Promise<Settings> {
+    const backend = getActiveBackend().backend;
+    const connectionRevision = backend.connectionRevision ?? 0;
+    const cached = readCachedSettings(
+      backend.id,
+      connectionRevision,
+      "redacted",
+    );
+    if (cached) {
+      return syncDerivedSettings(transformApiResponse(cached));
+    }
+
+    try {
+      const clientOptions = getAgentServerClientOptions();
+      const response = await this.fetchSettingsFromApi(
+        undefined,
+        clientOptions,
+      );
+      cacheSettings(backend.id, connectionRevision, "redacted", response);
+      return syncDerivedSettings(transformApiResponse(response));
+    } catch (error) {
+      // If API fails, return defaults
+      console.warn("Failed to fetch settings from API, using defaults:", error);
+      return syncDerivedSettings({});
+    }
+  }
+
+  /**
+   * Get settings with encrypted secrets for starting conversations.
+   * The encrypted secrets can be passed to the start conversation API
+   * with secrets_encrypted=true for server-side decryption.
+   *
+   * @throws Error if encrypted settings cannot be fetched - conversations
+   *   should not start with broken/redacted credentials.
+   */
+  static async getSettingsForConversation(): Promise<{
+    agentSettings: Record<string, SettingsValue>;
+    conversationSettings: Record<string, SettingsValue>;
+    secretsEncrypted: boolean;
+  }> {
+    const backend = getActiveBackend().backend;
+    const connectionRevision = backend.connectionRevision ?? 0;
+    const clientOptions = getAgentServerClientOptions();
+    const cached = readCachedSettings(
+      backend.id,
+      connectionRevision,
+      "encrypted",
+    );
+    if (cached) {
+      return {
+        agentSettings: cached.agent_settings,
+        conversationSettings: cached.conversation_settings,
+        secretsEncrypted: true,
+      };
+    }
+
+    // Fetch encrypted settings - this MUST succeed for conversations to work.
+    // Do not fall back to redacted settings as that would cause auth failures.
+    const response = await this.fetchSettingsFromApi(
+      "encrypted",
+      clientOptions,
+    );
+    cacheSettings(backend.id, connectionRevision, "encrypted", response);
+    return {
+      agentSettings: response.agent_settings,
+      conversationSettings: response.conversation_settings,
+      secretsEncrypted: true,
+    };
+  }
+
+  static async getSettingsSchema(): Promise<SettingsSchema> {
+    return (await new SettingsClient(
+      getAgentServerClientOptions(),
+    ).getAgentSchema()) as SettingsSchema;
+  }
+
+  static async getConversationSettingsSchema(): Promise<SettingsSchema> {
+    return (await new SettingsClient(
+      getAgentServerClientOptions(),
+    ).getConversationSchema()) as SettingsSchema;
+  }
+
+  /**
+   * Apply one name-keyed MCP merge patch: exactly one PATCH (the
+   * agent-server deep-merges `mcp_config`).
+   */
+  static async patchMcpConfig(patch: MCPConfigPatch): Promise<boolean> {
+    await withRetry(() =>
+      new SettingsClient(getAgentServerClientOptions()).updateSettings({
+        agent_settings_diff: { mcp_config: patch },
+      }),
+    );
+    clearCache();
+    return true;
+  }
+
+  static async patchMcpServer(
+    settingsKey: string,
+    patch: MCPServerPatch,
+  ): Promise<boolean> {
+    await withRetry(() =>
+      new SettingsClient(getAgentServerClientOptions()).patchMcpServer(
+        settingsKey,
+        patch,
+      ),
+    );
+    clearCache();
+    return true;
+  }
+
+  static async createMcpServer(
+    settingsKey: string,
+    server: MCPServer,
+  ): Promise<boolean> {
+    await withRetry(() =>
+      new SettingsClient(getAgentServerClientOptions()).createMcpServer(
+        settingsKey,
+        server,
+      ),
+    );
+    clearCache();
+    return true;
+  }
+
+  static async deleteMcpServer(settingsKey: string): Promise<boolean> {
+    await withRetry(() =>
+      new SettingsClient(getAgentServerClientOptions()).deleteMcpServer(
+        settingsKey,
+      ),
+    );
+    clearCache();
+    return true;
+  }
+
+  /**
+   * Save settings to the agent server API.
+   * Uses PATCH for incremental updates.
+   */
+  static async saveSettings(
+    settings: Partial<Settings> & Record<string, unknown>,
+  ): Promise<boolean> {
+    // Split app-level user-preference fields (language, git identity, sound
+    // notifications, analytics consent, disabled_skills) off and route them
+    // through `misc_settings_diff.app_preferences`, where the agent-server
+    // stores them under `PersistedSettings.misc_settings.app_preferences`.
+    const { extracted: appPreferences, rest } = extractAppPreferences(
+      settings as Record<string, unknown>,
+    );
+    const hasAppPreferences = Object.keys(appPreferences).length > 0;
+
+    const payload: SettingsUpdateRequest = {};
+
+    // Extract agent_settings_diff
+    const agentSettingsDiff = rest.agent_settings_diff as
+      Record<string, SettingsValue> | undefined;
+    if (agentSettingsDiff && Object.keys(agentSettingsDiff).length > 0) {
+      payload.agent_settings_diff = agentSettingsDiff;
+    }
+
+    // Extract conversation_settings_diff
+    const conversationSettingsDiff = rest.conversation_settings_diff as
+      Record<string, SettingsValue> | undefined;
+    if (
+      conversationSettingsDiff &&
+      Object.keys(conversationSettingsDiff).length > 0
+    ) {
+      payload.conversation_settings_diff = conversationSettingsDiff;
+    }
+
+    if (hasAppPreferences) {
+      payload.misc_settings_diff = { app_preferences: appPreferences };
+    }
+
+    // PATCH /api/settings requires at least one of the three diff fields.
+    // Skip the request entirely if nothing changed.
+    const hasDiffs =
+      !!payload.agent_settings_diff ||
+      !!payload.conversation_settings_diff ||
+      !!payload.misc_settings_diff;
+    if (!hasDiffs) {
+      return true;
+    }
+    await withRetry(() =>
+      new SettingsClient(getAgentServerClientOptions()).updateSettings(payload),
+    );
+
+    // Invalidate cache after successful save
+    clearCache();
+
+    return true;
+  }
+
+  /**
+   * Invalidate the settings cache.
+   * Call this when settings may have changed externally.
+   */
+  static invalidateCache(): void {
+    clearCache();
+  }
+}
+
+export default SettingsService;

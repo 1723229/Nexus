@@ -6,6 +6,75 @@ permissions:
   contents: read
 
 jobs:
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm run make-i18n
+      - run: npm run typecheck
+      - run: npm test -- --maxWorkers=3
+      - run: npm run build
+      - name: Verify the browser suite is discoverable
+        run: npm run test:e2e -- --list
+
+  web-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      WEB_BASE_URL: http://127.0.0.1:8080
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Start the isolated test deployment
+        working-directory: deploy
+        run: |
+          bash script/init.sh
+          docker compose up -d --build
+      - name: Provision browser test accounts
+        working-directory: deploy
+        run: |
+          export ADMIN_NAME='Browser Test Admin' ADMIN_EMAIL=ci-admin@example.com ADMIN_USERNAME=ci_admin
+          export ADMIN_PASSWORD="Ci-9!$(openssl rand -hex 16)"
+          export USER_PASSWORD="Ci-9!$(openssl rand -hex 16)"
+          echo "::add-mask::$ADMIN_PASSWORD"
+          echo "::add-mask::$USER_PASSWORD"
+          curl -fsS --retry 15 --retry-delay 2 "$WEB_BASE_URL/api/v1/auth/check-auth" >/dev/null
+          bash script/create-admin.sh
+          node --input-type=module <<'JS'
+          const response = await fetch(`${process.env.WEB_BASE_URL}/api/v1/users/`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: 'Browser Test User', username: 'ci_user', email: 'ci-user@example.com', password: process.env.USER_PASSWORD }),
+          });
+          if (response.status !== 201) throw new Error(`Test registration returned ${response.status}`);
+          JS
+          {
+            printf 'NEXUS_E2E_ADMIN_USERNAME=%s\nNEXUS_E2E_ADMIN_PASSWORD=%s\n' "$ADMIN_USERNAME" "$ADMIN_PASSWORD"
+            printf 'NEXUS_E2E_USER_USERNAME=ci_user\nNEXUS_E2E_USER_PASSWORD=%s\n' "$USER_PASSWORD"
+          } >> "$GITHUB_ENV"
+      - name: Run Chromium layout regressions
+        working-directory: web
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium
+          npm run test:e2e -- e2e/visual-layout.spec.ts
+      - name: Stop the test deployment
+        if: always()
+        working-directory: deploy
+        run: docker compose down
+
   tests:
     runs-on: ubuntu-latest
     steps:
@@ -15,24 +84,21 @@ jobs:
         uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
-          cache-dependency-glob: uv.lock
+          cache-dependency-glob: server/uv.lock
 
       - name: Set up Python
-        run: uv python install 3.11
+        run: uv python install 3.12
 
       - name: Sync workspace
-        run: uv sync --all-packages --all-extras --locked --python 3.11
+        run: cd server && uv sync --all-packages --all-extras --locked --python 3.12
 
-      - name: Pytest (backend)
+      - name: Pytest (api)
         # --no-sync skips uv run's implicit sync: the step above already installed
         # every member and extra, and skipping it keeps each step from re-resolving.
-        run: cd backend && uv run --no-sync pytest
+        run: cd server/api && uv run --no-sync pytest
         env:
           ENVIRONMENT: local
           SECRET_KEY: test-secret-key-for-testing-only
-
-      - name: Pytest (cli)
-        run: cd cli && uv run --no-sync pytest
 
   removal-drills:
     runs-on: ubuntu-latest
@@ -56,16 +122,16 @@ jobs:
         uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
-          cache-dependency-glob: uv.lock
+          cache-dependency-glob: server/uv.lock
 
       - name: Set up Python
-        run: uv python install 3.11
+        run: uv python install 3.12
 
       - name: Sync workspace
-        run: uv sync --all-packages --all-extras --locked --python 3.11
+        run: cd server && uv sync --all-packages --all-extras --locked --python 3.12
 
       - name: Removal drill
-        run: uv run --no-sync python tools/removal_drill.py ${{ matrix.preset }}
+        run: cd server && uv run --no-sync python ../tools/removal_drill.py ${{ matrix.preset }}
         env:
           ENVIRONMENT: local
           SECRET_KEY: test-secret-key-for-testing-only

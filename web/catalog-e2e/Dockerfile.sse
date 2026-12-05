@@ -1,0 +1,7 @@
+FROM node:24-alpine
+WORKDIR /srv/everything
+RUN npm install --no-audit --no-fund @modelcontextprotocol/server-everything@2.4.0 express@5
+COPY everything-sse.mjs ./
+USER node
+EXPOSE 3001
+CMD ["node", "everything-sse.mjs"]

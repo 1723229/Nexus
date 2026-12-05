@@ -1,0 +1,68 @@
+"""Persistence module for settings and secrets storage.
+
+Note: API request/response models (SecretCreateRequest, SecretItemResponse,
+SecretsListResponse, SettingsResponse, SettingsUpdateRequest) are defined
+in the SDK to enable sharing between SDK clients and agent-server.
+See: nexus.sdk.settings.api_models
+"""
+
+from nexus.agent_server.persistence.async_store import run_store
+from nexus.agent_server.persistence.models import (
+    PERSISTED_SETTINGS_SCHEMA_VERSION,
+    SECRET_NAME_PATTERN,
+    WORKSPACES_SCHEMA_VERSION,
+    CustomSecret,
+    PersistedSettings,
+    PersistedWorkspaces,
+    Secrets,
+    SettingsUpdatePayload,
+    WorkspaceItem,
+    WorkspaceParentItem,
+)
+from nexus.agent_server.persistence.store import (
+    FileSecretsStore,
+    FileSettingsStore,
+    FileWorkspacesStore,
+    SecretsStore,
+    ServerStores,
+    SettingsFileUnreadableError,
+    SettingsStore,
+    WorkspacesStore,
+    reencrypt_stale_stores,
+)
+from nexus.sdk.llm.provider_connection_store import (
+    PersistedProviderConnections,
+    ProviderConnection,
+    ProviderConnectionStore,
+)
+
+
+__all__ = [
+    # Constants
+    "PERSISTED_SETTINGS_SCHEMA_VERSION",
+    "SECRET_NAME_PATTERN",
+    "WORKSPACES_SCHEMA_VERSION",
+    # Models
+    "CustomSecret",
+    "PersistedProviderConnections",
+    "PersistedSettings",
+    "PersistedWorkspaces",
+    "ProviderConnection",
+    "Secrets",
+    "SettingsUpdatePayload",
+    "WorkspaceItem",
+    "WorkspaceParentItem",
+    # Async access
+    "run_store",
+    # Stores
+    "FileSecretsStore",
+    "FileSettingsStore",
+    "FileWorkspacesStore",
+    "ProviderConnectionStore",
+    "SecretsStore",
+    "ServerStores",
+    "SettingsFileUnreadableError",
+    "SettingsStore",
+    "WorkspacesStore",
+    "reencrypt_stale_stores",
+]

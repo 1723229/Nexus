@@ -1,0 +1,49 @@
+# Workspace root.
+#
+# This file exists so `uv` recognizes the repo as a workspace and resolves the
+# members from a single venv. It is NOT a deployable package itself —
+# nothing here ships to production.
+#
+#     uv sync --all-packages --all-extras   # one venv shared by all members
+#     cd api && uv run --no-sync pytest     # runs the API test suite
+
+[project]
+name = "nexus-workspace"
+version = "0"
+description = "Workspace root — see api/ for the application and agent/ for the session engine."
+requires-python = ">=3.12"
+
+[tool.uv.workspace]
+members = ["api", "agent/sdk", "agent/tools", "agent/server"]
+
+[tool.uv]
+# Copied from the engine's upstream root pyproject (agent/UPSTREAM/upstream.pyproject.toml): path dependencies do not carry these over.
+constraint-dependencies = [
+    "nodejs-wheel-binaries>=24,<25",
+    "starlette>=0.49.1",
+    "aiohttp>=3.13.3",
+    "urllib3>=2.8.0",
+    "protobuf>=6.33.5",
+    "pillow>=13.0.0",
+    "orjson>=3.11.7",
+    "rich>=14.3.3",
+    "lupa>=2.8",
+    "litellm==1.108.3",
+    "anyio>=4.14.2",
+    "pyjwt>=2.14.0",
+]
+
+[tool.uv.sources]
+sdk = { workspace = true }
+tools = { workspace = true }
+agent-server = { workspace = true }
+
+[tool.ruff]
+line-length = 128
+extend-exclude = ["agent"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["src", "scripts"]

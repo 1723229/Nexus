@@ -1,0 +1,42 @@
+{
+  "exclude": ["node_modules", "vendor/client/src/**/__tests__/**", "vendor/client/src/**/*.test.ts"],
+  "include": [
+    "**/*.ts",
+    "**/*.tsx",
+    "**/.server/**/*.ts",
+    "**/.server/**/*.tsx",
+    "**/.client/**/*.ts",
+    "**/.client/**/*.tsx",
+    ".react-router/types/**/*"
+  ],
+  "compilerOptions": {
+    "lib": ["dom", "dom.iterable", "es2022"],
+    "target": "es2022",
+    "types": ["@react-router/node", "vite/client"],
+    "rootDirs": [".", "./.react-router/types"],
+    "allowJs": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "strict": true,
+    "forceConsistentCasingInFileNames": true,
+    "noFallthroughCasesInSwitch": true,
+    "ignoreDeprecations": "6.0",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "jsx": "react-jsx",
+    "paths": {
+      "*": ["./*"],
+      "#/*": ["./src/*"],
+      "@nexus/client": ["./vendor/client/src/index.ts"],
+      "@nexus/client/clients": ["./vendor/client/src/clients.ts"],
+      "@nexus/client/client/http-client": ["./vendor/client/src/client/http-client.ts"],
+      "@nexus/client/events/remote-events-list": ["./vendor/client/src/events/remote-events-list.ts"],
+      "@nexus/client/workspace/remote-workspace": ["./vendor/client/src/workspace/remote-workspace.ts"]
+    },
+    // Vite takes care of building everything, not tsc.
+    "noEmit": true
+  }
+}

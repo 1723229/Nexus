@@ -15,20 +15,42 @@ jobs:
         uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
-          cache-dependency-glob: uv.lock
+          cache-dependency-glob: server/uv.lock
 
       - name: Set up Python
-        run: uv python install 3.11
+        run: uv python install 3.12
 
       - name: Sync workspace
         # --all-packages is required to include extras from workspace members
-        # (backend's dev extra holds ruff itself). --locked fails on lockfile drift.
-        run: uv sync --all-packages --all-extras --locked --python 3.11
+        # (the API's dev extra holds ruff itself). --locked fails on lockfile drift.
+        run: cd server && uv sync --all-packages --all-extras --locked --python 3.12
 
       - name: Ruff check
         # --no-sync skips uv run's implicit sync: the step above already installed
         # every member and extra, and skipping it keeps each step from re-resolving.
-        run: uv run --no-sync ruff check backend/src backend/tests backend/scripts backend/migrations cli/src cli/tests tools
+        run: cd server && uv run --no-sync ruff check api/src api/tests api/scripts api/migrations ../tools
 
       - name: Ruff format
-        run: uv run --no-sync ruff format --check backend/src backend/tests backend/scripts backend/migrations cli/src cli/tests tools
+        run: cd server && uv run --no-sync ruff format --check api/src api/tests api/scripts api/migrations ../tools
+
+      - name: Brand check
+        # Only the LICENSE files, the third-party notices and the UPSTREAM reference
+        # copies may name other vendors. The bracketed letters keep this step from matching itself.
+        run: |
+          hits=$(grep -rIil -E 'openhand[s]|all-hand[s]|allhand[s]|benavlab[s]|fastroa[i]' . --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=.venv --exclude-dir=UPSTREAM --exclude-dir=build --exclude=uv.lock --exclude=package-lock.json --exclude=LICENSE --exclude=LICENSE.md --exclude=THIRD_PARTY_NOTICES.md || true)
+          if [ -n "$hits" ]; then
+            echo "Files naming other vendors:"
+            echo "$hits"
+            exit 1
+          fi
+
+      - name: Brand abbreviation check
+        # Short prefixes left over from other vendors' naming.
+        # The bracketed letter keeps this step from matching itself.
+        run: |
+          hits=$(grep -rIn -E '(^|[^A-Za-z0-9])(oh[-_:][a-z]|OH_[A-Z]|sk-o[h]-)' . --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=.venv --exclude-dir=UPSTREAM --exclude-dir=build --exclude-dir=.react-router --exclude-dir=data --exclude=uv.lock --exclude=package-lock.json --exclude=LICENSE --exclude=LICENSE.md --exclude=THIRD_PARTY_NOTICES.md || true)
+          if [ -n "$hits" ]; then
+            echo "Files using other vendors' abbreviations:"
+            echo "$hits"
+            exit 1
+          fi

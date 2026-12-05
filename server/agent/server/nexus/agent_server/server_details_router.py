@@ -1,0 +1,166 @@
+import asyncio
+import os
+import sys
+import time
+from importlib.metadata import version
+
+from fastapi import APIRouter, Depends, Response
+from pydantic import BaseModel, Field
+
+from nexus.agent_server.launch import configured_browser_available
+from nexus.agent_server.server_context import (
+    ServerContext,
+    get_server_context,
+)
+from nexus.sdk.tool import BROWSER_TOOL_NAME
+from nexus.sdk.tool.registry import list_registered_tools, list_usable_tools
+from nexus.tools.terminal.timeout_policy import (
+    get_max_foreground_timeout_seconds,
+    get_runtime_idle_timeout_seconds,
+)
+
+
+server_details_router = APIRouter(prefix="", tags=["Server Details"])
+_start_time = time.time()
+_last_event_time = time.time()
+_initialization_complete = asyncio.Event()
+
+
+def _package_version(dist_name: str) -> str:
+    try:
+        return version(dist_name)
+    except Exception:
+        return "unknown"
+
+
+class HealthStatus(BaseModel):
+    status: str
+
+
+class ServerInfo(BaseModel):
+    uptime: float
+    idle_time: float
+    title: str = "Nexus Agent Server"
+
+    version: str = Field(
+        default_factory=lambda: _package_version("agent-server")
+    )
+    sdk_version: str = Field(default_factory=lambda: _package_version("sdk"))
+    tools_version: str = Field(
+        default_factory=lambda: _package_version("tools")
+    )
+    workspace_version: str = Field(
+        default_factory=lambda: _package_version("workspace")
+    )
+
+    build_git_sha: str = Field(
+        default_factory=lambda: os.environ.get("NEXUS_BUILD_GIT_SHA", "unknown")
+    )
+    build_git_ref: str = Field(
+        default_factory=lambda: os.environ.get("NEXUS_BUILD_GIT_REF", "unknown")
+    )
+    python_version: str = Field(default_factory=lambda: sys.version)
+    usable_tools: list[str] = Field(default_factory=lambda: list_usable_tools())
+    runtime_idle_timeout_seconds: float | None = Field(
+        default_factory=lambda: get_runtime_idle_timeout_seconds()
+    )
+    capabilities: list[str] = Field(
+        default_factory=lambda: [
+            "conversation_runtime_routes_v1",
+            "profile_secret_scope_v1",
+            "profile_persona_v1",
+            "credential_binding_v1",
+            "credential_binding_readiness_probe_v1",
+            "credential_binding_activation_guard_v1",
+            # Concurrent creates for one conversation id are deduplicated under
+            # the conversation's lifecycle lock, so a client may safely re-send
+            # a create whose response it never saw.
+            "idempotent_conversation_create_v1",
+            "tool_catalog_v1",
+            "agent_profile_draft_materialize_v1",
+            "agent_launch_pipeline_v1",
+            "profile_public_skills_v1",
+            "skill_catalog_v1",
+            "conversation_model_router_routes_v1",
+            "conversation_configuration_additions_v1",
+            "conversation_mcp_install_v1",
+        ]
+    )
+    max_foreground_terminal_timeout_seconds: float | None = Field(
+        default_factory=lambda: get_max_foreground_timeout_seconds()
+    )
+
+    docs: str = "/docs"
+    redoc: str = "/redoc"
+
+
+def update_last_execution_time():
+    global _last_event_time
+    _last_event_time = time.time()
+
+
+def mark_initialization_complete() -> None:
+    """Mark the server as fully initialized and ready to serve requests.
+
+    This should be called after all services (tool preload, etc.)
+    have finished initializing. Until this is called, the /ready endpoint will
+    return 503 Service Unavailable.
+    """
+    _initialization_complete.set()
+
+
+@server_details_router.get("/alive")
+async def alive() -> HealthStatus:
+    """Basic liveness check - returns OK if the server process is running."""
+    return HealthStatus(status="ok")
+
+
+@server_details_router.get("/health")
+async def health() -> HealthStatus:
+    """Basic health check - returns OK if the server process is running."""
+    return HealthStatus(status="ok")
+
+
+@server_details_router.get("/ready")
+async def ready(response: Response) -> dict[str, str]:
+    """Readiness check - returns OK only if the server has completed initialization.
+
+    This endpoint should be used by Kubernetes readiness probes to determine
+    when the pod is ready to receive traffic. Returns 503 during initialization.
+    """
+    if _initialization_complete.is_set():
+        return {"status": "ready"}
+    else:
+        response.status_code = 503
+        return {"status": "initializing", "message": "Server is still initializing"}
+
+
+def _usable_tools(browser_available: bool | None) -> list[str]:
+    """Usable tools, with the browser fixed by config as the tool catalog does."""
+    tools = list_usable_tools()
+    if browser_available is None:
+        return tools
+    if not browser_available:
+        return [name for name in tools if name != BROWSER_TOOL_NAME]
+    if BROWSER_TOOL_NAME not in tools and BROWSER_TOOL_NAME in list_registered_tools():
+        tools.append(BROWSER_TOOL_NAME)
+    return tools
+
+
+def build_server_info(browser_available: bool | None = None) -> ServerInfo:
+    """Build the server info; ``browser_available`` None probes this process."""
+    now = time.time()
+    info = ServerInfo(
+        uptime=int(now - _start_time),
+        idle_time=int(now - _last_event_time),
+        usable_tools=_usable_tools(browser_available),
+    )
+    return info
+
+
+@server_details_router.get("/server_info")
+async def get_server_info(
+    context: ServerContext = Depends(get_server_context),
+) -> ServerInfo:
+    config = context.config
+    return build_server_info(browser_available=configured_browser_available(config))
