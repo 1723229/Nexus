@@ -21,5 +21,12 @@ if [ "${1:-}" = "--rebuild" ] || ! docker image inspect "$SANDBOX_IMAGE" &> /dev
     "$DEPLOY_DIR/images/sandbox/build.sh" "$SANDBOX_IMAGE"
 fi
 
-"${COMPOSE[@]}" up -d --build
-"${COMPOSE[@]}" ps
+# With a domain the TLS proxy is part of the stack; without one it is not started at all.
+NEXUS_DOMAIN="$(grep -E '^NEXUS_DOMAIN=' .env | head -1 | cut -d= -f2- | tr -d '\r' || true)"
+PROFILE=()
+if [ -n "$NEXUS_DOMAIN" ]; then
+    PROFILE=(--profile tls)
+fi
+
+"${COMPOSE[@]}" ${PROFILE[@]+"${PROFILE[@]}"} up -d --build
+"${COMPOSE[@]}" ${PROFILE[@]+"${PROFILE[@]}"} ps

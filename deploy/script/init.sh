@@ -24,6 +24,17 @@ set_env() {
     fi
 }
 
+# Set KEY to VALUE even if .env already gives it one.
+force_env() {
+    local key="$1" value="$2"
+    if grep -qE "^${key}=" .env; then
+        sed -i "s|^${key}=.*|${key}=${value}|" .env
+    else
+        printf '%s=%s
+' "$key" "$value" >> .env
+    fi
+}
+
 read_env() { grep -E "^$1=" .env | head -1 | cut -d= -f2- | tr -d '\r' || true; }
 
 random() { head -c 48 /dev/urandom | base64 | tr -d '/+=\n' | head -c 64; }
@@ -42,5 +53,17 @@ mkdir -p "$DATA_ROOT/postgres" "$DATA_ROOT/redis" "$DATA_ROOT/nexus"
 DOCKER_GID="$(read_env DOCKER_GID)"
 chgrp "$DOCKER_GID" "$DATA_ROOT/nexus"
 chmod 770 "$DATA_ROOT/nexus"
+
+# With a domain the stack is served over HTTPS through the proxy service, so what depends on that has to agree with it:
+# links in emails name the HTTPS origin, the session cookie is marked secure, and the API counts two proxies (the proxy
+# service and the web service) when it tells clients apart, or every user shares one rate limit.
+DOMAIN="$(read_env NEXUS_DOMAIN)"
+if [ -n "$DOMAIN" ]; then
+    mkdir -p "$DATA_ROOT/caddy"
+    force_env FRONTEND_URL "https://$DOMAIN"
+    force_env SESSION_SECURE_COOKIES true
+    force_env TRUSTED_PROXY_HOPS 2
+    echo "NEXUS_DOMAIN=$DOMAIN: FRONTEND_URL, SESSION_SECURE_COOKIES and TRUSTED_PROXY_HOPS set for HTTPS"
+fi
 
 echo "ready: .env written, data under $DATA_ROOT"

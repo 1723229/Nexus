@@ -13,6 +13,10 @@ Sandboxes are started by the API, one container per conversation, on the `nexus-
 | `images/` | The Dockerfiles: `api/` (API, worker, scheduler) and `sandbox/` (one container per conversation) |
 | `script/start.sh` | `init.sh`, build the sandbox image if missing, `docker compose up -d --build` |
 | `script/stop.sh` | Stop the sandboxes and the stack, keeping data |
+| `script/backup.sh` | Cold backup of `.env` and `data/` into one archive, then start again |
+| `script/restore.sh` | Put a backup back, moving what was there aside |
+| `script/upgrade.sh` | Back up, rebuild every image, migrate, start, wait for ready |
+| `script/verify-ops.py` | Drive a running stack through the reaper, reconciler, cleanup and a scheduled run |
 | `data/` | Everything the stack keeps (git-ignored): `postgres/`, `redis/`, `nexus/` |
 
 ## Start
@@ -21,7 +25,7 @@ Sandboxes are started by the API, one container per conversation, on the `nexus-
 ./script/start.sh
 ```
 
-The web client is served on `${WEB_BIND_ADDRESS:-127.0.0.1}:${WEB_PORT:-8080}` (nginx; it forwards `/api` and `/sockets` to the API, so browsers see one origin). The API itself listens only on `127.0.0.1:${API_PORT:-8000}`. Use a dedicated Docker host and restrict accounts to trusted users: sandbox code can use the credentials injected into its conversation, and the API controls that host's Docker daemon. Put TLS in front of the web port and set `SESSION_SECURE_COOKIES=true` before exposing the application. Change `WEB_BIND_ADDRESS` only when a trusted proxy needs to reach another host interface. The build context is the repository root, so this directory has to stay inside the checkout.
+The web client is served on `${WEB_BIND_ADDRESS:-127.0.0.1}:${WEB_PORT:-8080}` (nginx; it forwards `/api` and `/sockets` to the API, so browsers see one origin). The API itself listens only on `127.0.0.1:${API_PORT:-8000}`. Use a dedicated Docker host and restrict accounts to trusted users: sandbox code can use the credentials injected into its conversation, and the API controls that host's Docker daemon. Serve it over HTTPS before exposing the application: either set `NEXUS_DOMAIN` (see "HTTPS" below) or put your own TLS proxy in front of the web port and set `SESSION_SECURE_COOKIES=true`. Change `WEB_BIND_ADDRESS` only when a trusted proxy needs to reach another host interface. The build context is the repository root, so this directory has to stay inside the checkout.
 
 The API reads the client address from the last `X-Forwarded-For` entry its trusted proxies added, and
 `TRUSTED_PROXY_HOPS` (default 1, for the web service's nginx) says how many proxies that is. Per-IP limits and login
@@ -52,6 +56,34 @@ The microphone next to Send records a draft. Click once to record and again to t
 
 Set `VOICE_ASR_ENABLED=true` and `VOICE_ASR_BASE_URL` for transcription. Set `VOICE_TTS_ENABLED=true` and `VOICE_TTS_BASE_URL` for playback. Add the matching `VOICE_ASR_API_KEY` and `VOICE_TTS_API_KEY` when the provider requires authentication, and choose the provider's model and voice in `deploy/.env`. Recreate the API service after changing these settings. Each disabled control explains the missing capability in its tooltip.
 
+## HTTPS
+
+Set `NEXUS_DOMAIN` in `.env` to the name this host answers to, point its DNS record here, open ports 80 and 443, and run
+`./script/start.sh`. It starts a Caddy proxy that gets and renews the certificate itself and forwards to the web
+service, WebSockets included. `script/init.sh` then sets what depends on HTTPS so they cannot disagree with it:
+`FRONTEND_URL=https://<domain>` (the origin in verification and reset emails), `SESSION_SECURE_COOKIES=true`, and
+`TRUSTED_PROXY_HOPS=2` (two proxies now sit in front of the API; with 1 every user would share one rate limit).
+Certificates live in `data/caddy`, which is part of the backup. Without `NEXUS_DOMAIN` nothing changes and the proxy is not started.
+
+If you already have a TLS proxy, leave `NEXUS_DOMAIN` unset, set those three yourself, and make your proxy append to
+`X-Forwarded-For` and pass WebSocket upgrades with a long read timeout (the product holds a socket open for as long as a
+conversation is on screen).
+
+## Going back
+
+`./script/upgrade.sh` backs up before it touches anything and stops short of rolling anything back: a migration that
+ran cannot be assumed reversible. If the new revision does not become ready, read the logs it prints, then either fix
+forward or restore the backup it made:
+
+```bash
+sudo ./script/restore.sh backups/nexus-<time>.tar.gz
+```
+
+It must run as root, because it gives files back to the users that owned them. It moves the current `.env` and `data/`
+into `restored-over-<time>/` instead of deleting them, so a wrong choice of backup loses nothing; remove that directory
+once you have checked `/health/ready`, signed in and read a conversation's history. Restore with the images the
+backup was made with: data written by a newer revision may not open in an older one.
+
 ## First administrator
 
 Create the first administrator on the deployment host. This account manages the platform executor and default model route.
@@ -64,6 +96,13 @@ The password has to meet the password policy. An account already registered with
 Sign in and open **Platform management** from the avatar. In **Models**, add the platform provider, create its model route, run the native sandbox test and activate the verified route. In **Executors**, select the installed adapter and a compatible verified platform route. A member can configure and activate a personal model from **Personal settings → Models**, or explicitly switch back to the platform route.
 
 ## Account email
+
+Nothing in this stack needs email to work: signing in does not wait for a verified address. What email is for is
+verification and password-reset links, and without a working backend a person who forgets their password has no way back
+in short of an administrator. The default `ENVIRONMENT=local` runs no production security validation, so the console
+backend starts. Setting `ENVIRONMENT=production` turns the validation on (weak keys, debug, CORS, and when accounts
+exist, a console email backend or a non-HTTPS `FRONTEND_URL` are all refused at startup), which is the right setting for
+anything public; it then requires the SMTP settings below.
 
 Set `FRONTEND_URL` to the public HTTPS origin so verification and password-reset links reach the Web app. For production, set `EMAIL_BACKEND=smtp`, `EMAIL_FROM`, and the `EMAIL_SMTP_*` settings in `.env` before starting the stack. The API and Taskiq worker use the same settings. The default `console` backend is for local development only: it writes email contents, including links, to logs instead of sending them.
 

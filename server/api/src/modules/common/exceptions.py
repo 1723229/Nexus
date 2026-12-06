@@ -5,6 +5,7 @@ feature chooses the client-facing message by setting ``public_detail`` on its ow
 subclass, so the mapping never has to name a feature's errors.
 """
 
+import re
 from typing import ClassVar
 
 
@@ -14,6 +15,17 @@ class DomainError(Exception):
     public_detail: ClassVar[str | None] = None
     retry_after: ClassVar[int | None] = None
     """Seconds after which the same request may be sent again, when the error can say."""
+
+    @classmethod
+    def code(cls) -> str:
+        """A name for this failure that does not change with the wording, for a client to translate by.
+
+        The class name in snake_case, without a trailing ``_error``: ``SandboxLimitReachedError`` is
+        ``sandbox_limit_reached``. Renaming a class changes its code, so a client's translations are keyed by what
+        this returns and a rename is a change to the contract.
+        """
+        words = re.sub(r"(?<!^)(?=[A-Z])", "_", cls.__name__).lower()
+        return words.removesuffix("_error")
 
 
 class ResourceNotFoundError(DomainError):

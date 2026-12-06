@@ -1,4 +1,5 @@
 import axios from "axios";
+import { translatedApiError } from "#/utils/api-error-code";
 import { isSdkHttpError } from "#/utils/sdk-http-error";
 import { getUserFacingConnectionErrorMessage } from "#/utils/user-facing-error";
 
@@ -101,6 +102,9 @@ const AGENT_SERVER_GENERIC_DETAIL = "Internal Server Error";
  */
 export function getApiErrorMessage(error: unknown, fallback: string): string {
   const body = getApiErrorBody(error);
+
+  const translated = translatedApiError(body);
+  if (translated) return translated;
 
   if (body && typeof body === "object") {
     const {

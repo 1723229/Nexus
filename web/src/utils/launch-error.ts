@@ -1,4 +1,5 @@
-import { isHttpError } from "@nexus/client/client/http-client";
+import { isHttpError } from "@nexus/client";
+import { translatedApiError } from "#/utils/api-error-code";
 
 /**
  * The sentence a person should read when starting a conversation fails.
@@ -6,7 +7,9 @@ import { isHttpError } from "@nexus/client/client/http-client";
  * conversations..."), so prefer its text over "HTTP 429: Too Many Requests".
  */
 export function launchErrorMessage(error: unknown, fallback: string): string {
-  if (isHttpError(error)) return error.detail ?? fallback;
+  if (isHttpError(error)) {
+    return translatedApiError(error.response) ?? error.detail ?? fallback;
+  }
   return error instanceof Error && error.message ? error.message : fallback;
 }
 
