@@ -69,6 +69,14 @@ describe("the command menu administrator pages", () => {
       ),
     );
   });
+
+  it("omits sandbox profile management even for administrators", () => {
+    const routes = createItems({ includeAdminPages: true }).map(
+      (item) => item.to,
+    );
+
+    expect(routes).not.toContain("/manage/sandbox");
+  });
 });
 
 describe("the command menu sidebar action", () => {

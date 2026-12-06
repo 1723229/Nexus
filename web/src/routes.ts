@@ -41,7 +41,8 @@ export default [
       index("routes/settings-index.tsx", { id: "management-index" }),
       route("executors", "routes/executors.tsx"),
       route("models", "routes/admin-models.tsx"),
-      route("sandbox", "routes/admin-sandbox.tsx"),
+      // Sandbox image profiles are temporarily hidden with their navigation entries.
+      // route("sandbox", "routes/admin-sandbox.tsx"),
       route("users", "routes/users.tsx"),
     ]),
     route("automations", "routes/automations-list.tsx"),

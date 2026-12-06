@@ -41,7 +41,6 @@ it("discards unattributed legacy text, restores exact pins on reload, and clears
     .setHomeDraft({
       files: [file],
       images: [],
-      profileId: null,
       choices: [pin],
     });
   useConversationProjectFilter.getState().select(8);

@@ -1,7 +1,6 @@
 import React from "react";
 import { OSS_NAV_ITEMS } from "#/constants/settings-nav";
 import {
-  Boxes,
   Brain,
   CalendarClock,
   FolderKanban,
@@ -27,7 +26,6 @@ export const COMMAND_MENU_ROUTE = {
   llmSettings: "/settings/llm",
   agentContextSettings: "/settings/agent-context",
   adminModels: "/manage/models",
-  adminSandbox: "/manage/sandbox",
 } as const;
 
 export type CommandMenuGroupId = "navigation" | "settings" | "actions";
@@ -40,7 +38,6 @@ export type CommandMenuItemId =
   | "llm-settings"
   | "agent-context-settings"
   | "admin-models"
-  | "admin-sandbox"
   | "/settings/account"
   | "/settings/appearance"
   | "/manage/executors"
@@ -208,15 +205,6 @@ export const createCommandMenuItems = ({
             keywordsKey: I18nKey.MEP$NAV,
             icon: <KeyRound size={ICON_SIZE} />,
             to: COMMAND_MENU_ROUTE.adminModels,
-          },
-          {
-            id: "admin-sandbox" as const,
-            group: "settings" as const,
-            titleKey: I18nKey.SBOX$NAV,
-            descriptionKey: I18nKey.SBOX$PAGE_SUBLINE,
-            keywordsKey: I18nKey.SBOX$NAV,
-            icon: <Boxes size={ICON_SIZE} />,
-            to: COMMAND_MENU_ROUTE.adminSandbox,
           },
         ]
       : []),

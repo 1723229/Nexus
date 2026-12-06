@@ -164,10 +164,16 @@ for (const entry of catalog) {
             page,
             entry.agent as "codex" | "claude-code",
           );
-          await page.goto("/conversations");
-          await page
-            .getByTestId("new-chat-sandbox")
-            .selectOption(String(profile));
+          const created = await api.post("/api/conversations", {
+            headers,
+            data: { sandbox_profile_id: profile },
+            timeout: 120_000,
+          });
+          expect(created.status()).toBe(201);
+          const row = await created.json();
+          cid = row.id;
+          expect(runtimeExecutor(row.id)).toBe(entry.agent);
+          await page.goto(`/conversations/${cid}`);
           const goal = entry.goal.replaceAll(entry.server, server);
           await page
             .getByTestId("chat-input")
@@ -180,19 +186,7 @@ for (const entry of catalog) {
                 goal +
                 " Reply with the artifact filename once it exists.",
             );
-          const [r] = await Promise.all([
-            page.waitForResponse(
-              (r) =>
-                r.request().method() === "POST" &&
-                new URL(r.url()).pathname === "/api/conversations",
-              { timeout: 120000 },
-            ),
-            page.getByTestId("submit-button").click(),
-          ]);
-          expect(r.status()).toBe(201);
-          const row = await r.json();
-          cid = row.id;
-          expect(runtimeExecutor(row.id)).toBe(entry.agent);
+          await page.getByTestId("submit-button").click();
           // Each tool preamble can become a completed message while the turn is
           // still running. Wait for the actual end of this new conversation's turn.
           await expect

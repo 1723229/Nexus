@@ -138,7 +138,7 @@ test("a long project title and description wrap, and its editor and missing stat
   }
 });
 
-test("model and sandbox administration dialogs share the responsive theme", async ({
+test("model administration dialogs fit the responsive theme", async ({
   page,
 }) => {
   await login(page, "admin");
@@ -155,24 +155,38 @@ test("model and sandbox administration dialogs share the responsive theme", asyn
     await expect(save).toBeInViewport();
     await editor.getByRole("button", { name: label("MODEL$CANCEL") }).click();
     await expect(editor).toHaveCount(0);
-    await openWithTheme(page, "/manage/sandbox", theme);
-    await page.getByTestId("sandbox-add").click();
-    await expectDialogFits(
-      page,
-      page.getByTestId("sandbox-profile-editor"),
-      page.getByTestId("sandbox-save"),
-    );
   }
+});
+
+test("sandbox profile management is hidden from navigation and its old URL", async ({
+  page,
+}) => {
+  await login(page, "admin");
+  await openWithTheme(page, "/manage/models", themes[0]);
+  const navigation = page.getByTestId("settings-navbar-desktop");
+  await expect(navigation.locator('a[href="/manage/models"]')).toBeVisible();
+  await expect(navigation.locator('a[href="/manage/sandbox"]')).toHaveCount(0);
+
+  await page.getByTestId("command-menu-trigger").click();
+  const commands = page.getByTestId("command-menu");
+  await expect(
+    commands.locator("#command-menu-option-admin-models"),
+  ).toBeVisible();
+  await expect(
+    commands.locator("#command-menu-option-admin-sandbox"),
+  ).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  await page.goto("/manage/sandbox");
+  await expect(page.getByTestId("not-found-screen")).toBeVisible();
 });
 
 test("a regular account sees the admin-only state at narrow width", async ({
   page,
 }) => {
   await login(page, "user");
-  for (const path of ["/manage/models", "/manage/sandbox"]) {
-    await openWithTheme(page, path, themes[1]);
-    await expect(page).toHaveURL(/\/conversations$/);
-    await expectNoClipping(page.getByTestId("new-chat"));
-    await expect(page.getByTestId("settings-screen")).toHaveCount(0);
-  }
+  await openWithTheme(page, "/manage/models", themes[1]);
+  await expect(page).toHaveURL(/\/conversations$/);
+  await expectNoClipping(page.getByTestId("new-chat"));
+  await expect(page.getByTestId("settings-screen")).toHaveCount(0);
 });

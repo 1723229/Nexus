@@ -19,7 +19,6 @@ export interface ConversationLaunch {
 export interface HomeDraft {
   files: File[];
   images: File[];
-  profileId: number | null;
   projectId?: number | null;
   choices?: ResourceChoice[];
   createdId?: string;

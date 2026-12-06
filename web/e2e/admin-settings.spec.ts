@@ -484,108 +484,99 @@ test("activate a tested platform route, run a conversation, and restore the orig
   }
 });
 
-test("repair a failed sandbox build, select its image, and retire its profile", async ({
+test("repair a sandbox profile through the API and use its default image from new chat", async ({
   page,
 }) => {
   const auth = await login(page, "adminops");
   const headers = { "X-CSRF-Token": auth.csrfToken };
-  const profiles = await (await page.request.get(sandboxes)).json();
+  const request = page.request;
+  const profilesResponse = await request.get(sandboxes);
+  await expect(profilesResponse).toBeOK();
+  const profiles = await profilesResponse.json();
   const original = profiles.find((p: { is_default: boolean }) => p.is_default);
   const name = "opsbox" + runId(),
     marker = "PROFILE" + runId();
-  let id: number | undefined, cid: string | undefined, base: string;
-  await page.goto("/manage/sandbox");
+  const defaults = await request.get(`${sandboxes}/build-defaults`);
+  await expect(defaults).toBeOK();
+  const base: string = (await defaults.json()).dockerfile.trim();
+  expect(base).toMatch(/^FROM \S+$/);
+
+  let id: number | undefined, cid: string | undefined;
+  let changedDefault = false;
+  const setDefault = (profileId: number, isDefault: boolean) =>
+    request.patch(`${sandboxes}/${profileId}`, {
+      headers,
+      data: { is_default: isDefault },
+    });
   try {
-    await page.getByTestId("sandbox-add").click();
-    await page.getByTestId("sandbox-cancel").click();
-    await page.getByTestId("sandbox-add").click();
-    base = (await page.getByTestId("sandbox-dockerfile").inputValue()).trim();
-    expect(base).toMatch(/^FROM \S+$/);
-    await page.getByTestId("sandbox-name").fill(name);
-    for (const [field, value] of [
-      ["cpu", "1400"],
-      ["memory", "1800"],
-      ["pids", "490"],
-    ]) {
-      const input = page.getByTestId("sandbox-" + field);
-      await input.fill("invalid");
-      await page.getByTestId("sandbox-save").click();
-      await expect(input).toHaveAttribute("aria-invalid", "true");
-      await input.fill(value);
-    }
-    await page
-      .getByTestId("sandbox-dockerfile")
-      .fill(base + "\nRUN echo QA_EXPECTED_BUILD_FAILURE && exit 1\n");
-    await page
-      .getByTestId("sandbox-description")
-      .fill("Isolated build regression");
-    await page.getByTestId("sandbox-environment").fill("QA_PROFILE_TEST=1");
-    await page.getByTestId("sandbox-file-add").click();
-    await page.getByTestId("sandbox-file-remove-0").click();
-    await page.getByTestId("sandbox-file-add").click();
-    await page.getByTestId("sandbox-file-path-0").fill("proof.txt");
-    await page.getByTestId("sandbox-file-content-0").fill(marker);
-    const [response] = await Promise.all([
-      page.waitForResponse(
-        (r) => matches(r.url(), sandboxes) && r.request().method() === "POST",
-      ),
-      page.getByTestId("sandbox-save").click(),
-    ]);
-    expect(response.status()).toBe(201);
-    const saved = await response.json();
-    id = saved.id;
-    expect(saved).toMatchObject({
+    const limits = {
       cpu_millicores: 1400,
       memory_mib: 1800,
       pids_limit: 490,
+    };
+    const response = await request.post(sandboxes, {
+      headers,
+      data: {
+        name,
+        description: "Isolated build regression",
+        dockerfile: base + "\nRUN echo QA_EXPECTED_BUILD_FAILURE && exit 1\n",
+        build_files: { "proof.txt": marker },
+        environment: { QA_PROFILE_TEST: "1" },
+        ...limits,
+      },
     });
-    const item = page.locator(`[data-profile-id="${id}"]`);
-    await test.step("build failure, readable log and correction", async () => {
-      await item.getByTestId("sandbox-build").click();
-      await expect(item).toHaveAttribute("data-status", "failed", {
-        timeout: 90_000,
-      });
-      await item.getByTestId("sandbox-log-open").click();
-      await expect(page.getByTestId("sandbox-log")).toContainText(
-        "QA_EXPECTED_BUILD_FAILURE",
-      );
-      await page.getByTestId("sandbox-log-close").click();
-      await item.getByTestId("sandbox-edit").click();
-      await page
-        .getByTestId("sandbox-dockerfile")
-        .fill(base + "\nCOPY proof.txt /opt/qa-profile-proof.txt\n");
-      await page.getByTestId("sandbox-save").click();
-      await expect(page.getByTestId("sandbox-profile-editor")).toHaveCount(0);
-      await item.getByTestId("sandbox-build").click();
-      await expect(item).toHaveAttribute("data-status", "ready", {
-        timeout: 120_000,
-      });
-      const detail = await page.request.get(`${sandboxes}/${id}`);
+    expect(response.status()).toBe(201);
+    const saved = await response.json();
+    id = saved.id;
+    expect(saved).toMatchObject(limits);
+    const path = `${sandboxes}/${id}`;
+    const read = async () => {
+      const detail = await request.get(path);
       await expect(detail).toBeOK();
-      expect(await detail.json()).toMatchObject({
+      return detail.json();
+    };
+    const build = async (status: "failed" | "ready") => {
+      const started = await request.post(`${path}/build`, { headers });
+      expect(started.status()).toBe(202);
+      await expect
+        .poll(async () => (await read()).build_status, { timeout: 120_000 })
+        .toBe(status);
+      return read();
+    };
+    await test.step("build failure, readable log and correction", async () => {
+      const failed = await build("failed");
+      expect(failed.build_log).toContain("QA_EXPECTED_BUILD_FAILURE");
+      const fixed = await request.patch(path, {
+        headers,
+        data: {
+          dockerfile: base + "\nCOPY proof.txt /opt/qa-profile-proof.txt\n",
+        },
+      });
+      await expect(fixed).toBeOK();
+      expect(await build("ready")).toMatchObject({
         id,
         name,
-        build_status: "ready",
         dockerfile: expect.stringContaining("COPY proof.txt"),
       });
-      await item.getByTestId("sandbox-make-default").click();
-      await expect(item.getByTestId("sandbox-default-badge")).toBeVisible();
-      await item.getByTestId("sandbox-unset-default").click();
-      await expect(item.getByTestId("sandbox-default-badge")).toHaveCount(0);
-      if (original)
-        await page
-          .locator(`[data-profile-id="${original.id}"]`)
-          .getByTestId("sandbox-make-default")
-          .click();
     });
+    const selected = await setDefault(saved.id, true);
+    changedDefault = selected.ok();
+    await expect(selected).toBeOK();
+    expect((await selected.json()).is_default).toBe(true);
+
     await test.step("launch from the homepage and read the image-only marker", async () => {
+      const profileRequests: string[] = [];
+      page.on("request", (r) => {
+        if (new URL(r.url()).pathname.startsWith(sandboxes))
+          profileRequests.push(r.url());
+      });
       await page.goto("/conversations");
-      await page.getByTestId("new-chat-sandbox").selectOption(String(id));
-      await page
-        .getByTestId("chat-input")
-        .fill(
-          "Read /opt/qa-profile-proof.txt with a tool. Reply only with its contents.",
-        );
+      const editor = page.getByTestId("chat-input");
+      await expect(editor).toBeVisible();
+      await expect(page.getByTestId("new-chat-sandbox")).toHaveCount(0);
+      await editor.fill(
+        "Read /opt/qa-profile-proof.txt with a tool. Reply only with its contents.",
+      );
       const [created] = await Promise.all([
         page.waitForResponse(
           (r) =>
@@ -598,7 +589,10 @@ test("repair a failed sandbox build, select its image, and retire its profile", 
       expect(created.status()).toBe(201);
       const conversationId: string = (await created.json()).id;
       cid = conversationId;
-      const limits = execFileSync(
+      expect(created.request().postDataJSON()).not.toHaveProperty(
+        "sandbox_profile_id",
+      );
+      const runningLimits = execFileSync(
         "docker",
         [
           "inspect",
@@ -611,53 +605,37 @@ test("repair a failed sandbox build, select its image, and retire its profile", 
         .trim()
         .split(" ")
         .map(Number);
-      expect(limits).toEqual([1400 * 1_000_000, 1800 * 1024 * 1024, 490]);
+      expect(runningLimits).toEqual([
+        1400 * 1_000_000,
+        1800 * 1024 * 1024,
+        490,
+      ]);
       await expect(
         page
           .getByTestId("agent-message")
           .filter({ hasText: marker })
           .last()
-          .getByTestId("read-aloud"),
+          .getByTestId("copy-to-clipboard"),
       ).toBeVisible({ timeout: 120_000 });
+      expect(profileRequests).toHaveLength(0);
     });
-    await page.goto("/manage/sandbox");
-    const remove = async (status: number) => {
-      await item.getByTestId("sandbox-delete").click();
-      const [r] = await Promise.all([
-        page.waitForResponse(
-          (r) =>
-            matches(r.url(), `${sandboxes}/${id}`) &&
-            r.request().method() === "DELETE",
-        ),
-        page.getByTestId("confirm-button").click(),
-      ]);
-      expect(r.status()).toBe(status);
-    };
-    await remove(409);
-    await expect(item).toBeVisible();
-    await expect(
-      await page.request.delete(`/api/conversations/${cid}`, { headers }),
-    ).toBeOK();
-    cid = undefined;
-    await remove(204);
-    await expect(item).toHaveCount(0);
-    id = undefined;
+    expect((await request.delete(path, { headers })).status()).toBe(409);
   } finally {
     if (cid)
       await expect(
-        await page.request.delete(`/api/conversations/${cid}`, { headers }),
+        await request.delete(`/api/conversations/${cid}`, { headers }),
       ).toBeOK();
     if (id !== undefined) {
-      if (original)
-        await expect(
-          await page.request.patch(`${sandboxes}/${original.id}`, {
-            headers,
-            data: { is_default: true },
-          }),
-        ).toBeOK();
-      await expect(
-        await page.request.delete(`${sandboxes}/${id}`, { headers }),
-      ).toBeOK();
+      if (changedDefault) {
+        const cleared = await setDefault(id, false);
+        await expect(cleared).toBeOK();
+        expect((await cleared.json()).is_default).toBe(false);
+        if (original)
+          await expect(await setDefault(original.id, true)).toBeOK();
+      }
+      expect(
+        (await request.delete(`${sandboxes}/${id}`, { headers })).status(),
+      ).toBe(204);
     }
   }
 });

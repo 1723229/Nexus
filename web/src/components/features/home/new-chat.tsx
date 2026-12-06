@@ -15,7 +15,6 @@ import { convertImageToBase64 } from "#/utils/convert-image-to-base-64";
 import { useConversationStore } from "#/stores/conversation-store";
 import { useCreateConversation } from "#/hooks/mutation/use-create-conversation";
 import { useModelStatus } from "#/hooks/query/use-model-status";
-import { useSandboxProfiles } from "#/hooks/query/use-sandbox-profiles";
 import NexusConversationService from "#/api/nexus-conversation/nexus-conversation.api";
 import { useConversationLaunchStore } from "#/stores/conversation-launch-store";
 import { randomUUID } from "#/utils/random-uuid";
@@ -33,9 +32,6 @@ export function NewChat() {
   const [draft] = React.useState(
     () => useConversationLaunchStore.getState().homeDraft,
   );
-  const [profileId, setProfileId] = React.useState<number | null>(
-    draft?.profileId ?? null,
-  );
   React.useEffect(() => {
     if (!draft) return;
     // Idempotent on purpose: StrictMode runs this effect, tears the composer
@@ -49,10 +45,6 @@ export function NewChat() {
       choices: draft.choices ?? [],
     });
   }, [draft]);
-  const { data: listed } = useSandboxProfiles();
-  const profiles = (listed ?? []).filter(
-    (profile) => profile.build_status === "ready",
-  );
   const { mutateAsync, isPending } = useCreateConversation({
     disableToast: true,
   });
@@ -96,8 +88,7 @@ export function NewChat() {
     );
     navigate(`/conversations/${launchId}`);
     let createdId =
-      draft?.profileId === profileId &&
-      draft.projectId === projectId &&
+      draft?.projectId === projectId &&
       choices.length === draft.choices?.length &&
       choices.every((item) =>
         draft.choices?.some(
@@ -125,11 +116,11 @@ export function NewChat() {
           .filter((item) => item.kind === kind)
           .map(({ resource_id, version_id }) => ({ resource_id, version_id }));
       if (!useConversationLaunchStore.getState().launches[launchId]) return;
+      // While the image picker is hidden, the API chooses the sandbox image.
       createdId ??= (
         await mutateAsync({
           projectId,
           fallbackTitle,
-          sandboxProfileId: profileId,
           skillSelections: pins("skill"),
           mcpSelections: pins("mcp"),
         })
@@ -180,7 +171,6 @@ export function NewChat() {
         retry: {
           images,
           files,
-          profileId,
           projectId,
           choices,
           createdId,
@@ -204,29 +194,6 @@ export function NewChat() {
             disabled={isPending || noKey}
             placeholder={t(I18nKey.SUGGESTIONS$WHAT_TO_BUILD)}
           />
-        </div>
-        <div className="flex items-center justify-start gap-2">
-          {profiles.length > 0 ? (
-            <select
-              data-testid="new-chat-sandbox"
-              aria-label={t(I18nKey.SBOX$PICK_LABEL)}
-              value={profileId ?? ""}
-              disabled={isPending}
-              onChange={(event) =>
-                setProfileId(
-                  event.target.value ? Number(event.target.value) : null,
-                )
-              }
-              className="rounded-lg border border-border bg-transparent px-2 py-1 text-sm text-tertiary-light"
-            >
-              <option value="">{t(I18nKey.SBOX$PICK_DEFAULT)}</option>
-              {profiles.map((profile) => (
-                <option key={profile.id} value={profile.id}>
-                  {profile.name}
-                </option>
-              ))}
-            </select>
-          ) : null}
         </div>
         {isPending ? (
           <p
