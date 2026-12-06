@@ -35,7 +35,7 @@ export function CommandMenuTrigger({ collapsed }: CommandMenuTriggerProps) {
         sidebarNavRowClassName({ collapsed }),
         collapsed
           ? "cursor-pointer"
-          : "group justify-between border border-border-subtle bg-surface/50 hover:border-border hover:bg-surface-raised",
+          : "group mb-2 justify-between rounded-lg border border-contrast/10 bg-canvas-base text-muted hover:bg-surface-raised",
       )}
     >
       <span className="flex min-w-0 items-center gap-2">
@@ -63,7 +63,7 @@ export function CommandMenuTrigger({ collapsed }: CommandMenuTriggerProps) {
         <span className={sidebarNavLabelClassName(collapsed)}>{label}</span>
       </span>
       {!collapsed ? (
-        <kbd className="rounded-md border border-border bg-surface-deep px-1.5 py-0.5 command-menu-trigger-hint font-semibold uppercase text-muted dark:bg-black/20 dark:text-text-dim">
+        <kbd className="rounded border border-contrast/10 px-1 command-menu-trigger-hint font-medium uppercase text-muted">
           {t(getCommandMenuShortcutKey())}
         </kbd>
       ) : null}

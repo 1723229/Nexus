@@ -87,8 +87,19 @@ export const CONVERSATION_QUERY_KEYS = {
     id,
     backendId,
   ],
-  paginated: (limit: number, backendId: string) =>
-    ["user", "conversations", "paginated", limit, backendId] as const,
+  paginated: (
+    limit: number,
+    backendId: string,
+    projectId: number | null = null,
+  ) =>
+    [
+      "user",
+      "conversations",
+      "paginated",
+      limit,
+      backendId,
+      projectId,
+    ] as const,
   shared: (backendId: string) =>
     ["user", "conversations", "shared", backendId] as const,
 } as const;

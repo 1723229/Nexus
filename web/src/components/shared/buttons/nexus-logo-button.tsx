@@ -11,6 +11,7 @@ export type NexusLogoButtonProps = {
   logoClassName?: string;
   logoWidth?: number;
   logoHeight?: number;
+  showName?: boolean;
 };
 
 export function NexusLogoButton({
@@ -18,6 +19,7 @@ export function NexusLogoButton({
   logoClassName,
   logoWidth = DEFAULT_LOGO_SIZE,
   logoHeight = DEFAULT_LOGO_SIZE,
+  showName = false,
 }: NexusLogoButtonProps = {}) {
   const { t } = useTranslation("nexus");
 
@@ -32,6 +34,11 @@ export function NexusLogoButton({
         height={logoHeight}
         className={cn("shrink-0 text-contrast", logoClassName)}
       />
+      {showName && (
+        <span className="text-lg font-semibold tracking-tight text-contrast">
+          {t(I18nKey.BRANDING$NEXUS)}
+        </span>
+      )}
     </NavigationLink>
   );
 }

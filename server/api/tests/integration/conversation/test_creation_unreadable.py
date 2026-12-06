@@ -7,8 +7,6 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from nexus.agent_server.persistence.store import FileSecretsStore
-from nexus.sdk.utils.cipher import Cipher
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,10 +14,8 @@ from src.modules.conversation.creation import Provisioning, create
 from src.modules.conversation.exceptions import PersonalCredentialsUnreadableError, PlatformCredentialsUnreadableError
 from src.modules.conversation.models import Conversation
 from src.modules.conversation.schemas import ConversationCreate
-from src.modules.model.models import ModelEndpoint
-from src.modules.model.personal import personal_key, user_dir
-from src.modules.model.sealing import seal
 from src.modules.sandbox.driver import SandboxDriver
+from tests.model_routing import seed_selection
 
 pytestmark = pytest.mark.asyncio
 
@@ -37,7 +33,7 @@ async def _create(db: AsyncSession, user: int, tmp_path: Path) -> str:
     return await create(
         db,
         user,
-        ConversationCreate(tags={"acpserver": "claude-code"}),
+        ConversationCreate(),
         driver=cast(SandboxDriver, nothing),
         config=_config(tmp_path),
         client=nothing,
@@ -52,8 +48,7 @@ async def test_a_personal_key_sealed_under_the_old_key_is_refused_with_what_to_d
     db_session: AsyncSession, test_user: dict, tmp_path
 ):
     user = test_user["id"]
-    store = FileSecretsStore(persistence_dir=user_dir(str(tmp_path), user), cipher=Cipher(personal_key(OLD, user)))
-    store.set_secret("ANTHROPIC_API_KEY", "sk-personal-0123456789abcdef")
+    await seed_selection(db_session, user, OLD)
 
     with pytest.raises(PersonalCredentialsUnreadableError) as refused:
         await _create(db_session, user, tmp_path)
@@ -67,17 +62,7 @@ async def test_a_default_key_sealed_under_the_old_key_is_refused_for_everyone_wi
     db_session: AsyncSession, test_user: dict, tmp_path
 ):
     user = test_user["id"]
-    db_session.add(
-        ModelEndpoint(
-            agent_kind="claude-code",
-            name="platform",
-            base_url="https://platform.example/v1",
-            api_key_ciphertext=seal(OLD, "sk-platform-0123456789abcdef"),
-            created_by=user,
-            is_default=True,
-        )
-    )
-    await db_session.commit()
+    await seed_selection(db_session, None, OLD)
 
     with pytest.raises(PlatformCredentialsUnreadableError) as refused:
         await _create(db_session, user, tmp_path)

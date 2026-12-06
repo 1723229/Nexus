@@ -1,7 +1,6 @@
 import React from "react";
 import { Pin } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { ACPModelOption } from "#/constants/acp-providers";
 import { cn } from "#/utils/utils";
 import { I18nKey } from "#/i18n/declaration";
 import { transformVSCodeUrl } from "#/utils/vscode-url-helper";
@@ -56,9 +55,6 @@ interface ConversationCardProps {
   isActive?: boolean;
   llmModel?: string | null;
   showLlmProfiles?: boolean;
-  agentKind?: "nexus" | "acp" | null;
-  acpServer?: string | null;
-  acpModels?: readonly ACPModelOption[] | null;
   tags?: Record<string, string> | null;
   /** Gates the tag-chip row; wired to the panel's "Tags" metadata toggle. */
   showTags?: boolean;
@@ -102,9 +98,6 @@ export function ConversationCard({
   isActive = false,
   llmModel = null,
   showLlmProfiles = false,
-  agentKind = null,
-  acpServer = null,
-  acpModels = null,
   tags = null,
   showTags = false,
   isArchived,
@@ -407,9 +400,6 @@ export function ConversationCard({
         showTimestamp={false}
         llmModel={llmModel}
         showAgentChip={showLlmProfiles}
-        agentKind={agentKind}
-        acpServer={acpServer}
-        acpModels={acpModels}
         tags={tags}
         showTags={showTagChipRow}
         isArchived={effectiveArchived}

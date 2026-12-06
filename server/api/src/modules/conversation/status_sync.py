@@ -12,6 +12,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 import httpx
+from nexus.sdk.conversation.conversation_stats import ConversationStats
+from pydantic import ValidationError
 from sqlalchemy import case, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -57,13 +59,36 @@ def stored_status(reported: str) -> str | None:
     return None
 
 
-def kept_metrics(info: dict[str, Any]) -> dict[str, Any]:
-    """The metrics worth keeping from the engine's conversation, or nothing when it reports none."""
-    metrics = info.get("metrics")
-    if not isinstance(metrics, dict):
-        return {}
+def public_metrics(metrics: dict[str, Any]) -> dict[str, Any]:
+    kept = {key: metrics[key] for key in METRIC_KEYS if key in metrics}
+    usage = kept.get("accumulated_token_usage")
+    if isinstance(usage, dict):
+        token_fields = (
+            "prompt_tokens",
+            "completion_tokens",
+            "cache_read_tokens",
+            "cache_write_tokens",
+            "reasoning_tokens",
+            "context_window",
+            "per_turn_token",
+        )
+        kept["accumulated_token_usage"] = {key: usage[key] for key in token_fields if key in usage}
+    return kept
 
-    return {key: metrics[key] for key in METRIC_KEYS if key in metrics}
+
+def kept_metrics(info: dict[str, Any]) -> dict[str, Any]:
+    """Public totals, including engines that only report per-model statistics."""
+    metrics = info.get("metrics")
+    if isinstance(metrics, dict):
+        return public_metrics(metrics)
+    stats = info.get("stats")
+    if not isinstance(stats, dict) or not stats.get("usage_to_metrics"):
+        return {}
+    try:
+        combined = ConversationStats.model_validate(stats).get_combined_metrics().get_snapshot()
+    except ValidationError:
+        return {}
+    return public_metrics(combined.model_dump())
 
 
 async def _running_instances(db: AsyncSession) -> AsyncIterator[Any]:

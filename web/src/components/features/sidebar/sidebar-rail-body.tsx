@@ -2,37 +2,32 @@ import { useTranslation } from "react-i18next";
 import {
   CalendarClock,
   ChevronLeft,
-  ChevronRight,
+  PanelLeftClose,
+  PanelLeftOpen,
   FolderKanban,
   Plus,
   Puzzle,
-  Settings,
 } from "lucide-react";
 import { NexusLogoButton } from "#/components/shared/buttons/nexus-logo-button";
-import { NavigationLink } from "#/components/shared/navigation-link";
-import { SidebarCollapsedIconSlot } from "./sidebar-collapsed-icon-slot";
 import { SidebarNavLink } from "./sidebar-nav-link";
 import { I18nKey } from "#/i18n/declaration";
 import { cn } from "#/utils/utils";
-import { StyledTooltip } from "#/components/shared/buttons/styled-tooltip";
 import { CommandMenuTrigger } from "#/components/features/command-menu/command-menu-trigger";
-import { SignOutButton } from "#/components/features/auth/sign-out-button";
+import { AccountMenu } from "./account-menu";
 import { SidebarConversationList } from "./sidebar-conversation-list";
 import {
   SIDEBAR_COLLAPSE_TOGGLE_OVERLAY_CLASS,
   SIDEBAR_COLLAPSED_LOGO_WRAPPER_CLASS,
   SIDEBAR_ICON_BUTTON_CLASS,
-  SIDEBAR_ICON_SLOT_CLASS,
   sidebarHeaderRowClassName,
-  sidebarNavLabelClassName,
   sidebarNavListClassName,
-  sidebarNavRowClassName,
 } from "./sidebar-layout";
 import { NEW_PROJECT_PATH, PROJECTS_PATH } from "#/utils/project-paths";
 import { useNavigation } from "#/context/navigation-context";
+import { EXTENSIONS_PATH, MCP_PATH } from "#/utils/extension-paths";
 
 const ICON_SIZE = 18;
-const SIDEBAR_LOGO_SIZE = 34;
+const SIDEBAR_LOGO_SIZE = 26;
 
 export interface SidebarRailBodyProps {
   collapsed: boolean;
@@ -43,8 +38,6 @@ export interface SidebarRailBodyProps {
   onCollapse: () => void;
   onExpand: () => void;
   showCollapsedExpandButton: boolean;
-  isExtensionsActive: boolean;
-  currentPath: string;
 }
 
 export function SidebarRailBody({
@@ -56,8 +49,6 @@ export function SidebarRailBody({
   onCollapse,
   onExpand,
   showCollapsedExpandButton,
-  isExtensionsActive,
-  currentPath,
 }: SidebarRailBodyProps) {
   const { t } = useTranslation("nexus");
   const { navigate } = useNavigation();
@@ -84,7 +75,8 @@ export function SidebarRailBody({
               logoWidth={SIDEBAR_LOGO_SIZE}
               logoHeight={SIDEBAR_LOGO_SIZE}
               logoClassName="max-w-none"
-              className={cn(SIDEBAR_ICON_SLOT_CLASS, "overflow-visible")}
+              className="inline-flex items-center gap-2"
+              showName={!collapsed}
             />
           </div>
           {collapsed && showCollapseToggle ? (
@@ -96,12 +88,13 @@ export function SidebarRailBody({
               onClick={onExpand}
               className={cn(
                 SIDEBAR_COLLAPSE_TOGGLE_OVERLAY_CLASS,
+                "focus-visible:pointer-events-auto focus-visible:bg-canvas-base focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-contrast",
                 showCollapsedExpandButton
                   ? "opacity-100 pointer-events-auto"
                   : "opacity-0 pointer-events-none",
               )}
             >
-              <ChevronRight width={14} height={14} />
+              <PanelLeftOpen size={16} />
             </button>
           ) : null}
         </div>
@@ -118,7 +111,7 @@ export function SidebarRailBody({
               "text-muted hover:text-contrast hover:bg-surface-raised",
             )}
           >
-            <ChevronLeft width={14} height={14} />
+            <PanelLeftClose size={16} />
           </button>
         ) : null}
         {!collapsed && showMobileCloseButton ? (
@@ -138,7 +131,7 @@ export function SidebarRailBody({
         ) : null}
       </div>
 
-      <nav className={sidebarNavListClassName(collapsed)}>
+      <nav className={sidebarNavListClassName}>
         <CommandMenuTrigger collapsed={collapsed} />
         <SidebarNavLink
           to="/conversations"
@@ -149,11 +142,11 @@ export function SidebarRailBody({
           icon={<Plus width={ICON_SIZE} height={ICON_SIZE} />}
         />
         <SidebarNavLink
-          to="/skills"
+          to={EXTENSIONS_PATH}
+          activePaths={[MCP_PATH]}
           label={t(I18nKey.NAV$CUSTOMIZE)}
-          testId="sidebar-skills-link"
+          testId="sidebar-extensions-link"
           collapsed={collapsed}
-          forceActive={isExtensionsActive}
           icon={<Puzzle width={ICON_SIZE} height={ICON_SIZE} />}
         />
         <SidebarNavLink
@@ -179,32 +172,8 @@ export function SidebarRailBody({
 
       <SidebarConversationList collapsed={collapsed} />
 
-      <nav
-        className={cn(
-          sidebarNavListClassName(collapsed),
-          "mt-auto shrink-0 pb-2",
-          !collapsed &&
-            "-ml-2.5 w-[calc(100%+0.625rem)] border-t border-border pt-2 px-2.5",
-        )}
-      >
-        <StyledTooltip content={t(I18nKey.SIDEBAR$SETTINGS)} placement="right">
-          <NavigationLink
-            to="/settings"
-            data-testid="settings-link"
-            aria-label={t(I18nKey.SIDEBAR$SETTINGS)}
-            className={sidebarNavRowClassName({ collapsed })}
-          >
-            <SidebarCollapsedIconSlot
-              active={currentPath.startsWith("/settings")}
-            >
-              <Settings width={ICON_SIZE} height={ICON_SIZE} />
-            </SidebarCollapsedIconSlot>
-            <span className={sidebarNavLabelClassName(collapsed)}>
-              {t(I18nKey.SIDEBAR$SETTINGS)}
-            </span>
-          </NavigationLink>
-        </StyledTooltip>
-        {collapsed ? null : <SignOutButton />}
+      <nav className={cn(sidebarNavListClassName, "mt-auto pt-2")}>
+        <AccountMenu collapsed={collapsed} />
       </nav>
     </div>
   );

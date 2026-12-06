@@ -10,12 +10,12 @@ import { OSS_NAV_ITEMS } from "#/constants/settings-nav";
 import { SettingsNavRenderedItem } from "#/hooks/use-settings-nav-items";
 import { ActiveBackendProvider } from "#/contexts/active-backend-context";
 
-const navigationItems: SettingsNavRenderedItem[] = OSS_NAV_ITEMS.map(
-  (item) => ({
-    type: "item",
-    item,
-  }),
-);
+const navigationItems: SettingsNavRenderedItem[] = OSS_NAV_ITEMS.filter(
+  (item) => !item.adminOnly,
+).map((item) => ({
+  type: "item",
+  item,
+}));
 
 describe("SettingsLayout", () => {
   it("renders the desktop sidebar alongside the provided child content", () => {
@@ -109,7 +109,7 @@ describe("Settings compact section navigation", () => {
 
       await user.click(
         screen.getByRole("button", {
-          name: "SETTINGS$TITLE: SETTINGS$NAV_LLM",
+          name: "ACCOUNT$PERSONAL: SETTINGS$NAV_LLM",
         }),
       );
 

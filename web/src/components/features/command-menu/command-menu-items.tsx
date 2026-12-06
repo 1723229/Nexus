@@ -1,4 +1,5 @@
 import React from "react";
+import { OSS_NAV_ITEMS } from "#/constants/settings-nav";
 import {
   Boxes,
   Brain,
@@ -10,38 +11,40 @@ import {
   Search,
   Settings,
   Sparkles,
-  Wrench,
 } from "lucide-react";
 import { I18nKey } from "#/i18n/declaration";
 import { isApplePlatform } from "#/utils/utils";
+import { EXTENSIONS_PATH } from "#/utils/extension-paths";
 
 const ICON_SIZE = 18;
 
 export const COMMAND_MENU_ROUTE = {
   conversations: "/conversations",
-  skills: "/skills",
+  extensions: EXTENSIONS_PATH,
   automations: "/automations",
   projects: "/projects",
-  mcp: "/mcp",
   settings: "/settings",
   llmSettings: "/settings/llm",
   agentContextSettings: "/settings/agent-context",
-  adminModels: "/settings/admin-models",
-  adminSandbox: "/settings/admin-sandbox",
+  adminModels: "/manage/models",
+  adminSandbox: "/manage/sandbox",
 } as const;
 
 export type CommandMenuGroupId = "navigation" | "settings" | "actions";
 export type CommandMenuItemId =
   | "new-chat"
-  | "skills"
+  | "extensions"
   | "automations"
   | "projects"
-  | "mcp"
   | "settings"
   | "llm-settings"
   | "agent-context-settings"
   | "admin-models"
   | "admin-sandbox"
+  | "/settings/account"
+  | "/settings/appearance"
+  | "/manage/executors"
+  | "/manage/users"
   | "toggle-sidebar";
 
 export interface CommandMenuItemDefinition {
@@ -126,13 +129,13 @@ export const createCommandMenuItems = ({
       to: COMMAND_MENU_ROUTE.conversations,
     },
     {
-      id: "skills",
+      id: "extensions",
       group: "navigation",
       titleKey: I18nKey.COMMAND_MENU$CUSTOMIZE_TITLE,
       descriptionKey: I18nKey.COMMAND_MENU$CUSTOMIZE_DESCRIPTION,
       keywordsKey: I18nKey.COMMAND_MENU$CUSTOMIZE_KEYWORDS,
       icon: <Sparkles size={ICON_SIZE} />,
-      to: COMMAND_MENU_ROUTE.skills,
+      to: COMMAND_MENU_ROUTE.extensions,
     },
     {
       id: "automations",
@@ -151,15 +154,6 @@ export const createCommandMenuItems = ({
       keywordsKey: I18nKey.PROJ$TITLE,
       icon: <FolderKanban size={ICON_SIZE} />,
       to: COMMAND_MENU_ROUTE.projects,
-    },
-    {
-      id: "mcp",
-      group: "navigation",
-      titleKey: I18nKey.COMMAND_MENU$MCP_TITLE,
-      descriptionKey: I18nKey.COMMAND_MENU$MCP_DESCRIPTION,
-      keywordsKey: I18nKey.COMMAND_MENU$MCP_KEYWORDS,
-      icon: <Wrench size={ICON_SIZE} />,
-      to: COMMAND_MENU_ROUTE.mcp,
     },
     {
       id: "settings",
@@ -188,6 +182,22 @@ export const createCommandMenuItems = ({
       icon: <Brain size={ICON_SIZE} />,
       to: COMMAND_MENU_ROUTE.agentContextSettings,
     },
+    ...OSS_NAV_ITEMS.filter(
+      (item) =>
+        [
+          "/settings/account",
+          "/settings/appearance",
+          "/manage/executors",
+          "/manage/users",
+        ].includes(item.to) &&
+        (!item.adminOnly || includeAdminPages),
+    ).map((item) => ({
+      id: item.to as CommandMenuItemId,
+      group: "settings" as const,
+      to: item.to,
+      titleKey: item.text as I18nKey,
+      icon: item.icon,
+    })),
     ...(includeAdminPages
       ? [
           {

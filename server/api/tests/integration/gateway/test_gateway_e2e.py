@@ -76,22 +76,21 @@ async def test_a_route_the_gateway_does_not_list_answers_404_even_for_the_creato
     assert (await owner.get(f"{base}/runtime")).status_code == 404
 
 
-async def test_a_viewer_reads_and_is_refused_every_write(live):
+async def test_a_viewer_cannot_read_or_write(live):
     await live.signed_in("owner")
     viewer = await live.signed_in("viewer")
     project = await _project_of(live, "owner", viewer="viewer")
     await live.open_conversation("owner", project)
     base = f"/api/conversations/{live.conversation_id}"
 
-    assert (await viewer.get(base)).status_code == 200
+    assert (await viewer.get(base)).status_code == 404
     refused = await viewer.post(f"{base}/run")
 
-    assert refused.status_code == 403
-    assert refused.json() == {"detail": "Read-only access."}
-    assert (await viewer.post(f"{base}/pause")).status_code == 403
+    assert refused.status_code == 404
+    assert (await viewer.post(f"{base}/pause")).status_code == 404
 
 
-async def test_a_member_writes_through_to_the_engine(live):
+async def test_a_member_cannot_change_another_owners_engine(live):
     await live.signed_in("owner")
     member = await live.signed_in("member")
     project = await _project_of(live, "owner", member="member")
@@ -99,7 +98,7 @@ async def test_a_member_writes_through_to_the_engine(live):
 
     answered = await member.post(f"/api/conversations/{live.conversation_id}/pause")
 
-    assert answered.status_code not in {403, 404, 502, 503}, (answered.status_code, answered.text[:300])
+    assert answered.status_code == 404
 
 
 async def test_a_container_that_is_stopping_answers_503_and_asks_to_retry(live):

@@ -14,10 +14,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from src.infrastructure.sandbox.docker_driver import DockerSandboxDriver, unavailable
 from src.modules.conversation.models import Conversation
 from src.modules.conversation.reconciler import reconcile
-from src.modules.conversation.reservation import reserve
 from src.modules.conversation.schemas import ConversationCreate
 from src.modules.sandbox.launch import LaunchSpec
 from src.modules.sandbox.models import InstanceState, SandboxInstance
+from tests.model_routing import reserve_test_conversation
 
 pytestmark = pytest.mark.asyncio
 
@@ -59,12 +59,12 @@ def driver(daemon: docker.DockerClient, deployment: str) -> DockerSandboxDriver:
 
 
 def _request() -> ConversationCreate:
-    return ConversationCreate(tags={"acpserver": "claude-code"})
+    return ConversationCreate(tags={})
 
 
 async def _reserved(db: AsyncSession, user: int, *, state: str, status: str = "idle") -> str:
     """A conversation with one instance in ``state``, no container yet."""
-    identifier = await reserve(db, user, _request(), max_live=50, max_per_user=50)
+    identifier = await reserve_test_conversation(db, user, _request(), max_live=50, max_per_user=50)
     await db.execute(update(SandboxInstance).where(SandboxInstance.conversation_id == identifier).values(state=state))
     await db.execute(update(Conversation).where(Conversation.id == identifier).values(execution_status=status))
     await db.commit()

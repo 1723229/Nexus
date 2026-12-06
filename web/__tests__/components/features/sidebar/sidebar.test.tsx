@@ -466,18 +466,18 @@ describe("Sidebar", () => {
     const { unmount } = renderSidebar("/conversations");
     const sidebar = getDesktopSidebar(false);
     vi.spyOn(sidebar, "getBoundingClientRect").mockReturnValue(
-      DOMRect.fromRect({ x: 0, width: 300, height: 800 }),
+      DOMRect.fromRect({ x: 0, width: 236, height: 800 }),
     );
     const handle = screen
       .getByTestId("sidebar-resize-handle")
       .querySelector(".cursor-ew-resize")!;
-    expect(sidebar.style.getPropertyValue("--sidebar-width")).toBe("300px");
+    expect(sidebar.style.getPropertyValue("--sidebar-width")).toBe("236px");
 
     // Act + Assert: the width follows the pointer within its bounds.
     fireEvent.mouseDown(handle);
     for (const [clientX, expectedWidth] of [
       [420, "420px"],
-      [100, "240px"],
+      [100, "220px"],
       [2000, "560px"],
       [380, "380px"],
     ] as const) {
@@ -536,7 +536,7 @@ describe("Sidebar", () => {
     for (const testId of [
       "sidebar-conversations-link",
       "sidebar-automations-link",
-      "sidebar-skills-link",
+      "sidebar-extensions-link",
     ]) {
       const link = screen.getByTestId(testId);
       expect(link.querySelector("svg")).not.toBeNull();
@@ -551,20 +551,20 @@ describe("Sidebar", () => {
     expect(screen.getByTestId("sidebar-conversations-link")).toHaveTextContent(
       "New Chat",
     );
-    expect(screen.getByTestId("sidebar-skills-link")).toHaveTextContent(
-      "Customize",
+    expect(screen.getByTestId("sidebar-extensions-link")).toHaveTextContent(
+      "Extension tools",
     );
     expect(screen.getByTestId("sidebar-automations-link")).toHaveTextContent(
       "Scheduled tasks",
     );
   });
 
-  it.each(["/mcp", "/skills"])(
-    "marks the Customize row as the current page on %s",
+  it.each(["/mcp", "/customize"])(
+    "marks the extension tools entry current on %s",
     (path) => {
       renderSidebar(path);
 
-      expect(screen.getByTestId("sidebar-skills-link")).toHaveAttribute(
+      expect(screen.getByTestId("sidebar-extensions-link")).toHaveAttribute(
         "aria-current",
         "page",
       );
@@ -572,11 +572,11 @@ describe("Sidebar", () => {
   );
 
   it.each(["/conversations", "/automations"])(
-    "does not mark the Customize row as current on %s",
+    "does not mark extension tools as current on %s",
     (path) => {
       renderSidebar(path);
 
-      expect(screen.getByTestId("sidebar-skills-link")).not.toHaveAttribute(
+      expect(screen.getByTestId("sidebar-extensions-link")).not.toHaveAttribute(
         "aria-current",
       );
     },

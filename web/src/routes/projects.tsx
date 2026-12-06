@@ -1,4 +1,5 @@
 import React from "react";
+import { Folder, Plus } from "lucide-react";
 import { HttpError } from "@nexus/client";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router";
@@ -22,7 +23,10 @@ import {
   extensionModuleCardSurfaceClassName,
   extensionModuleEmptyStateClassName,
 } from "#/utils/extension-module-card-classes";
-import { settingsLikeMainScrollClassName } from "#/utils/settings-like-page-layout-classes";
+import {
+  workspacePageClassName,
+  workspacePageTitleClassName,
+} from "#/utils/settings-like-page-layout-classes";
 import { cn } from "#/utils/utils";
 
 const ASK_CONFLICT = 409;
@@ -125,14 +129,11 @@ export default function ProjectsPage() {
   }, [searchParams, setSearchParams]);
 
   return (
-    <main
-      data-testid="projects-page"
-      className={cn(settingsLikeMainScrollClassName, "lg:pl-10")}
-    >
-      <div className="mx-auto flex w-full min-w-0 max-w-200 flex-col gap-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0 flex-1 basis-64 space-y-1">
-            <h1 className="text-xl font-medium leading-6 text-foreground">
+    <main data-testid="projects-page" className={workspacePageClassName}>
+      <div className="@container flex min-w-0 flex-col gap-7">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="min-w-0 flex-1 basis-64 space-y-2">
+            <h1 className={workspacePageTitleClassName}>
               {t(I18nKey.PROJ$TITLE)}
             </h1>
             <p className="max-w-2xl text-sm text-tertiary-light">
@@ -141,8 +142,9 @@ export default function ProjectsPage() {
           </div>
           <BrandButton
             type="button"
-            variant="secondary"
+            variant="primary"
             testId="project-new"
+            startContent={<Plus size={16} aria-hidden />}
             className="flex-shrink-0 whitespace-nowrap"
             onClick={() => setCreating(true)}
           >
@@ -198,12 +200,13 @@ export default function ProjectsPage() {
                     member && extensionModuleCardInteractiveClassName,
                   )}
                 >
-                  <h3
-                    className="truncate text-sm font-semibold"
+                  <Folder size={20} aria-hidden className="mb-1 text-muted" />
+                  <h2
+                    className="truncate text-base font-semibold"
                     title={project.name}
                   >
                     {project.name}
-                  </h3>
+                  </h2>
                   <p className="text-xs text-tertiary-alt">
                     <span data-testid={`project-visibility-${project.id}`}>
                       {project.visibility === "listed"

@@ -13,32 +13,24 @@ from datetime import UTC, datetime
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..gateway.access import OWNER, authorize
-from ..project.models import ProjectMemberRole
+from ..gateway.access import authorize
 from ..sandbox.driver import SandboxDriver
 from ..sandbox.models import InstanceState, SandboxInstance
-from .exceptions import ConversationNotFoundError, NotAllowedToDeleteError
+from .exceptions import ConversationNotFoundError
 from .models import Conversation
 
 logger = logging.getLogger(__name__)
 
-MAY_DELETE = {OWNER, ProjectMemberRole.MAINTAINER.value}
-"""The creator, and the maintainers of the conversation's project."""
 
-
-async def remove(db: AsyncSession, conversation_id: str, user_id: int, *, driver: SandboxDriver) -> None:
+async def remove(db: AsyncSession, conversation_id: str, user_id: int, *, driver: SandboxDriver, scoped: bool = False) -> None:
     """Delete the conversation and stop its container.
 
     Raises:
         ConversationNotFoundError: The conversation is gone, or the caller may not see it.
-        NotAllowedToDeleteError: The caller may change the conversation but not delete it.
     """
-    access = await authorize(db, conversation_id, user_id, lock=True)
+    access = await authorize(db, conversation_id, user_id, scoped=scoped, lock=True)
     if access is None:
         raise ConversationNotFoundError()
-
-    if access.role not in MAY_DELETE and not (access.owns_project_conversation and access.can_write):
-        raise NotAllowedToDeleteError()
 
     await retire(db, conversation_id, driver=driver)
 

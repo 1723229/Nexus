@@ -19,10 +19,15 @@ export const useChatSubmission = (
   const handleSubmit = useCallback(() => {
     const message = chatInputRef.current?.innerText || "";
     const trimmedMessage = message.trim();
-    const { images, files } = useConversationStore.getState();
+    const { images, files, loadingFiles, loadingImages } =
+      useConversationStore.getState();
     const hasAttachments = images.length > 0 || files.length > 0;
 
-    if (!trimmedMessage && !hasAttachments) {
+    if (
+      loadingFiles.length ||
+      loadingImages.length ||
+      (!trimmedMessage && !hasAttachments)
+    ) {
       return;
     }
 

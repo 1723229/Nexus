@@ -34,54 +34,21 @@ describe("ConversationCardPreview", () => {
     expect(rows[1]).toHaveTextContent("alice");
   });
 
-  it("names the launched agent profile instead of echoing its id tags", () => {
+  it("omits legacy profile identities from hover metadata", () => {
     renderWithProviders(
       <ConversationCardPreview
         title={PREVIEW_TITLE}
-        agentProfileId="3f2a1b9c-d4e5-4f60-8a7b-9c0d1e2f3a4b"
-        agentProfileName="Research"
         tags={{
-          agentprofileid: "3f2a1b9c-d4e5-4f60-8a7b-9c0d1e2f3a4b",
-          agentprofilerevision: "3",
+          agentprofileid: "private-profile",
+          agentprofilerevision: "7",
           owner: "alice",
         }}
       />,
     );
-
+    expect(screen.queryByText("private-profile")).not.toBeInTheDocument();
     expect(
-      screen.getByTestId("conversation-card-preview-agent-profile"),
-    ).toHaveTextContent("Research");
-    expect(screen.queryByText(/agentprofile/i)).not.toBeInTheDocument();
-    const tagRows = screen.getAllByTestId("conversation-card-preview-tag-row");
-    expect(tagRows).toHaveLength(1);
-    expect(tagRows[0]).toHaveAttribute("data-tag-key", "owner");
-  });
-
-  it("falls back to the profile id when the name is unknown", () => {
-    renderWithProviders(
-      <ConversationCardPreview
-        title={PREVIEW_TITLE}
-        agentProfileId="3f2a1b9c-d4e5-4f60-8a7b-9c0d1e2f3a4b"
-        agentProfileName={null}
-      />,
-    );
-
-    expect(
-      screen.getByTestId("conversation-card-preview-agent-profile"),
-    ).toHaveTextContent("3f2a1b9c-d4e5-4f60-8a7b-9c0d1e2f3a4b");
-  });
-
-  it("shows no profile row while the profile names are still loading", () => {
-    renderWithProviders(
-      <ConversationCardPreview
-        title={PREVIEW_TITLE}
-        agentProfileId="3f2a1b9c-d4e5-4f60-8a7b-9c0d1e2f3a4b"
-      />,
-    );
-
-    expect(
-      screen.queryByTestId("conversation-card-preview-agent-profile"),
-    ).not.toBeInTheDocument();
+      screen.getAllByTestId("conversation-card-preview-tag-row"),
+    ).toHaveLength(1);
   });
 
   it("shows Directory from workspaceWorkingDir instead of a workspace tag", () => {
@@ -113,38 +80,14 @@ describe("ConversationCardPreview", () => {
     ).toHaveTextContent(longValue);
   });
 
-  it("styles the model row with the Nexus brand icon", () => {
+  it("displays the configured model without an executor identity", () => {
     renderWithProviders(
-      <ConversationCardPreview
-        title={PREVIEW_TITLE}
-        llmModel="nexus/claude-opus-4-5-20251101"
-      />,
+      <ConversationCardPreview title={PREVIEW_TITLE} llmModel="team-model" />,
     );
-
     expect(
       screen.getByTestId("conversation-card-preview-model"),
-    ).toHaveTextContent("nexus/claude-opus-4-5-20251101");
-    expect(screen.getByTestId("agent-brand-icon-nexus")).toBeInTheDocument();
-  });
-
-  it("uses the ACP provider mark on the model row for ACP conversations", () => {
-    // The card chip resolves the ACP brand mark; the hovercard for the same
-    // conversation must not contradict it with the Nexus wordmark.
-    renderWithProviders(
-      <ConversationCardPreview
-        title={PREVIEW_TITLE}
-        llmModel="claude-opus-4-5"
-        agentKind="acp"
-        acpServer="claude-code"
-      />,
-    );
-
-    expect(
-      screen.getByTestId("agent-brand-icon-claude-code"),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByTestId("agent-brand-icon-nexus"),
-    ).not.toBeInTheDocument();
+    ).toHaveTextContent("team-model");
+    expect(screen.queryByTestId(/agent-brand-icon/)).not.toBeInTheDocument();
   });
 
   it("infers the archive dot from a missing runtime when isArchived is omitted", () => {

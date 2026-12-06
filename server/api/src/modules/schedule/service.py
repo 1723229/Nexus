@@ -54,7 +54,6 @@ def _read(job: ScheduleJob, last: ScheduleExecution | None, now: datetime) -> Sc
         cron=job.cron,
         timezone=job.timezone,
         prompt=job.prompt,
-        agent_kind=job.agent_kind,
         project_id=job.project_id,
         overlap_policy=job.overlap_policy,
         enabled=job.enabled,
@@ -145,7 +144,6 @@ class ScheduleService:
             prompt=payload.prompt,
             project_id=payload.project_id,
             timezone=payload.timezone,
-            agent_kind=payload.agent_kind,
             overlap_policy=payload.overlap_policy,
             enabled=payload.enabled,
         )
@@ -166,7 +164,7 @@ class ScheduleService:
         if "cron" in sent or "timezone" in sent or payload.enabled is True:
             _checked(cron, zone)
 
-        for field in ("name", "cron", "prompt", "timezone", "agent_kind", "overlap_policy"):
+        for field in ("name", "cron", "prompt", "timezone", "overlap_policy"):
             if field in sent:
                 setattr(job, field, getattr(payload, field))
 

@@ -43,6 +43,8 @@ export function GenericEventMessage({
   className,
 }: GenericEventMessageProps) {
   const { t, i18n } = useTranslation("nexus");
+  const detailsId = React.useId();
+  const captionId = React.useId();
   const persistedDisclosureKey = useRowExpansionKey("details");
   const [showDetails, toggleDetails] = useStepDisclosure(
     initiallyExpanded,
@@ -72,7 +74,10 @@ export function GenericEventMessage({
           event.currentTarget.blur();
         }
       }}
-      className="cursor-pointer text-left"
+      className="flex min-h-7 min-w-7 cursor-pointer items-center justify-center text-left focus-visible:outline-2 focus-visible:outline-focus [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
+      aria-expanded={showDetails}
+      aria-controls={detailsId}
+      aria-describedby={captionId}
       aria-label={
         showDetails ? t(I18nKey.BUTTON$COLLAPSE) : t(I18nKey.BUTTON$EXPAND)
       }
@@ -115,7 +120,9 @@ export function GenericEventMessage({
           normal inline flow instead of being collapsed between
           anonymous flex items. Long titles stay on one line and end
           in an ellipsis. */}
-      <span className="min-w-0 truncate">{title}</span>
+      <span id={captionId} className="min-w-0 truncate">
+        {title}
+      </span>
       {chevronPosition === "after" && chevron}
     </div>
   );
@@ -153,6 +160,7 @@ export function GenericEventMessage({
       {!detailsOnly && titleRow}
       {(detailsOnly || showDetails) && (
         <div
+          id={detailsId}
           className={cn(
             "flex flex-col gap-1.5",
             !detailsOnly && "ml-1 border-l border-border-subtle pl-3",

@@ -595,7 +595,7 @@ describe("ConversationPanel list loading", () => {
     await user.click(screen.getByTestId("load-more-conversations"));
 
     await waitFor(() => {
-      expect(searchConversationsSpy).toHaveBeenCalledWith(20, "page-2");
+      expect(searchConversationsSpy).toHaveBeenCalledWith(20, "page-2", null);
     });
     expect(await screen.findByText("Paged Conversation")).toBeInTheDocument();
   });

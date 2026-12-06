@@ -1,6 +1,6 @@
 """Request and response schemas of the skill registry.
 
-Only the global and user scopes are open; a project binding is refused with 422 for now.
+Bindings are global or personal.
 A file's bytes travel base64 encoded; list and read answers carry metadata only.
 """
 
@@ -9,7 +9,7 @@ import binascii
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..common.schemas import EncodableText
 from .models import MAX_FILE_BYTES
@@ -20,6 +20,8 @@ Scope = Literal["global", "user"]
 Description = Annotated[str | None, Field(max_length=2000)]
 Content = Annotated[str, Field(max_length=MAX_FILE_BYTES)]
 Mode = Annotated[int, Field(ge=0, le=0o7777, description="Unix permission bits")]
+Category = Annotated[str | None, Field(max_length=80)]
+Triggers = Annotated[list[Annotated[str, Field(min_length=1, max_length=100)]], Field(max_length=32)]
 FILES_MAX = 200
 Note = Annotated[str | None, Field(max_length=2000)]
 
@@ -46,12 +48,20 @@ class SkillFileIn(EncodableText):
 class SkillCreate(EncodableText):
     """Define a skill: its first draft and where it is in force."""
 
+    model_config = ConfigDict(extra="forbid")
     name: Name
     scope: Scope = "user"
     description: Description = None
+    category: Category = None
+    triggers: Triggers = Field(default_factory=list)
     content: Content
     files: Annotated[list[SkillFileIn], Field(max_length=FILES_MAX)] = Field(default_factory=list)
     enabled: bool = True
+
+
+class ForkSkill(EncodableText):
+    name: Name
+    version: Annotated[int, Field(ge=1)]
 
 
 class SkillUpdate(EncodableText):
@@ -64,6 +74,8 @@ class DraftUpdate(EncodableText):
     """Edit the draft: omit a field to keep it; files replace the whole file set when sent."""
 
     description: Description = None
+    category: Category = None
+    triggers: Triggers | None = None
     content: Content | None = None
     note: Note = None
     files: Annotated[list[SkillFileIn], Field(max_length=FILES_MAX)] | None = None
@@ -79,6 +91,7 @@ class SkillBindingRead(BaseModel):
 
 
 class SkillBindingCreate(EncodableText):
+    model_config = ConfigDict(extra="forbid")
     scope: Scope = "user"
     enabled: bool = True
 
@@ -101,6 +114,9 @@ class SkillVersionRead(BaseModel):
     status: Literal["draft", "published", "archived"]
     description: str | None = None
     content_hash: str
+    category: Category = None
+    triggers: Triggers = Field(default_factory=list)
+    source_ref: str | None = None
     source: str
     note: str | None = None
     parent_version_id: int | None = None

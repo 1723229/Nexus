@@ -63,52 +63,13 @@ describe("SettingsService", () => {
   });
 
   it("saves settings via PATCH API and invalidates cache", async () => {
-    // Save some settings
     await SettingsService.saveSettings({
-      agent_settings_diff: {
-        agent: "CodeActAgent",
-        llm: {
-          model: "saved-model",
-          base_url: "https://saved.example.com",
-          api_key: "saved-key",
-        },
-      },
-      conversation_settings_diff: {
-        confirmation_mode: true,
-        security_analyzer: "llm",
-        max_iterations: 33,
-      },
+      agent_settings_diff: { agent_context: { load_memory: true } },
     });
-
-    // Fetch settings again - should reflect the saved values
     const settings = await SettingsService.getSettings();
-
-    expect(settings.llm_model).toBe("saved-model");
-    expect(settings.llm_base_url).toBe("https://saved.example.com");
-    // Note: api_key will be redacted when fetched without X-Expose-Secrets header
-    expect(settings.confirmation_mode).toBe(true);
-    expect(settings.security_analyzer).toBe("llm");
-    expect(settings.max_iterations).toBe(33);
-  });
-
-  it("returns encrypted secrets when using getSettingsForConversation", async () => {
-    // First save a key
-    await SettingsService.saveSettings({
-      agent_settings_diff: {
-        llm: {
-          api_key: "test-api-key",
-        },
-      },
+    expect(settings.agent_settings?.agent_context).toMatchObject({
+      load_memory: true,
     });
-
-    // Get settings for conversation (should have encrypted secrets)
-    const { agentSettings, secretsEncrypted } =
-      await SettingsService.getSettingsForConversation();
-
-    expect(secretsEncrypted).toBe(true);
-    // The mock returns an "encrypted" placeholder for the key
-    const llm = agentSettings.llm as Record<string, unknown> | undefined;
-    expect(llm?.api_key).toMatch(/^gAAAAA_mock_encrypted_/);
   });
 
   it("uses cache for repeated getSettings calls", async () => {
@@ -155,31 +116,6 @@ describe("SettingsService", () => {
     expect(requestCounts).toEqual({ a: 1, b: 1 });
   });
 
-  it("does not reuse encrypted conversation settings across backends", async () => {
-    server.use(
-      http.get("http://local-a.example/api/settings", () =>
-        HttpResponse.json(settingsResponse("encrypted-model-a")),
-      ),
-      http.get("http://local-b.example/api/settings", () =>
-        HttpResponse.json(settingsResponse("encrypted-model-b")),
-      ),
-    );
-    setRegisteredBackends([localBackendA, localBackendB]);
-
-    setActiveSelection({ backendId: localBackendA.id });
-    const settingsA = await SettingsService.getSettingsForConversation();
-
-    setActiveSelection({ backendId: localBackendB.id });
-    const settingsB = await SettingsService.getSettingsForConversation();
-
-    expect(settingsA.agentSettings.llm).toMatchObject({
-      model: "encrypted-model-a",
-    });
-    expect(settingsB.agentSettings.llm).toMatchObject({
-      model: "encrypted-model-b",
-    });
-  });
-
   it("invalidates cached settings when the connection revision changes", async () => {
     let requestCount = 0;
     server.use(
@@ -200,38 +136,6 @@ describe("SettingsService", () => {
 
     expect((await SettingsService.getSettings()).llm_model).toBe("model-2");
     expect(requestCount).toBe(2);
-  });
-
-  it("expires redacted and encrypted settings independently", async () => {
-    const requests: Array<string | null> = [];
-    server.use(
-      http.get("http://local-a.example/api/settings", ({ request }) => {
-        const exposure = request.headers.get("X-Expose-Secrets");
-        requests.push(exposure);
-        return HttpResponse.json(
-          settingsResponse(
-            exposure === "encrypted" ? "encrypted-model" : "redacted-model",
-          ),
-        );
-      }),
-    );
-    setRegisteredBackends([localBackendA]);
-    setActiveSelection({ backendId: localBackendA.id });
-    const now = vi.spyOn(Date, "now");
-
-    now.mockReturnValue(1);
-    await SettingsService.getSettingsForConversation();
-
-    now.mockReturnValue(2);
-    await SettingsService.getSettings();
-
-    // The encrypted entry expires one millisecond before the redacted one.
-    now.mockReturnValue(5 * 60 * 1000 + 1);
-    await SettingsService.getSettingsForConversation();
-    await SettingsService.getSettings();
-
-    expect(requests).toEqual(["encrypted", null, "encrypted"]);
-    now.mockRestore();
   });
 
   it("pins retries to the backend that started the settings request", async () => {
@@ -293,8 +197,8 @@ describe("SettingsService", () => {
     fetchSpy.mockRestore();
   });
 
-  it("sends disabled_skills under misc_settings_diff.app_preferences on a local backend", async () => {
-    // disabled_skills is one of the AppPreferences fields (along with
+  it("sends home_pinned_automations under misc_settings_diff.app_preferences on a local backend", async () => {
+    // home_pinned_automations is one of the AppPreferences fields (along with
     // language, git identity, …) and is persisted server-side under
     // `PersistedSettings.misc_settings.app_preferences` since the
     // misc_settings container was introduced as a follow-up to PR #3539.
@@ -307,21 +211,21 @@ describe("SettingsService", () => {
           conversation_settings: {},
           llm_api_key_is_set: false,
           misc_settings: {
-            app_preferences: { disabled_skills: ["SSH Microagent"] },
+            app_preferences: { home_pinned_automations: ["saved-job"] },
           },
         });
       }),
     );
 
     const result = await SettingsService.saveSettings({
-      disabled_skills: ["SSH Microagent"],
+      home_pinned_automations: ["saved-job"],
     });
 
     expect(result).toBe(true);
     expect(patchBodies).toEqual([
       {
         misc_settings_diff: {
-          app_preferences: { disabled_skills: ["SSH Microagent"] },
+          app_preferences: { home_pinned_automations: ["saved-job"] },
         },
       },
     ]);
@@ -358,31 +262,16 @@ describe("SettingsService", () => {
     expect(reloaded.workspace_file_discovery?.["/project"]).toEqual(options);
   });
 
-  it("stores the title profile as a local app preference", async () => {
-    const patchBodies: Array<Record<string, unknown>> = [];
+  it("keeps retired title profile preferences out of settings writes", async () => {
+    const writes: unknown[] = [];
     server.use(
       http.patch("*/api/settings", async ({ request }) => {
-        patchBodies.push((await request.json()) as Record<string, unknown>);
-        return HttpResponse.json({
-          agent_settings: {},
-          conversation_settings: {},
-          llm_api_key_is_set: false,
-          misc_settings: {
-            app_preferences: { title_llm_profile: "Titles" },
-          },
-        });
+        writes.push(await request.json());
+        return HttpResponse.json({});
       }),
     );
-
     await SettingsService.saveSettings({ title_llm_profile: "Titles" });
-
-    expect(patchBodies).toEqual([
-      {
-        misc_settings_diff: {
-          app_preferences: { title_llm_profile: "Titles" },
-        },
-      },
-    ]);
+    expect(writes).toEqual([]);
   });
 
   it("treats omitted app-preferences analytics consent as unset", async () => {
@@ -414,8 +303,7 @@ describe("SettingsService", () => {
       git_user_email: "alice@example.com",
       enable_sound_notifications: true,
       user_consents_to_analytics: true,
-      title_llm_profile: "Titles",
-      disabled_skills: ["SSH Microagent"],
+      home_pinned_automations: ["saved-job"],
     };
     await SettingsService.saveSettings(appPrefs);
     SettingsService.invalidateCache();
@@ -428,8 +316,7 @@ describe("SettingsService", () => {
       git_user_email: settings.git_user_email,
       enable_sound_notifications: settings.enable_sound_notifications,
       user_consents_to_analytics: settings.user_consents_to_analytics,
-      title_llm_profile: settings.title_llm_profile,
-      disabled_skills: settings.disabled_skills,
+      home_pinned_automations: settings.home_pinned_automations,
     }).toEqual(appPrefs);
   });
 
@@ -813,39 +700,6 @@ describe("SettingsService cache scoping", () => {
     expect(asked).toEqual(["3101", "3102"]);
   });
 
-  it("does not hand one backend's encrypted settings to another", async () => {
-    const { asked } = perHostSettings();
-
-    setActiveSelection({ backendId: backendA.id });
-    await SettingsService.getSettingsForConversation();
-
-    setActiveSelection({ backendId: backendB.id });
-    const forB = await SettingsService.getSettingsForConversation();
-
-    expect((forB.agentSettings.llm as { model: string }).model).toBe(
-      "model-from-3102",
-    );
-    expect(asked).toEqual(["3101", "3102"]);
-  });
-
-  it("does not keep one backend's encrypted settings beside another's", async () => {
-    // A read for B replaces only the redacted half, so the rest of A's entry
-    // has to go with it, or B's next conversation starts with A's settings.
-    const { asked } = perHostSettings();
-
-    setActiveSelection({ backendId: backendA.id });
-    await SettingsService.getSettingsForConversation();
-
-    setActiveSelection({ backendId: backendB.id });
-    await SettingsService.getSettings();
-    const forB = await SettingsService.getSettingsForConversation();
-
-    expect((forB.agentSettings.llm as { model: string }).model).toBe(
-      "model-from-3102",
-    );
-    expect(asked).toEqual(["3101", "3102", "3102"]);
-  });
-
   it("does not reuse settings after the same backend's credentials change", async () => {
     // `connectionRevision` changes whenever the connection credentials do —
     // the host stays the same while what it answers with does not, which is
@@ -893,24 +747,6 @@ describe("SettingsService cache scoping", () => {
     const forB = await SettingsService.getSettings();
 
     expect(forB.llm_model).toBe("model-from-3102");
-    expect(asked).toEqual(["3101", "3102"]);
-  });
-
-  it("does not file encrypted settings under a backend selected while they were in flight", async () => {
-    const { asked, release } = perHostSettings("3101");
-
-    setActiveSelection({ backendId: backendA.id });
-    const pending = SettingsService.getSettingsForConversation();
-    await vi.waitFor(() => expect(asked).toEqual(["3101"]));
-
-    setActiveSelection({ backendId: backendB.id });
-    release();
-    await pending;
-    const forB = await SettingsService.getSettingsForConversation();
-
-    expect((forB.agentSettings.llm as { model: string }).model).toBe(
-      "model-from-3102",
-    );
     expect(asked).toEqual(["3101", "3102"]);
   });
 

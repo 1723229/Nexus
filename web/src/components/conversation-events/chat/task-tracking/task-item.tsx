@@ -9,7 +9,7 @@ import { Typography } from "#/ui/typography";
 import { I18nKey } from "#/i18n/declaration";
 
 interface TaskItemProps {
-  task: TaskItemType;
+  task: Pick<TaskItemType, "title" | "status"> & { notes?: string };
 }
 
 export function TaskItem({ task }: TaskItemProps) {
@@ -32,11 +32,12 @@ export function TaskItem({ task }: TaskItemProps) {
 
   return (
     <div
-      className="flex gap-3.5 items-center px-4 py-2 w-full"
+      className="flex min-w-0 items-start gap-3 px-3.5 py-2.5"
+      aria-current={task.status === "in_progress" ? "step" : undefined}
       data-name="item"
     >
-      <div className="shrink-0">{icon}</div>
-      <div className="flex flex-col items-start justify-center leading-5 text-nowrap whitespace-pre font-normal">
+      <div className="mt-0.5 shrink-0">{icon}</div>
+      <div className="flex min-w-0 flex-col items-start gap-1 wrap-anywhere whitespace-pre-wrap leading-5">
         <Typography.Text
           className={cn("text-xs text-contrast", isDoneStatus && "text-muted")}
         >

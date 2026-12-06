@@ -9,12 +9,9 @@ from pathlib import Path
 from typing import Any
 
 from ..gateway.keys import secret_key, session_key
-from ..project.memory import project_memory_dir as project_memory_dir
 from ..sandbox.launch import LaunchSpec, Mount
 
 WORKSPACE = "/workspace"
-PROJECT_MEMORY_TARGET = f"{WORKSPACE}/.nexus/memory"
-"""Where the engine reads a project's memory index: under the working directory."""
 
 
 @dataclass(frozen=True)
@@ -47,11 +44,6 @@ class SessionDirs:
     def memory_mount(self) -> Path:
         """Where the engine reads the user's memory, which is where the user's memory directory is mounted."""
         return self.persistence / "memory"
-
-    @property
-    def project_memory_mount(self) -> Path:
-        """The mount point of the project's memory, seen from the host inside the workspace directory."""
-        return self.workspace / ".nexus" / "memory"
 
 
 def session_dirs(data_dir: str, conversation_id: str) -> SessionDirs:
@@ -91,7 +83,7 @@ def keep_codex_plugins_off(home: Path) -> bool:
     return True
 
 
-def prepare(dirs: SessionDirs, memory: Path | None = None, project_memory: Path | None = None) -> None:
+def prepare(dirs: SessionDirs, memory: Path | None = None) -> None:
     """Make the directories, writable by the container's user, which is not the API's.
 
     ``memory`` is the user's memory directory on the volume; it is made here so the mount has a source.
@@ -99,8 +91,6 @@ def prepare(dirs: SessionDirs, memory: Path | None = None, project_memory: Path 
     paths = [dirs.conversations, dirs.persistence, dirs.home, dirs.workspace]
     if memory is not None:
         paths += [memory, dirs.memory_mount]
-    if project_memory is not None:
-        paths += [project_memory, dirs.workspace / ".nexus", dirs.project_memory_mount]
 
     for path in paths:
         path.mkdir(parents=True, exist_ok=True)
@@ -118,7 +108,6 @@ def launch_spec(
     master_key: str,
     key_generation: int,
     memory: Path | None = None,
-    project_memory: Path | None = None,
     skill_dirs: tuple[Path, ...] = (),
     cpu_millicores: int | None = None,
     memory_mib: int | None = None,
@@ -135,8 +124,6 @@ def launch_spec(
     ]
     if memory is not None:
         mounts.append(Mount(source=str(memory), target=str(dirs.memory_mount)))
-    if project_memory is not None:
-        mounts.append(Mount(source=str(project_memory), target=PROJECT_MEMORY_TARGET))
     for skill_dir in skill_dirs:
         mounts.append(Mount(source=str(skill_dir), target=str(skill_dir), read_only=True))
 

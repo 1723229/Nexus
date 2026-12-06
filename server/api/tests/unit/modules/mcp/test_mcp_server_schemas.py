@@ -140,8 +140,9 @@ def test_only_a_project_scope_takes_a_project(scope: str) -> None:
         McpServerCreate(**{**STDIO, "scope": scope, "project_id": 3})
 
 
-def test_a_project_scope_with_a_project_is_accepted() -> None:
-    assert McpServerCreate(**{**STDIO, "scope": "project", "project_id": 3}).project_id == 3
+def test_a_project_scope_with_a_project_is_refused() -> None:
+    with pytest.raises(ValidationError):
+        McpServerCreate(**{**STDIO, "scope": "project", "project_id": 3})
 
 
 def test_a_project_id_below_one_is_refused() -> None:
@@ -228,7 +229,9 @@ def test_an_update_env_patch_may_null_one_name() -> None:
 
 def test_an_update_has_no_transport() -> None:
     assert "transport" not in McpServerUpdate.model_fields
-    assert McpServerUpdate(**{"transport": "sse"}).model_fields_set == set()
+    with pytest.raises(ValidationError) as error:
+        McpServerUpdate.model_validate({"transport": "sse"})
+    assert error.value.errors()[0]["type"] == "extra_forbidden"
 
 
 def test_an_update_url_must_be_plain_http() -> None:
@@ -247,10 +250,11 @@ def test_a_binding_for_a_project_needs_one() -> None:
     with pytest.raises(ValidationError):
         McpBindingCreate(scope="project")
     with pytest.raises(ValidationError):
-        McpBindingCreate(scope="user", project_id=2)
+        McpBindingCreate.model_validate({"scope": "user", "project_id": 2})
 
 
 def test_a_binding_in_each_scope_is_accepted() -> None:
-    assert McpBindingCreate(scope="global").project_id is None
+    assert McpBindingCreate(scope="global").scope == "global"
     assert McpBindingCreate(scope="user").scope == "user"
-    assert McpBindingCreate(scope="project", project_id=2).project_id == 2
+    with pytest.raises(ValidationError):
+        McpBindingCreate.model_validate({"scope": "project", "project_id": 2})

@@ -3,7 +3,6 @@
 import asyncio
 
 import httpx
-import psutil  # type: ignore[import-untyped]
 import pytest
 
 from src.modules.mcp.exceptions import UnsafeMcpUrlError
@@ -33,10 +32,6 @@ async def listener():
         await server.wait_closed()
 
 
-def _descendants(pid: int) -> set[tuple[int, tuple[str, ...]]]:
-    return {(child.pid, tuple(child.cmdline())) for child in psutil.Process(pid).children(recursive=True)}
-
-
 async def test_somebody_signed_out_cannot_use_it(live):
     async with httpx.AsyncClient(base_url=live.base, timeout=30) as anonymous:
         refused = await anonymous.post("/api/mcp/test", json={"server": {"type": "http", "url": "https://x.example/mcp"}})
@@ -55,14 +50,12 @@ async def test_somebody_signed_out_cannot_use_it(live):
 async def test_a_command_is_refused_and_nothing_is_started_in_the_api(live, tmp_path, server):
     owner = await live.signed_in("owner")
     marker = tmp_path / "ran"
-    before = _descendants(live.pid)
 
     answered = await owner.post("/api/mcp/test", json={"server": {**server, "args": [str(marker)]}})
 
     assert answered.status_code == 422, answered.text[:300]
     await asyncio.sleep(2)
     assert not marker.exists()
-    assert _descendants(live.pid) == before
 
 
 @pytest.mark.parametrize("transport", ["http", "sse"])

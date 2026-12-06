@@ -14,9 +14,8 @@ from docker.errors import ImageNotFound, NotFound
 from sqlalchemy import select
 
 from src.modules.conversation.models import Conversation
-from src.modules.model.models import ModelEndpoint
-from src.modules.model.sealing import seal
 from src.modules.sandbox.models import SandboxProfile
+from tests.model_routing import seed_selection
 
 MASTER = "gateway-e2e-secret-key-of-at-least-32-bytes"
 PATH = "/api/sandbox-profiles"
@@ -207,32 +206,17 @@ async def test_an_image_that_cannot_run_the_engine_is_not_ready(live, cleanup):
 async def test_a_conversation_started_from_a_profile_runs_its_image_under_its_limits(live, cleanup, gateway_daemon):
     admin = await live.signed_in("boss", superuser=True)
     async with live.sessions() as db:
-        db.add(
-            ModelEndpoint(
-                agent_kind="claude-code",
-                name="placeholder",
-                base_url="http://127.0.0.1:9",
-                api_key_ciphertext=seal(MASTER, "not-a-real-key"),
-                created_by=live.users["boss"],
-                default_model="placeholder-model",
-                is_default=True,
-            )
-        )
-        await db.commit()
+        await seed_selection(db, live.users["boss"], MASTER)
     profile_id = (await admin.post(PATH, json=GOOD)).json()["id"]
     await admin.post(f"{PATH}/{profile_id}/build")
     done = await _built(admin, profile_id)
     assert done["build_status"] == "ready", done["build_log"]
     cleanup["images"].append(done["image_tag"])
 
-    not_built = await admin.post(
-        "/api/conversations", json={"tags": {"acpserver": "claude-code"}, "sandbox_profile_id": profile_id + 99}
-    )
+    not_built = await admin.post("/api/conversations", json={"sandbox_profile_id": profile_id + 99})
     assert not_built.status_code == 404
 
-    started = await admin.post(
-        "/api/conversations", json={"tags": {"acpserver": "claude-code"}, "sandbox_profile_id": profile_id}, timeout=200
-    )
+    started = await admin.post("/api/conversations", json={"sandbox_profile_id": profile_id}, timeout=200)
     assert started.status_code == 201, started.text[:300]
     name = live.driver.container_name(started.json()["id"])
     cleanup["containers"].append(name)

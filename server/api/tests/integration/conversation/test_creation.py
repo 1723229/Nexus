@@ -26,9 +26,8 @@ from src.modules.conversation.launch import session_dirs
 from src.modules.conversation.models import Conversation
 from src.modules.conversation.schemas import ConversationCreate
 from src.modules.gateway.keys import session_key
-from src.modules.model.models import ModelEndpoint
-from src.modules.model.sealing import seal
 from src.modules.sandbox.models import InstanceState, SandboxInstance
+from tests.model_routing import seed_selection
 
 pytestmark = pytest.mark.asyncio
 
@@ -71,22 +70,11 @@ def _config(tmp_path, **changes) -> Provisioning:
 
 
 def _request() -> ConversationCreate:
-    return ConversationCreate(tags={"acpserver": "claude-code"})
+    return ConversationCreate()
 
 
 async def _default_endpoint(db: AsyncSession, user: int) -> None:
-    db.add(
-        ModelEndpoint(
-            agent_kind="claude-code",
-            name="placeholder",
-            base_url="http://127.0.0.1:9",
-            api_key_ciphertext=seal(MASTER, PLACEHOLDER_KEY),
-            created_by=user,
-            default_model=MODEL,
-            is_default=True,
-        )
-    )
-    await db.commit()
+    await seed_selection(db, user, MASTER, model=MODEL, key=PLACEHOLDER_KEY)
 
 
 async def _count(db: AsyncSession, model) -> int:

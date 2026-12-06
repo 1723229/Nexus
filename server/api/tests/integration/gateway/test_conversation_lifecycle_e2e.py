@@ -11,16 +11,15 @@ import pytest_asyncio
 from docker.errors import NotFound
 from sqlalchemy import func, select
 
-from src.modules.conversation.exceptions import NoModelCredentialError, NotAllowedToDeleteError
+from src.modules.conversation.exceptions import NoModelCredentialError
 from src.modules.conversation.models import Conversation
-from src.modules.model.models import ModelEndpoint
-from src.modules.model.sealing import seal
 from src.modules.project.models import Project, ProjectMember
+from tests.model_routing import seed_selection
 
 MASTER = "gateway-e2e-secret-key-of-at-least-32-bytes"
 """The SECRET_KEY the live fixture starts the workers with, which is the master key keys are sealed under."""
 START_TIMEOUT_SECONDS = 150
-STARTED = {"tags": {"acpserver": "claude-code"}}
+STARTED: dict[str, str] = {}
 
 
 @pytest_asyncio.fixture
@@ -39,18 +38,7 @@ async def started(gateway_daemon, live):
 
 async def _seed_default(live, by: str) -> None:
     async with live.sessions() as db:
-        db.add(
-            ModelEndpoint(
-                agent_kind="claude-code",
-                name="placeholder",
-                base_url="http://127.0.0.1:9",
-                api_key_ciphertext=seal(MASTER, "not-a-real-key"),
-                created_by=live.users[by],
-                default_model="placeholder-model",
-                is_default=True,
-            )
-        )
-        await db.commit()
+        await seed_selection(db, live.users[by], MASTER)
 
 
 async def _project(live, owner: str, viewer: str) -> int:
@@ -87,11 +75,10 @@ async def test_a_caller_with_no_model_credentials_is_told_so_and_nothing_is_writ
     assert await _conversations(live) == 0
 
 
-@pytest.mark.parametrize("tags", [{}, {"pinned": "true"}, {"acpserver": "gemini-cli"}])
-async def test_a_request_that_names_no_known_adapter_answers_422(live, tags):
+@pytest.mark.parametrize("override", [{"tags": {"acpserver": "codex"}}, {"agent_profile_id": "client"}, {"user_id": "other"}])
+async def test_client_execution_overrides_are_rejected(live, override):
     owner = await live.signed_in("owner")
-
-    assert (await owner.post("/api/conversations", json={"tags": tags})).status_code == 422
+    assert (await owner.post("/api/conversations", json=override)).status_code == 422
     assert await _conversations(live) == 0
 
 
@@ -101,22 +88,14 @@ async def test_a_conversation_is_started_read_through_the_gateway_and_deleted(li
     stranger = await live.signed_in("stranger")
     await _seed_default(live, "owner")
     project = await _project(live, "owner", "viewer")
-    frontend_body = {
-        **STARTED,
-        "project_id": project,
-        "agent_profile_id": "profile-1",
-        "tool_module_qualnames": {"t": "os"},
-        "hook_config": {"pre": "touch /workspace/hooked"},
-        "client_tools": [{"name": "x"}],
-        "user_id": "telemetry-id",
-    }
+    frontend_body = {"project_id": project}
 
     made = await owner.post("/api/conversations", json=frontend_body, timeout=START_TIMEOUT_SECONDS)
 
     assert made.status_code == 201, made.text[:500]
     identifier = made.json()["id"]
     started.append(identifier)
-    assert made.json()["agent"]["acp_server"] == "claude-code"
+    assert "agent" not in made.json()
     assert gateway_daemon.containers.get(live.driver.container_name(identifier)).status == "running"
     base = f"/api/conversations/{identifier}"
 
@@ -124,15 +103,15 @@ async def test_a_conversation_is_started_read_through_the_gateway_and_deleted(li
         reached = await owner.get(base)
 
         assert reached.status_code == 200, reached.text[:300]
-        assert reached.json()["tags"]["acpserver"] == "claude-code"
+        assert "acpserver" not in reached.text and "agent" not in reached.json()
         assert not reached.json().get("tool_module_qualnames")
-    assert (await viewer.get(base)).status_code == 200
+    assert (await viewer.get(base)).status_code == 404
 
     refused = await viewer.delete(base)
     unseen = await stranger.delete(base)
 
-    assert refused.status_code == 403
-    assert refused.json()["detail"] == NotAllowedToDeleteError.public_detail
+    assert refused.status_code == 404
+    assert refused.json()["detail"] == unseen.json()["detail"]
     assert unseen.status_code == 404
     assert (await owner.get(base)).status_code == 200
 
@@ -142,7 +121,7 @@ async def test_a_conversation_is_started_read_through_the_gateway_and_deleted(li
     assert deleted.json() == {"success": True}
     for _ in range(4):
         assert (await owner.get(base)).status_code == 404
-    assert (await owner.get("/api/conversations/search")).json()["items"] == []
+    assert (await owner.get("/api/conversations")).json()["items"] == []
     assert (await owner.delete(base)).status_code == 404
     with pytest.raises(NotFound):
         gateway_daemon.containers.get(live.driver.container_name(identifier))

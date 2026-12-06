@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
-import { expect, login, test } from "./fixtures";
+import { expect, label, login, test } from "./fixtures";
 
 const narrow = { width: 390, height: 844 };
 const wide = { width: 1440, height: 900 };
@@ -65,7 +65,7 @@ test("localized customization navigation and editors fit the viewport", async ({
   await page.evaluate(() => localStorage.setItem("i18nextLng", "zh-CN"));
   for (const theme of themes) {
     for (const [path, create, editor, save] of [
-      ["/skills", "skill-add", "skill-editor", "skill-save"],
+      ["/customize", "skill-add", "skill-editor", "skill-save"],
       ["/mcp", "mcp-add-custom-server", "mcp-custom-editor", "mcp-save"],
     ]) {
       await openWithTheme(page, path, theme);
@@ -77,20 +77,20 @@ test("localized customization navigation and editors fit the viewport", async ({
         filters.getByRole("button", { name: "全部", exact: true }),
       ).toHaveAttribute("aria-pressed", "true");
       if (theme.viewport.width === wide.width) {
-        const nav = page.getByTestId("extensions-navbar-desktop");
-        await expect(
-          nav.getByRole("link", { name: "技能", exact: true }),
-        ).toBeVisible();
-        await expect(
-          nav.getByRole("link", { name: "模型上下文协议 (MCP)", exact: true }),
-        ).toBeVisible();
+        await expect(page.getByTestId("sidebar-extensions-link")).toBeVisible();
       }
       await page.getByTestId(create).click();
-      await expectDialogFits(
-        page,
-        page.getByTestId(editor),
-        page.getByTestId(save),
+      await expectNoClipping(page.getByTestId(editor));
+      const search = page.getByTestId(
+        path === "/customize" ? "skill-search" : "mcp-search",
       );
+      await expect(search).toHaveCount(0);
+      await page.getByTestId(save).scrollIntoViewIfNeeded();
+      await expect(page.getByTestId(save)).toBeInViewport();
+      await page
+        .getByTestId(path === "/customize" ? "skill-cancel" : "mcp-cancel")
+        .click();
+      await expect(search).toBeVisible();
     }
   }
 });
@@ -143,28 +143,25 @@ test("model and sandbox administration dialogs share the responsive theme", asyn
 }) => {
   await login(page, "admin");
   for (const theme of themes) {
-    for (const [path, create, editor, save] of [
-      [
-        "/settings/admin-models",
-        "endpoint-add",
-        "model-endpoint-editor",
-        "endpoint-save",
-      ],
-      [
-        "/settings/admin-sandbox",
-        "sandbox-add",
-        "sandbox-profile-editor",
-        "sandbox-save",
-      ],
-    ]) {
-      await openWithTheme(page, path, theme);
-      await page.getByTestId(create).click();
-      await expectDialogFits(
-        page,
-        page.getByTestId(editor),
-        page.getByTestId(save),
-      );
-    }
+    await openWithTheme(page, "/manage/models", theme);
+    const settings = page.getByTestId("global-model-settings");
+    await settings
+      .getByRole("button", { name: label("MODEL$ADD_PROVIDER") })
+      .click();
+    const editor = settings.locator("form");
+    await expectNoClipping(editor);
+    const save = editor.getByRole("button", { name: label("MODEL$SAVE") });
+    await save.scrollIntoViewIfNeeded();
+    await expect(save).toBeInViewport();
+    await editor.getByRole("button", { name: label("MODEL$CANCEL") }).click();
+    await expect(editor).toHaveCount(0);
+    await openWithTheme(page, "/manage/sandbox", theme);
+    await page.getByTestId("sandbox-add").click();
+    await expectDialogFits(
+      page,
+      page.getByTestId("sandbox-profile-editor"),
+      page.getByTestId("sandbox-save"),
+    );
   }
 });
 
@@ -172,12 +169,10 @@ test("a regular account sees the admin-only state at narrow width", async ({
   page,
 }) => {
   await login(page, "user");
-  for (const [path, denied, create] of [
-    ["/settings/admin-models", "endpoints-admin-only", "endpoint-add"],
-    ["/settings/admin-sandbox", "sandbox-admin-only", "sandbox-add"],
-  ]) {
+  for (const path of ["/manage/models", "/manage/sandbox"]) {
     await openWithTheme(page, path, themes[1]);
-    await expectNoClipping(page.getByTestId(denied));
-    await expect(page.getByTestId(create)).toHaveCount(0);
+    await expect(page).toHaveURL(/\/conversations$/);
+    await expectNoClipping(page.getByTestId("new-chat"));
+    await expect(page.getByTestId("settings-screen")).toHaveCount(0);
   }
 });

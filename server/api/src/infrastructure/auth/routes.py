@@ -16,17 +16,20 @@ against, which is the account's rather than the caller's address.
 
 from typing import Annotated, Any, cast
 
-from crudauth import Principal
+from crudauth import Principal, get_password_hash_async
 from crudauth.account import build_account_router
 from crudauth.email.router import build_email_router
 from crudauth.exceptions import ForbiddenException
 from crudauth.ratelimit import KeyBy
 from crudauth.transports.session.management import build_session_management_router
-from crudauth.utils import is_cross_site
+from crudauth.utils import is_cross_site, normalize_password
 from fastapi import APIRouter, Depends, Form, Request, Response
 from fastapi.routing import APIRoute
+from sqlalchemy import update
 
+from ...modules.common.exceptions import ServiceUnavailableError, ValidationError
 from ...modules.user.crud import crud_users
+from ...modules.user.models import User
 from ..dependencies import AsyncSessionDep
 from ..logging import get_logger
 from .dependencies import get_optional_principal, get_session_principal
@@ -126,6 +129,7 @@ async def login(
     form_data: OAuth2FormDep,
     db: AsyncSessionDep,
     remember_me: Annotated[bool, Form()] = False,
+    new_password: Annotated[str | None, Form(max_length=1024)] = None,
 ) -> dict[str, Any]:
     """Login endpoint to get session cookies.
 
@@ -138,6 +142,27 @@ async def login(
         raise ForbiddenException("Cross-site login requests are not allowed.")
 
     user = await crud_auth.authenticate_password(db, form_data.username, form_data.password, request=request)
+    if crud_auth.repo.get(user, "must_change_password"):
+        if new_password is None:
+            # No session or CSRF cookie is issued until the temporary password is replaced.
+            return {"password_change_required": True}
+        if normalize_password(new_password) == normalize_password(form_data.password):
+            raise ValidationError("Choose a different password")
+        await crud_auth.validate_password(new_password, user=user, source="change")
+        changed = await db.execute(
+            update(User)
+            .where(
+                User.id == crud_auth.repo.get(user, "id"),
+                User.must_change_password.is_(True),
+                User.hashed_password == crud_auth.repo.get(user, "hashed_password"),
+                User.is_deleted.is_(False),
+            )
+            .values(hashed_password=await get_password_hash_async(new_password), must_change_password=False)
+            .returning(User.id)
+        )
+        if changed.scalar_one_or_none() is None:
+            raise ForbiddenException("Sign in again")
+        await db.commit()
     return await session_transport.complete_login(
         request,
         response,
@@ -214,6 +239,7 @@ async def check_auth(
                 "id": user["id"],
                 "username": user["username"],
                 "email": user["email"],
+                "email_verified": user["email_verified"],
                 "oauth_provider": user.get("oauth_provider"),
                 "is_superuser": principal.is_superuser,
             },
@@ -222,6 +248,6 @@ async def check_auth(
                 "last_activity": session.last_activity.isoformat() if session and session.last_activity else None,
             },
         }
-    except Exception as e:
-        logger.error(f"Error checking authentication: {str(e)}", exc_info=True)
-        return {"authenticated": False, "message": "Error checking authentication status"}
+    except Exception as exc:
+        logger.exception("Session status lookup failed")
+        raise ServiceUnavailableError("The account service is temporarily unavailable.") from exc

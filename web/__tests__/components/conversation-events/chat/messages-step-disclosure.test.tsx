@@ -10,6 +10,7 @@ import {
   MessageEvent,
   ObservationEvent,
   AgentEvent,
+  ExecutionStatus,
   SecurityRisk,
 } from "#/types/agent-server/core";
 import { ExecuteBashAction } from "#/types/agent-server/core/base/action";
@@ -92,6 +93,143 @@ const renderChat = (ui: AgentEvent[], all: AgentEvent[]) =>
 
 const openSteps = () =>
   screen.queryAllByRole("button", { name: "BUTTON$COLLAPSE" });
+
+const replyText = (text: string): MessageEvent => ({
+  id: "partial-answer",
+  timestamp: "2026-06-12T12:00:01Z",
+  source: "agent",
+  llm_message: { role: "assistant", content: [{ type: "text", text }] },
+  activated_skills: [],
+  extended_content: [],
+});
+
+function executionStatus(value: ExecutionStatus): AgentEvent {
+  return {
+    id: `status-${value}`,
+    timestamp: "2026-06-12T12:00:02Z",
+    source: "environment",
+    kind: "ConversationStateUpdateEvent",
+    key: "execution_status",
+    value,
+  };
+}
+
+describe("Messages: the state of a response", () => {
+  it("keeps consecutive tool calls together when a plan snapshot arrives between them", () => {
+    agent.state = AgentState.FINISHED;
+    const prompt = {
+      ...createUserMessageEvent("plan-prompt"),
+      timestamp: "2026-06-12T11:59:59Z",
+    };
+    const build = {
+      ...action("build", "build"),
+      timestamp: "2026-06-12T12:00:00Z",
+    };
+    const check = {
+      ...action("check", "check"),
+      timestamp: "2026-06-12T12:00:02Z",
+    };
+    const snapshot: AgentEvent = {
+      id: "acp-task",
+      timestamp: "2026-06-12T12:00:01Z",
+      source: "environment",
+      kind: "ConversationStateUpdateEvent",
+      key: "acp_plan",
+      value: [{ content: "Check the build", status: "in_progress" }],
+    };
+    renderChat([prompt, build, check], [prompt, build, snapshot, check]);
+    expect(screen.getAllByTestId("event-group-toggle")).toHaveLength(1);
+    expect(screen.queryByText("Check the build")).not.toBeInTheDocument();
+  });
+
+  it("labels the wait for an actual event as generating", async () => {
+    agent.state = AgentState.RUNNING;
+    const prompt = createUserMessageEvent("waiting-prompt");
+    renderChat([prompt], [prompt]);
+    expect(await screen.findByTestId("live-thinking")).toHaveTextContent(
+      "REPLY$GENERATING",
+    );
+    expect(screen.queryByTestId("collapsible-thinking-toggle")).toBeNull();
+  });
+
+  it("offers the approval action without calling the tool running", () => {
+    agent.state = AgentState.AWAITING_USER_CONFIRMATION;
+    const tool = action("needs-approval", "echo ready");
+    renderChat([tool], [tool]);
+    const row = screen.getByTestId("event-group-toggle");
+    expect(row).toHaveTextContent("REPLY$WAITING_CONFIRMATION");
+    expect(within(row).queryByTestId("spinner-icon")).toBeNull();
+  });
+
+  it("marks a durable failed reply as partial after another turn has started", () => {
+    agent.state = AgentState.RUNNING;
+    const user = createUserMessageEvent("first");
+    const answer = replyText("Already received.");
+    const next = createUserMessageEvent("next");
+    renderChat(
+      [user, answer, next],
+      [user, answer, executionStatus(ExecutionStatus.ERROR), next],
+    );
+    expect(screen.getByText("Already received.")).toBeInTheDocument();
+    expect(screen.getByTestId("reply-outcome")).toHaveTextContent(
+      "REPLY$FAILED",
+    );
+    expect(
+      screen.getByRole("button", { name: "REPLY$COPY_PARTIAL" }),
+    ).toBeVisible();
+  });
+
+  it("offers to load a clipped turn before presenting whole-reply actions", async () => {
+    agent.state = AgentState.FINISHED;
+    const answer = replyText("The visible tail.");
+    const load = vi.fn();
+    renderWithProviders(
+      <Messages
+        messages={[answer]}
+        allEvents={[answer]}
+        hasOlderEvents
+        onLoadOlder={load}
+      />,
+    );
+    expect(screen.queryByTestId("reply-actions")).toBeNull();
+    await userEvent.click(
+      screen.getByRole("button", { name: "REPLY$LOAD_EARLIER" }),
+    );
+    expect(load).toHaveBeenCalledOnce();
+  });
+
+  it("separates terminal responses when a queued prompt lands before the previous finish", () => {
+    agent.state = AgentState.FINISHED;
+    const first = createUserMessageEvent("first-prompt");
+    const queued = createUserMessageEvent("queued-prompt");
+    const previous: ActionEvent = {
+      ...action("previous-finish", ""),
+      action: { kind: "FinishAction", message: "First final response." },
+    };
+    const next: ActionEvent = {
+      ...action("queued-finish", ""),
+      action: { kind: "FinishAction", message: "Second final response." },
+    };
+    const intro = replyText("First reply's introduction.");
+    renderChat(
+      [first, intro, queued, previous, next],
+      [
+        first,
+        executionStatus(ExecutionStatus.RUNNING),
+        intro,
+        queued,
+        previous,
+        next,
+      ],
+    );
+    expect(screen.getAllByTestId("reply-actions")).toHaveLength(2);
+    expect(
+      within(
+        screen.getByText("First final response.").closest("article")!,
+      ).getByTestId("reply-actions"),
+    ).toBeVisible();
+  });
+});
 
 describe("Messages: opened steps and groups survive live updates", () => {
   beforeEach(() => {
@@ -234,7 +372,7 @@ describe("Messages: reasoning in a finished conversation", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("keeps an action's reasoning in its step's group, below its message", async () => {
+  it("lets a reader open reasoning without opening the executed command", async () => {
     const user = userEvent.setup();
     const a1 = {
       ...action("a1", "pwd"),
@@ -243,13 +381,12 @@ describe("Messages: reasoning in a finished conversation", () => {
     };
     renderChat([observation(a1)], [a1, observation(a1)]);
 
-    await user.click(screen.getByTestId("event-group-toggle"));
-
-    const group = screen.getByTestId("event-group-content");
-    await user.click(within(group).getByTestId("collapsible-thinking-toggle"));
-    expect(
-      within(group).getByText("Need the working directory"),
-    ).toBeInTheDocument();
+    await user.click(screen.getByTestId("collapsible-thinking-toggle"));
+    expect(screen.getByText("Need the working directory")).toBeInTheDocument();
+    expect(screen.getByTestId("event-group-toggle")).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
   });
 });
 
@@ -258,13 +395,14 @@ describe("Messages: live status at the end of the chat", () => {
     agent.state = AgentState.RUNNING;
   });
 
-  it("shows a Thinking line while the agent works and no stage has started", () => {
+  it("only shows Generating after an actual wait with no stage", async () => {
     const message = createUserMessageEvent("m1");
     renderChat([message], [message]);
 
-    expect(screen.getByTestId("live-thinking")).toHaveTextContent(
-      "ACTION_MESSAGE$THINK",
-    );
+    expect(screen.queryByTestId("live-thinking")).not.toBeInTheDocument();
+    expect(
+      await screen.findByTestId("live-thinking", {}, { timeout: 2400 }),
+    ).toHaveTextContent("REPLY$GENERATING");
   });
 
   it("makes the stage the agent is on a group from its first step", () => {
@@ -291,7 +429,7 @@ describe("Messages: live status at the end of the chat", () => {
     expect(screen.queryByTestId("spinner-icon")).not.toBeInTheDocument();
   });
 
-  it("keeps the last group live behind a hidden planning observation", () => {
+  it("shows one wait line behind an otherwise hidden planning observation", async () => {
     const message = createUserMessageEvent("m1");
     const a1 = action("a1", "ls");
     const a2 = action("a2", "pwd");
@@ -305,15 +443,17 @@ describe("Messages: live status at the end of the chat", () => {
     const ui = [message, obs1, obs2, hiddenPlan];
     renderChat(ui, [message, a1, obs1, a2, obs2, hiddenPlan]);
 
-    // The group is the visible tail: it stays live and no Thinking line shows.
     expect(screen.queryByTestId("live-thinking")).not.toBeInTheDocument();
+    expect(await screen.findByTestId("live-thinking")).toHaveTextContent(
+      "REPLY$GENERATING",
+    );
     expect(screen.getByTestId("event-group-toggle")).toHaveTextContent(
-      /ACTION_MESSAGE\$THINK/,
+      "REPLY$ACTIVITY_COUNT",
     );
   });
 });
 
-it("preserves a failed ACP command's revealed output outside the group", async () => {
+it("keeps a revealed ACP command open when it fails", async () => {
   const user = userEvent.setup();
   const event: ACPToolCallEvent = {
     kind: "ACPToolCallEvent",
@@ -339,7 +479,10 @@ it("preserves a failed ACP command's revealed output outside the group", async (
     raw_output: "Layout check failed",
   };
   rerender(<Messages messages={[failed]} allEvents={[failed]} />);
-  expect(screen.queryByTestId("event-group-toggle")).not.toBeInTheDocument();
+  expect(screen.getByTestId("event-group-toggle")).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
   expect(document.body.textContent).toContain("Layout check failed");
 });
 
@@ -511,7 +654,7 @@ it("keeps rejection visible when the single command is collapsed", () => {
   );
 });
 
-it("keeps the command collapsed alongside reasoning, while retaining its descriptive group title", async () => {
+it("keeps the command collapsed alongside reasoning and exposes its output in one click", async () => {
   agent.state = AgentState.AWAITING_USER_INPUT;
   const a1 = {
     ...action("reasoned", "ls"),
@@ -522,16 +665,11 @@ it("keeps the command collapsed alongside reasoning, while retaining its descrip
   renderChat([done], [a1, done]);
   const heading = screen.getByTestId("event-group-toggle");
   expect(heading).toHaveTextContent("Inspecting the workspace");
-  await userEvent.click(heading);
   expect(screen.getByTestId("collapsible-thinking")).toBeVisible();
   expect(document.body.textContent).not.toContain("output of ls");
-  await userEvent.click(
-    within(screen.getByTestId("generic-event-message-title")).getByRole(
-      "button",
-      { name: "BUTTON$EXPAND" },
-    ),
-  );
+  await userEvent.click(heading);
   expect(document.body.textContent).toContain("output of ls");
+  expect(screen.queryByTestId("generic-event-message-title")).toBeNull();
 });
 
 const blockedHook = (): HookExecutionEvent => ({

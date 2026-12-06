@@ -1,6 +1,3 @@
-import i18n, { I18N_NAMESPACE } from "#/i18n";
-import { I18nKey } from "#/i18n/declaration";
-import { hasPluginParameters } from "#/utils/plugin-parameters";
 import { HOOK_EVENT_FIELDS, HookType } from "@nexus/client";
 import type {
   ACPEffortOption,
@@ -8,31 +5,12 @@ import type {
   ConversationRuntimeInfo,
   HookConfig,
 } from "@nexus/client";
-import { ServerClient } from "@nexus/client/clients";
-import { DEFAULT_SETTINGS } from "#/services/settings";
 import { ExecutionStatus } from "#/types/agent-server/core";
-import {
-  AgentKind,
-  Settings,
-  SettingsValue,
-  isProvider,
-} from "#/types/settings";
-import {
-  resolveEffectiveAcpModel,
-  toAcpEffortChoices,
-  toAcpModelOptions,
-} from "#/constants/acp-providers";
+import { isProvider } from "#/types/settings";
 import { getAgentServerClientOptions } from "./agent-server-client-options";
-import {
-  getCachedAgentServerInfo,
-  type AgentServerInfo,
-} from "./agent-server-compatibility";
 import { getAgentServerWorkingDir } from "./agent-server-config";
-import { getEffectiveLocalBackend } from "./backend-registry/active-store";
-import { buildAuthHeaders } from "./backend-registry/auth";
 import {
   GetHooksResponse,
-  PluginSpec,
   AppConversation,
   AppConversationPage,
   RuntimeConversationStats,
@@ -44,24 +22,8 @@ import {
   AUTOMATION_EDIT_ID_TAG_KEY,
   AUTOMATION_MATERIALIZED_DRAFT_ID_TAG_KEY,
   AUTOMATION_SETUP_TAG_KEY,
-  buildAutomationSetupModeTags,
 } from "#/utils/automation-draft-tags";
-import SettingsService from "./settings-service/settings-service.api";
 import { getStoredConversationMetadata } from "./conversation-metadata-store";
-import LLMSubscriptionService from "./llm-subscription-service";
-import { isSubscriptionLlmConfig } from "#/constants/llm-subscription";
-import {
-  CANVAS_UI_CLIENT_TOOL,
-  CANVAS_UI_CLIENT_TOOL_NAME,
-  LEGACY_CANVAS_UI_TOOL_NAME,
-  type ClientToolSpec,
-} from "./canvas-ui-client-tool";
-import {
-  AUTOMATION_SETUP_SYSTEM_SUFFIX,
-  buildAutomationFormUpdateClientTool,
-} from "./automation-form-client-tool";
-import type { DeploymentCapabilities } from "#/manifests/types";
-import { REQUEST_SECRET_CLIENT_TOOL } from "./request-secret-client-tool";
 
 export interface DirectConversationInfo {
   id: string;
@@ -69,7 +31,9 @@ export interface DirectConversationInfo {
   can_write?: boolean;
   can_move?: boolean;
   runtime_managed?: boolean;
+  model?: string | null;
   title?: string | null;
+  fallback_title?: string | null;
   created_at: string;
   updated_at: string;
   execution_status?: string | null;
@@ -99,25 +63,6 @@ export interface DirectConversationInfo {
    * {@link toAppConversation} combines this as a fallback in that case.
    */
   stats?: RuntimeConversationStats | null;
-  agent?: {
-    /**
-     * Pydantic discriminator from the SDK union: ``"ACPAgent"`` for ACP CLI
-     * subprocesses (model lives on the subprocess via ``acp_model``),
-     * ``"Agent"`` for direct litellm. Read by {@link toAppConversation}.
-     */
-    kind?: string | null;
-    acp_model?: string | null;
-    /**
-     * ACP CLI identity (``claude-code`` / ``codex`` / ``gemini-cli``) from the
-     * SDK's ``ACPAgent.acp_server`` (#3692). Preferred fallback when the
-     * ``acpserver`` tag is absent — e.g. a profile launch doesn't stamp the tag
-     * client-side and the server may not repopulate it. Read by {@link toAppConversation}.
-     */
-    acp_server?: string | null;
-    llm?: {
-      model?: string | null;
-    } | null;
-  } | null;
   current_model_id?: string | null;
   supports_acp_compaction?: boolean;
   current_model_name?: string | null;
@@ -136,11 +81,6 @@ export interface DirectConversationInfo {
    * values are opaque strings.
    */
   tags?: Record<string, string> | null;
-  launched_agent_profile?: {
-    agent_profile_id: string;
-    revision: number;
-    secret_refs?: string[] | null;
-  } | null;
   /**
    * Server-owned, derived from the catalog's ``parent_conversation_id`` link
    * (agent-server >= 1.37.1, SDK #4188) — a conversation started with a
@@ -158,225 +98,6 @@ export interface DirectConversationInfo {
   parent_conversation_id?: string | null;
 }
 
-// Falls back to the same default the code agent uses when the user has not
-// configured `conversation_settings.max_iterations` (see buildConfiguredConversationSettings).
-const DEFAULT_MAX_ITERATIONS = 500;
-
-function resolveMaxIterations(value: unknown): number {
-  return typeof value === "number" ? value : DEFAULT_MAX_ITERATIONS;
-}
-
-/**
- * Shape of the runtime services info served by Nexus backends in
- * `/server_info.runtime_services`. All URLs are written from the agent's point of
- * view, not the browser's. The block is rendered into the agent's system prompt
- * via `AgentContext.system_message_suffix` so the agent knows what's reachable
- * from inside its sandbox without having to probe.
- */
-export interface RuntimeServicesInfo {
-  mode?: string;
-  agent_host_alias?: string;
-  services?: {
-    agent_server?: { description?: string; url_from_agent?: string };
-    ingress?: { description?: string; url_from_agent?: string };
-    frontend?: {
-      kind?: "vite" | "static";
-      description?: string;
-      url_from_agent?: string;
-    };
-    // `vite` is the legacy key name for the frontend entry, accepted for
-    // one release while older dev-stack launchers may still emit it.
-    vite?: { description?: string; url_from_agent?: string };
-    automation?: {
-      description?: string;
-      url_from_agent?: string;
-      api_prefix?: string;
-      docs_url?: string;
-      openapi_url?: string;
-      auth_env_var?: string;
-    };
-  };
-}
-
-export function parseRuntimeServicesInfo(
-  value: unknown,
-): RuntimeServicesInfo | null {
-  if (typeof value === "string") {
-    const raw = value.trim();
-    if (!raw) return null;
-    try {
-      return parseRuntimeServicesInfo(JSON.parse(raw));
-    } catch {
-      return null;
-    }
-  }
-
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return null;
-  }
-
-  const parsed = value as RuntimeServicesInfo;
-  if (!parsed.services || typeof parsed.services !== "object") return null;
-  return parsed;
-}
-
-async function fetchBackendServerInfo(): Promise<AgentServerInfo | null> {
-  let clientOptions: ReturnType<typeof getAgentServerClientOptions>;
-  try {
-    clientOptions = getAgentServerClientOptions({ timeout: 3000 });
-  } catch {
-    return null;
-  }
-
-  const cached = getCachedAgentServerInfo({ host: clientOptions.host });
-  if (cached) return cached;
-
-  try {
-    return (await new ServerClient(
-      clientOptions,
-    ).getServerInfo()) as AgentServerInfo;
-  } catch {
-    return null;
-  }
-}
-
-export async function fetchBackendExecutionRuntime(): Promise<
-  AgentServerInfo["execution_runtime"]
-> {
-  const serverInfo = await fetchBackendServerInfo();
-  return serverInfo?.execution_runtime;
-}
-
-/**
- * Render the runtime services info into a markdown block suitable for
- * appending to the system prompt via `AgentContext.system_message_suffix`.
- *
- * Returns `undefined` when no runtime info is available, so callers can safely
- * omit the field when the selected backend does not advertise runtime services.
- */
-export function buildRuntimeServicesSystemSuffix(
-  runtimeServicesInfo?: RuntimeServicesInfo | null,
-): string | undefined {
-  const info = parseRuntimeServicesInfo(runtimeServicesInfo);
-  if (!info?.services) return undefined;
-
-  const lines: string[] = [];
-  lines.push("<RUNTIME_SERVICES>");
-  if (info.mode) {
-    lines.push(
-      `You are running inside an dev stack started in '${info.mode}' mode.`,
-    );
-  } else {
-    lines.push("You are running inside an dev stack.");
-  }
-  lines.push(
-    "The following services are reachable from your sandbox. URLs are written",
-    "from your point of view (i.e., as you should curl/fetch them).",
-    "",
-  );
-
-  const { agent_server, ingress, automation } = info.services;
-  const { frontend } = info.services;
-
-  if (agent_server?.url_from_agent) {
-    lines.push(
-      `* Agent Server (you): ${agent_server.url_from_agent}`,
-      `    ${agent_server.description ?? "The agent-server hosting your tool calls."}`,
-    );
-  }
-  if (ingress?.url_from_agent) {
-    lines.push(
-      `* Ingress: ${ingress.url_from_agent}`,
-      `    ${ingress.description ?? "Unified entry point for browser-facing traffic."}`,
-    );
-  }
-  if (frontend?.url_from_agent) {
-    lines.push(
-      `* Frontend: ${frontend.url_from_agent}`,
-      `    ${frontend.description ?? "Frontend dev server."}`,
-    );
-  }
-  if (automation?.url_from_agent) {
-    lines.push(
-      `* Automation backend: ${automation.url_from_agent}`,
-      `    ${automation.description ?? "Nexus Automations service."}`,
-    );
-    if (automation.docs_url) {
-      lines.push(`    Docs:    ${automation.docs_url}`);
-    }
-    if (automation.openapi_url) {
-      lines.push(`    OpenAPI: ${automation.openapi_url}`);
-    }
-    if (automation.auth_env_var) {
-      // X-Session-API-Key is the local convention shared by the agent-server
-      // and automation backend (see nexus-automation auth.py).
-      lines.push(
-        `    Auth:    header 'X-Session-API-Key: $${automation.auth_env_var}'`,
-      );
-    }
-  } else {
-    lines.push(
-      "* Automation backend: not running in this dev mode (skip /api/automation calls).",
-    );
-  }
-
-  // Anchor the "don't guess" warning to the actual agent-server URL for
-  // this stack instead of a hardcoded port. The agent-server listens on
-  // different ports across dev modes, and baking the wrong port into the
-  // system prompt is exactly the kind of confusion this block is meant to
-  // prevent.
-  const agentServerUrl = agent_server?.url_from_agent;
-  lines.push(
-    "",
-    "Trust this block over guessing: do not assume any other URLs are running.",
-  );
-  if (agentServerUrl) {
-    lines.push(
-      `In particular, ${agentServerUrl} inside your sandbox is the Agent Server`,
-      "you are running inside of — NOT the automation backend.",
-    );
-  }
-  lines.push("</RUNTIME_SERVICES>");
-
-  return lines.join("\n");
-}
-
-/**
- * System-message instruction appended when the user enables "Run on first
- * message" for the Model Router. With an active meta-profile the
- * agent-server attaches the ``route_task_to_model`` tool; this suffix tells
- * the agent to call it with the *first* user message before doing anything
- * else, so the opening request is always routed to the classifier-selected
- * model. Subsequent messages are left to the agent's own judgment.
- *
- * Only emitted when ``runAtStart`` is on AND a meta-profile is active
- * (``hasActiveRouter``): with no active meta-profile the agent-server does
- * not attach ``route_task_to_model``, so emitting the instruction would tell
- * the agent to call a tool it does not have. Gating here — inside the single
- * suffix builder that every launch path funnels through — keeps behavior
- * consistent regardless of how the toggle was persisted, so a stale ``true``
- * (e.g. the active profile was just deleted) can never reach the prompt.
- *
- * Returns `undefined` when disabled so no prompt noise is added — the default
- * "everything works as normal" path is byte-identical to before.
- */
-export function buildRouterAtStartSystemSuffix(
-  runAtStart: boolean,
-  hasActiveRouter: boolean,
-): string | undefined {
-  if (!runAtStart || !hasActiveRouter) return undefined;
-  return [
-    "<ROUTE_AT_CONVERSATION_START>",
-    "Before responding to the FIRST user message of this conversation, call",
-    "the `route_task_to_model` tool with that user message so the active",
-    "Model Router selects the appropriate model. After the router switches",
-    "the model, continue handling the user's request with the switched",
-    "model. Apply this only to the very first user message; do not route",
-    "subsequent messages this way.",
-    "</ROUTE_AT_CONVERSATION_START>",
-  ].join("\n");
-}
-
 export function toConversationUrl(conversationId: string): string {
   // Local-format conversation URL — points at whichever local agent-server
   // is actually serving the conversation (the bundled one when the active
@@ -385,31 +106,10 @@ export function toConversationUrl(conversationId: string): string {
   return `${host}/api/conversations/${conversationId}`;
 }
 
-// The fallback title is a literal on purpose: it keeps this adapter pure instead of
-// fanning the fallback out to every display site.
-export function getDefaultConversationTitle(conversationId: string): string {
-  return `Conversation ${conversationId.slice(0, 5)}`;
-}
-
 export function toAppConversation(
   info: DirectConversationInfo,
 ): AppConversation {
   const metadata = getStoredConversationMetadata(info.id);
-  // ACPAgent conversations carry a sentinel ``llm`` on older SDKs. Prefer the
-  // runtime model fields when available, then the configured ``acp_model`` that
-  // Canvas saves for built-in providers. ``agent_kind`` still gates model
-  // switching, so surfacing this string is display-only.
-  const isAcp = info.agent?.kind === "ACPAgent";
-  // Only surface ``acp_server`` for ACP conversations even if the wire
-  // payload accidentally carries an ``acpserver`` tag on an Nexus
-  // conversation — the chip is identity info for the ACP CLI subprocess,
-  // and showing it on a non-ACP conversation would be a lie. Fall back to the
-  // agent's own ``acp_server`` (#3692) when the tag is missing — a profile
-  // launch doesn't stamp the tag, so tag-only reads would drop the ACP model
-  // picker and degrade the chip to a generic "ACP" (#1571).
-  const acpServer = isAcp
-    ? (info.tags?.[ACP_SERVER_TAG_KEY] ?? info.agent?.acp_server ?? null)
-    : null;
   return {
     id: info.id,
     created_by_user_id: null,
@@ -427,38 +127,15 @@ export function toAppConversation(
     // browser, device, or after cleared site data (#17386).
     selected_workspace:
       metadata?.selected_workspace ?? info.tags?.[WORKSPACE_TAG_KEY] ?? null,
-    active_profile: metadata?.active_profile ?? null,
-    title: info.title?.trim()
-      ? info.title
-      : getDefaultConversationTitle(info.id),
+    title: info.title?.trim() || null,
+    fallback_title: info.fallback_title,
     trigger: null,
     pr_number: [],
-    agent_kind: isAcp ? "acp" : "nexus",
     project_id: info.project_id,
     can_write: info.can_write,
     can_move: info.can_move,
-    acp_server: acpServer,
-    acp_available_models: isAcp
-      ? toAcpModelOptions(info.available_models)
-      : null,
-    acp_current_effort: isAcp ? (info.current_effort ?? null) : null,
-    acp_available_efforts: isAcp
-      ? toAcpEffortChoices(info.available_efforts)
-      : null,
     tags: info.tags ?? null,
-    launched_agent_profile: info.launched_agent_profile ?? null,
-    // Chip path: omit ``providerDefault`` so that when no concrete model
-    // resolves, the chip falls back to the provider display name in
-    // ConversationCardFooter rather than a registry default the session may
-    // not actually be running.
-    llm_model: isAcp
-      ? resolveEffectiveAcpModel({
-          runtimeName: info.current_model_name,
-          runtimeId: info.current_model_id,
-          configured: info.agent?.acp_model,
-          sdkLlm: info.agent?.llm?.model,
-        })
-      : (info.agent?.llm?.model ?? DEFAULT_SETTINGS.llm_model),
+    llm_model: info.model ?? null,
     metrics: info.metrics
       ? {
           accumulated_cost: info.metrics.accumulated_cost ?? null,
@@ -513,33 +190,6 @@ export function toConversationPage(data: {
     next_page_id: data.next_page_id ?? null,
   };
 }
-
-type SettingsRecord = Record<string, unknown>;
-
-interface LocalWorkspacePayload {
-  kind: "LocalWorkspace";
-  working_dir: string;
-}
-
-const DOCKER_EXECUTION_WORKING_DIR = "/workspace" as const;
-
-interface DockerExecutionWorkspacePayload {
-  kind: "DockerExecutionWorkspace";
-  working_dir: typeof DOCKER_EXECUTION_WORKING_DIR;
-}
-
-type WorkspacePayload = LocalWorkspacePayload | DockerExecutionWorkspacePayload;
-
-interface InitialMessagePayload {
-  role: "user";
-  content: Array<{ type: "text"; text: string }>;
-  run: true;
-}
-
-type ConversationSettingsPayload = SettingsRecord & {
-  workspace: WorkspacePayload;
-  initial_message?: InitialMessagePayload;
-};
 
 export const ACP_SERVER_TAG_KEY = "acpserver";
 export const CLIENT_SOURCE_TAG_KEY = "clientsource";
@@ -645,8 +295,7 @@ export const RESERVED_CONVERSATION_TAG_KEYS: ReadonlySet<string> = new Set([
   // presentation rather than as generic tag chips.
   "pinned",
   "archived",
-  // The launched agent profile, which the app server stamps as tags; the
-  // hovercard names the profile instead of echoing the raw id and revision.
+  // Older rows may contain internal launch profile metadata.
   "agentprofileid",
   "agentprofilerevision",
   // Projects board state the Agent Server owns: whether the agent ended on
@@ -740,538 +389,6 @@ export function getDisplayConversationTags(
       }
       return a.localeCompare(b);
     });
-}
-
-const CONVERSATION_SETTINGS_METADATA_KEYS = new Set([
-  "schema_version",
-  "agent_settings",
-  "workspace",
-  "conversation_id",
-  "initial_message",
-  "plugins",
-]);
-
-function toRecord(value: unknown): SettingsRecord {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return {};
-  }
-
-  return structuredClone(value as SettingsRecord);
-}
-
-function getConversationConfirmationPolicy(
-  conversationSettings: SettingsRecord,
-) {
-  if (conversationSettings.confirmation_mode !== true) {
-    return { kind: "NeverConfirm" };
-  }
-
-  if (conversationSettings.security_analyzer === "llm") {
-    return { kind: "ConfirmRisky", threshold: "HIGH", confirm_unknown: true };
-  }
-
-  return { kind: "AlwaysConfirm" };
-}
-
-function getConversationSecurityAnalyzer(conversationSettings: SettingsRecord) {
-  switch (conversationSettings.security_analyzer) {
-    case "llm":
-      return { kind: "LLMSecurityAnalyzer" };
-    case "pattern":
-      return { kind: "PatternSecurityAnalyzer" };
-    case "policy_rail":
-      return { kind: "PolicyRailSecurityAnalyzer" };
-    default:
-      return undefined;
-  }
-}
-
-/**
- * The user's approval and iteration settings, as a start request carries them.
- * A conversation the server starts for Canvas, such as a project's
- * coordinator, needs the same ones an ordinary chat gets; its workers then
- * inherit them from the coordinator.
- */
-export function buildConversationLaunchPolicies(settings: Settings) {
-  const conversationSettings = toRecord(settings.conversation_settings);
-  const securityAnalyzer =
-    getConversationSecurityAnalyzer(conversationSettings);
-  return {
-    confirmation_policy:
-      getConversationConfirmationPolicy(conversationSettings),
-    ...(securityAnalyzer ? { security_analyzer: securityAnalyzer } : {}),
-    max_iterations: resolveMaxIterations(conversationSettings.max_iterations),
-  };
-}
-
-/**
- * The Settings → Runtime options a start request carries. Only non-defaults
- * are sent, so servers without the fields see the request they always did.
- */
-function getConversationRuntimeOptions(conversationSettings: SettingsRecord) {
-  const {
-    worktree_base: base,
-    worktree_base_ref: ref,
-    worktree_branch_prefix: branchPrefix,
-    container_memory: memory,
-    container_cpus: cpus,
-    container_browser: browser,
-  } = conversationSettings;
-  const worktreeOptions = {
-    ...(typeof base === "string" && base !== "default_branch" ? { base } : {}),
-    ...(base === "ref" && typeof ref === "string" ? { ref } : {}),
-    ...(typeof branchPrefix === "string" && branchPrefix !== "nexus/"
-      ? { branch_prefix: branchPrefix }
-      : {}),
-  };
-  const container = {
-    ...(typeof memory === "string" && memory ? { memory } : {}),
-    ...(typeof cpus === "number" ? { cpus } : {}),
-    ...(browser === false ? { browser } : {}),
-  };
-  return {
-    ...(Object.keys(worktreeOptions).length > 0
-      ? { worktree_options: worktreeOptions }
-      : {}),
-    ...(Object.keys(container).length > 0 ? { container } : {}),
-  };
-}
-
-function buildInitialMessage(
-  query?: string,
-  conversationInstructions?: string,
-): InitialMessagePayload | null {
-  const parts = [query?.trim(), conversationInstructions?.trim()].filter(
-    Boolean,
-  );
-  if (parts.length === 0) {
-    return null;
-  }
-
-  return {
-    role: "user",
-    content: [{ type: "text", text: parts.join("\n\n") }],
-    run: true,
-  };
-}
-
-/**
- * Shape of a bundled skill entry passed to the agent-server SDK via
- * `agent_context.skills`. Mirrors the SDK's `Skill` model fields that
- * the server uses for trigger matching, activation, and system-prompt
- * injection.
- */
-interface BundledSkill {
-  name: string;
-  content: string;
-  trigger: { type: "keyword"; keywords: string[] } | null;
-  source: string;
-  description: string | null;
-  is_agentskills_format: true;
-  license?: string;
-  compatibility?: string;
-}
-
-function buildConfiguredConversationSettings(options: {
-  settings: Settings;
-  query?: string;
-  conversationInstructions?: string;
-  plugins?: PluginSpec[];
-  workingDir?: string;
-  executionRuntime?: AgentServerInfo["execution_runtime"];
-}): ConversationSettingsPayload {
-  const {
-    settings,
-    query,
-    conversationInstructions,
-    plugins,
-    workingDir,
-    executionRuntime,
-  } = options;
-  if (hasPluginParameters(plugins)) {
-    throw new Error(
-      i18n.t(I18nKey.LAUNCH$PARAMETERS_UNSUPPORTED_LOCAL, {
-        ns: I18N_NAMESPACE,
-      }),
-    );
-  }
-  const conversationSettings = toRecord(settings.conversation_settings);
-  const initialMessage = buildInitialMessage(query, conversationInstructions);
-
-  CONVERSATION_SETTINGS_METADATA_KEYS.forEach(
-    (key) => delete conversationSettings[key],
-  );
-
-  const workspace: WorkspacePayload =
-    executionRuntime === "docker"
-      ? {
-          kind: "DockerExecutionWorkspace",
-          working_dir: DOCKER_EXECUTION_WORKING_DIR,
-        }
-      : {
-          kind: "LocalWorkspace",
-          working_dir: workingDir ?? getAgentServerWorkingDir(),
-        };
-  const payload: ConversationSettingsPayload = {
-    ...conversationSettings,
-    workspace,
-    ...(initialMessage ? { initial_message: initialMessage } : {}),
-    ...(plugins?.length
-      ? {
-          plugins: plugins.map((plugin) => ({
-            source: plugin.source,
-            ...(plugin.ref ? { ref: plugin.ref } : {}),
-            ...(plugin.repo_path ? { repo_path: plugin.repo_path } : {}),
-          })),
-        }
-      : {}),
-  };
-
-  return payload;
-}
-
-interface LookupSecret {
-  kind: "LookupSecret";
-  url: string;
-  headers?: Record<string, string>;
-  description?: string;
-}
-
-/** A custom secret's public identity — name + optional description, no value. */
-export type CustomSecretInput = { name: string; description?: string };
-
-type StartConversationPayloadBase = Record<string, unknown> & {
-  workspace: WorkspacePayload;
-  confirmation_policy: SettingsRecord;
-  security_analyzer?: SettingsRecord;
-  initial_message?: InitialMessagePayload;
-  max_iterations: number;
-  stuck_detection: true;
-  autotitle: boolean;
-  title_llm_profile?: string;
-  worktree: boolean;
-  secrets_encrypted?: true;
-  conversation_id?: string;
-  parent_conversation_id?: string;
-  secrets?: Record<string, LookupSecret>;
-  tags?: Record<string, string>;
-  client_tools: ClientToolSpec[];
-  tool_module_qualnames?: Record<string, string>;
-};
-
-type ProfileStartConversationPayload = StartConversationPayloadBase & {
-  agent_profile_id: string;
-  agent_launch_additions?: {
-    // Appended to the profile-resolved agent's system-message suffix.
-    system_message_suffix_append?: string;
-    // Runs the profile with this LLM profile instead of its own.
-    llm_profile_ref?: string;
-    // Merged into the profile-resolved agent's skills by name.
-    skills?: BundledSkill[];
-  };
-  agent?: never;
-  agent_settings?: never;
-};
-
-export interface StartConversationOptions {
-  settings: Settings;
-  query?: string;
-  automationSetup?: boolean;
-  automationSetupTags?: Record<string, string>;
-  automationSetupContext?: string;
-  /**
-   * What the automation service reports it supports, so the setup assistant's
-   * form tool can name this deployment's event sources. Null when it could
-   * not be read; the tool then carries its generic description.
-   */
-  automationSetupCapabilities?: DeploymentCapabilities | null;
-  conversationInstructions?: string;
-  plugins?: PluginSpec[];
-  conversationId?: string;
-  // Links the new conversation to an existing one as its child. The
-  // agent-server requires the parent to exist and to share this
-  // conversation's requested `workspace.working_dir` (the engine
-  // #4188, agent-server >= 1.37.1); older servers ignore the field.
-  parentConversationId?: string;
-  workingDir?: string;
-  worktree?: boolean;
-  encryptedConversationSettings?: Record<string, SettingsValue>;
-  customSecrets?: CustomSecretInput[];
-  /** The AgentProfile the server builds the agent from (#3727). */
-  agentProfileId: string;
-  agentProfileKind?: AgentKind;
-  /** LLM profile the agent profile runs with instead of its own. */
-  llmProfileOverride?: string;
-  /** The profile carries a Model Router, so router-at-start can apply. */
-  profileHasRouter?: boolean;
-  /**
-   * A home-page model pick was made before the first message, so the
-   * route-at-start suffix is suppressed for this single launch. Threaded in
-   * by the home launch (`useCreateConversation`) so this builder stays free of
-   * UI state; callers that don't pass it (child, `/new`) route as usual.
-   */
-  suppressRouterAtStart?: boolean;
-  /** The ACP profile's server, stamped as the `acpserver` tag. */
-  acpServer?: string;
-  titleLlmProfile?: string;
-  runtimeServicesInfo?: RuntimeServicesInfo | null;
-  executionRuntime?: AgentServerInfo["execution_runtime"];
-  workspaceHookConfig?: HookConfig | null;
-}
-
-/**
- * Build the `request.secrets` map shared by the standard and planning
- * conversation builders. Every saved secret rides as a LookupSecret the
- * agent-server resolves from its own store at spawn time — `request.secrets` is
- * the sole channel, uniform for ACP and non-ACP. For ACP the
- * resolution runs off the event loop, so the
- * loopback fetch can't deadlock. Returns `undefined` when there are no custom
- * secrets so callers can omit the field.
- */
-export function buildCustomSecrets(
-  customSecrets: CustomSecretInput[] | undefined,
-): Record<string, LookupSecret> | undefined {
-  if (!customSecrets?.length) return undefined;
-
-  const backend = getEffectiveLocalBackend();
-  const headers = backend ? buildAuthHeaders(backend) : {};
-
-  const secrets: Record<string, LookupSecret> = {};
-  for (const secret of customSecrets) {
-    const lookupSecret: LookupSecret = {
-      kind: "LookupSecret",
-      url: `/api/settings/secrets/${encodeURIComponent(secret.name)}`,
-      description: secret.description,
-    };
-    if (Object.keys(headers).length > 0) {
-      lookupSecret.headers = headers;
-    }
-    secrets[secret.name] = lookupSecret;
-  }
-  return secrets;
-}
-
-export function buildStartConversationRequest(
-  options: StartConversationOptions,
-): ProfileStartConversationPayload {
-  const launchSuffix = [
-    buildRuntimeServicesSystemSuffix(options.runtimeServicesInfo),
-    // A home-page model pick made before the first message is an explicit
-    // choice the router shouldn't override on turn 1 — suppress the suffix for
-    // this single launch. The flag is threaded in by the home launch so this
-    // builder is stateless; callers that don't pass it route as usual.
-    buildRouterAtStartSystemSuffix(
-      options.settings.run_router_at_conversation_start &&
-        !options.suppressRouterAtStart,
-      options.profileHasRouter ?? false,
-    ),
-    // Sent with the form tool below, which only Nexus profiles get.
-    options.automationSetup && options.agentProfileKind === "nexus"
-      ? [AUTOMATION_SETUP_SYSTEM_SUFFIX, options.automationSetupContext]
-          .filter(Boolean)
-          .join("\n\n")
-      : null,
-  ]
-    .filter((suffix): suffix is string => Boolean(suffix))
-    .join("\n\n");
-  const launchAdditions = {
-    ...(launchSuffix ? { system_message_suffix_append: launchSuffix } : {}),
-    ...(options.llmProfileOverride
-      ? { llm_profile_ref: options.llmProfileOverride }
-      : {}),
-  };
-
-  const sourceConversationOptions = options.encryptedConversationSettings
-    ? {
-        ...options,
-        settings: {
-          ...options.settings,
-          conversation_settings: options.encryptedConversationSettings,
-        },
-      }
-    : options;
-
-  const conversationSettings = buildConfiguredConversationSettings({
-    ...sourceConversationOptions,
-    ...(options.automationSetup &&
-    options.agentProfileKind === "acp" &&
-    options.automationSetupContext
-      ? { query: `${options.query ?? ""}\n\n${options.automationSetupContext}` }
-      : {}),
-    executionRuntime: options.executionRuntime,
-  });
-
-  const payload: ProfileStartConversationPayload = {
-    agent_profile_id: options.agentProfileId,
-    ...(Object.keys(launchAdditions).length > 0
-      ? { agent_launch_additions: launchAdditions }
-      : {}),
-    workspace: conversationSettings.workspace,
-    // The agent-server caches each client tool's schema per tool *name* for the
-    // life of the process and rejects a re-registration with a different schema
-    // (`ClientToolSchemaConflictError`). Editing either schema below therefore
-    // requires restarting a long-running dev agent-server before new
-    // conversations can start.
-    client_tools:
-      options.agentProfileKind === "nexus"
-        ? [
-            CANVAS_UI_CLIENT_TOOL,
-            REQUEST_SECRET_CLIENT_TOOL,
-            ...(options.automationSetup
-              ? [
-                  buildAutomationFormUpdateClientTool(
-                    options.automationSetupCapabilities,
-                  ),
-                ]
-              : []),
-          ]
-        : [],
-    confirmation_policy:
-      getConversationConfirmationPolicy(conversationSettings),
-    max_iterations: resolveMaxIterations(conversationSettings.max_iterations),
-    stuck_detection: true,
-    autotitle: true,
-    ...(options.titleLlmProfile
-      ? { title_llm_profile: options.titleLlmProfile }
-      : {}),
-    worktree:
-      options.executionRuntime === "docker"
-        ? false
-        : (options.worktree ?? true),
-    ...getConversationRuntimeOptions(conversationSettings),
-  };
-
-  // Stamp the client source tag so the agent-server can attribute the
-  // conversation to Canvas in telemetry (conversation_source = "canvas").
-  payload.tags = {
-    ...(options.automationSetup
-      ? buildAutomationSetupModeTags(options.automationSetupTags)
-      : {}),
-    ...(options.agentProfileKind === "acp" && options.acpServer
-      ? { [ACP_SERVER_TAG_KEY]: options.acpServer }
-      : {}),
-    [CLIENT_SOURCE_TAG_KEY]: APP_SOURCE,
-  };
-
-  if (options.conversationId) {
-    payload.conversation_id = options.conversationId;
-  }
-
-  if (options.parentConversationId) {
-    payload.parent_conversation_id = options.parentConversationId;
-  }
-
-  const securityAnalyzer =
-    getConversationSecurityAnalyzer(conversationSettings);
-  if (securityAnalyzer) {
-    payload.security_analyzer = securityAnalyzer;
-  }
-
-  if (conversationSettings.initial_message) {
-    payload.initial_message = conversationSettings.initial_message;
-  }
-
-  if (conversationSettings.plugins) {
-    payload.plugins = conversationSettings.plugins;
-  }
-
-  if (conversationSettings.hook_config) {
-    payload.hook_config = conversationSettings.hook_config;
-  } else if (options.workspaceHookConfig) {
-    payload.hook_config = options.workspaceHookConfig;
-  }
-
-  const toolModuleQualnames = {
-    ...((conversationSettings.tool_module_qualnames as
-      Record<string, string> | undefined) ?? {}),
-  };
-  delete toolModuleQualnames[LEGACY_CANVAS_UI_TOOL_NAME];
-  delete toolModuleQualnames[CANVAS_UI_CLIENT_TOOL_NAME];
-  if (Object.keys(toolModuleQualnames).length > 0) {
-    payload.tool_module_qualnames = toolModuleQualnames;
-  }
-
-  if (conversationSettings.agent_definitions) {
-    payload.agent_definitions = conversationSettings.agent_definitions;
-  }
-
-  const secrets = buildCustomSecrets(options.customSecrets);
-  if (secrets) {
-    payload.secrets = secrets;
-  }
-
-  return payload;
-}
-
-export const SUBSCRIPTION_LOGIN_REQUIRED_ERROR =
-  "Connect your ChatGPT subscription before starting a conversation with this LLM profile.";
-
-/**
- * Throws if a ChatGPT subscription LLM profile is not connected.
- * Called before conversation creation and LLM profile switch only — not on
- * subsequent message sends or conversation resume. The agent-server must handle
- * mid-conversation token expiry gracefully.
- */
-export async function assertSubscriptionAuthReady(
-  agentSettings: Record<string, unknown>,
-): Promise<void> {
-  const llm = toRecord(agentSettings.llm);
-  if (!isSubscriptionLlmConfig(llm)) return;
-
-  const status = await LLMSubscriptionService.getOpenAIStatus();
-  if (!status.connected) {
-    throw new Error(SUBSCRIPTION_LOGIN_REQUIRED_ERROR);
-  }
-}
-
-export async function buildStartConversationRequestWithEncryptedSettings(options: {
-  settings: Settings;
-  query?: string;
-  automationSetup?: boolean;
-  automationSetupTags?: Record<string, string>;
-  automationSetupContext?: string;
-  automationSetupCapabilities?: DeploymentCapabilities | null;
-  conversationInstructions?: string;
-  plugins?: PluginSpec[];
-  conversationId?: string;
-  parentConversationId?: string;
-  workingDir?: string;
-  /** Workspace root for the hooks lookup, not the per-conversation `workingDir` (#16907). */
-  hooksProjectDir?: string | null;
-  worktree?: boolean;
-  agentProfileId: string;
-  agentProfileKind?: AgentKind;
-  llmProfileOverride?: string;
-  profileHasRouter?: boolean;
-  suppressRouterAtStart?: boolean;
-  acpServer?: string;
-  titleLlmProfile?: string;
-}): Promise<Record<string, unknown>> {
-  const [{ SecretsService }, { default: HooksService }] = await Promise.all([
-    import("./secrets-service"),
-    import("./hooks-service"),
-  ]);
-
-  const [settingsResult, customSecrets, serverInfo, workspaceHookConfig] =
-    await Promise.all([
-      SettingsService.getSettingsForConversation(),
-      SecretsService.getSecrets(),
-      fetchBackendServerInfo(),
-      options.hooksProjectDir === null
-        ? Promise.resolve(null)
-        : HooksService.loadWorkspaceHooks(options.hooksProjectDir),
-    ]);
-
-  return buildStartConversationRequest({
-    ...options,
-    encryptedConversationSettings: settingsResult.conversationSettings,
-    customSecrets,
-    runtimeServicesInfo: parseRuntimeServicesInfo(
-      (serverInfo as { runtime_services?: unknown } | null)?.runtime_services,
-    ),
-    executionRuntime: serverInfo?.execution_runtime,
-    workspaceHookConfig,
-  });
 }
 
 export function emptyHooksResponse(): GetHooksResponse {

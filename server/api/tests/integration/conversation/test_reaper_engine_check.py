@@ -16,11 +16,9 @@ from src.infrastructure.sandbox.docker_driver import DockerSandboxDriver, unavai
 from src.modules.conversation.creation import Provisioning, create
 from src.modules.conversation.launch import session_dirs
 from src.modules.conversation.reaper import Candidate, EngineCheck, candidates, reclaim, reclaim_idle
-from src.modules.conversation.reservation import reserve
 from src.modules.conversation.schemas import ConversationCreate
-from src.modules.model.models import ModelEndpoint
-from src.modules.model.sealing import seal
 from src.modules.sandbox.models import InstanceState, SandboxInstance
+from tests.model_routing import reserve_test_conversation, seed_selection
 
 pytestmark = pytest.mark.asyncio
 
@@ -64,7 +62,7 @@ async def check():
 
 
 def _request() -> ConversationCreate:
-    return ConversationCreate(tags={"acpserver": "claude-code"})
+    return ConversationCreate()
 
 
 async def _instance(db: AsyncSession, identifier: str) -> SandboxInstance:
@@ -78,7 +76,7 @@ async def _instance(db: AsyncSession, identifier: str) -> SandboxInstance:
 async def test_an_engine_that_cannot_be_reached_keeps_its_sandbox(
     db_session: AsyncSession, test_user: dict, driver, check: EngineCheck
 ):
-    identifier = await reserve(db_session, test_user["id"], _request(), max_live=50, max_per_user=50)
+    identifier = await reserve_test_conversation(db_session, test_user["id"], _request(), max_live=50, max_per_user=50)
     await db_session.execute(
         update(SandboxInstance)
         .where(SandboxInstance.conversation_id == identifier)
@@ -101,7 +99,7 @@ async def test_an_engine_that_cannot_be_reached_keeps_its_sandbox(
 async def test_a_candidate_with_no_address_keeps_its_sandbox(
     db_session: AsyncSession, test_user: dict, driver, check: EngineCheck
 ):
-    identifier = await reserve(db_session, test_user["id"], _request(), max_live=50, max_per_user=50)
+    identifier = await reserve_test_conversation(db_session, test_user["id"], _request(), max_live=50, max_per_user=50)
     await db_session.execute(
         update(SandboxInstance)
         .where(SandboxInstance.conversation_id == identifier)
@@ -118,18 +116,7 @@ async def test_a_candidate_with_no_address_keeps_its_sandbox(
 async def test_a_candidate_is_refused_when_the_key_does_not_match_the_engine(
     db_session: AsyncSession, test_user: dict, daemon: docker.DockerClient, driver, check: EngineCheck, tmp_path
 ):
-    db_session.add(
-        ModelEndpoint(
-            agent_kind="claude-code",
-            name="placeholder",
-            base_url="http://127.0.0.1:9",
-            api_key_ciphertext=seal(MASTER, "not-a-real-key"),
-            created_by=test_user["id"],
-            default_model="placeholder-model",
-            is_default=True,
-        )
-    )
-    await db_session.commit()
+    await seed_selection(db_session, test_user["id"], MASTER)
     config = Provisioning(image=IMAGE, data_dir=str(tmp_path), master_key=MASTER, max_live=50, max_per_user=50)
     async with httpx.AsyncClient(timeout=30) as client:
         identifier = await create(db_session, test_user["id"], _request(), driver=driver, config=config, client=client)
@@ -146,18 +133,7 @@ async def test_a_candidate_is_refused_when_the_key_does_not_match_the_engine(
 async def test_an_idle_conversation_the_engine_confirms_is_reclaimed_and_its_directories_stay(
     db_session: AsyncSession, test_user: dict, daemon: docker.DockerClient, driver, check: EngineCheck, tmp_path
 ):
-    db_session.add(
-        ModelEndpoint(
-            agent_kind="claude-code",
-            name="placeholder",
-            base_url="http://127.0.0.1:9",
-            api_key_ciphertext=seal(MASTER, "not-a-real-key"),
-            created_by=test_user["id"],
-            default_model="placeholder-model",
-            is_default=True,
-        )
-    )
-    await db_session.commit()
+    await seed_selection(db_session, test_user["id"], MASTER)
     config = Provisioning(image=IMAGE, data_dir=str(tmp_path), master_key=MASTER, max_live=50, max_per_user=50)
     async with httpx.AsyncClient(timeout=30) as client:
         identifier = await create(db_session, test_user["id"], _request(), driver=driver, config=config, client=client)

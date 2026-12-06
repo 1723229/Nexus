@@ -1,16 +1,25 @@
 import React, { createContext, useContext } from "react";
 import type { ExtraProps } from "react-markdown";
+import { fromMarkdown } from "mdast-util-from-markdown";
+import { visit } from "unist-util-visit";
+import { FileText, Paperclip } from "lucide-react";
 import ConversationService from "#/api/conversation-service/conversation-service.api";
 import { useOptionalConversationId } from "#/hooks/use-conversation-id";
 import { useWorkspaceFiles } from "#/hooks/query/use-workspace-files";
 import { openWorkspaceFile } from "#/services/canvas-ui";
-import { looksLikeWorkspaceFilePath, toFilesTabPath } from "#/utils/path-utils";
+import {
+  getPathBasename,
+  looksLikeWorkspaceFilePath,
+  toFilesTabPath,
+} from "#/utils/path-utils";
 import { cn } from "#/utils/utils";
 import { code as defaultCode } from "../markdown/code";
 import { anchor as defaultAnchor } from "../markdown/anchor";
+import { readChatAttachmentNote } from "#/utils/chat-attachment-note";
 
 /** True while rendering Markdown descendants of an existing `<a>`. */
 const InMarkdownLinkContext = createContext(false);
+export const ReplyWorkspaceLinksContext = createContext<string[]>([]);
 
 /**
  * Workspace paths available for chat Markdown linking. Absent outside
@@ -64,15 +73,96 @@ function getPlainText(children: React.ReactNode): string | null {
  * Only link paths that currently exist in the conversation workspace.
  * workingDir comes from ConversationService — same source as navigate_to_file.
  */
-function useExistingWorkspacePath(candidate: string): string | null {
-  const files = useContext(WorkspaceFilesForChatContext);
-  if (!files?.length || !looksLikeWorkspaceFilePath(candidate)) return null;
-
+function matchWorkspacePath(candidate: string, files: string[] | undefined) {
+  if (
+    !files?.length ||
+    !candidate ||
+    /^(?![A-Za-z]:[\\/])(?:[\w+.-]+:|[/\\]{2})/.test(candidate)
+  )
+    return null;
   const workingDir =
     ConversationService.getCurrentConversation()?.workspace?.working_dir;
   const normalized = toFilesTabPath(candidate, workingDir);
-  if (!normalized) return null;
+  if (
+    !normalized ||
+    normalized.split("/").some((part) => !part || part === "..")
+  )
+    return null;
   return files.includes(normalized) ? normalized : null;
+}
+
+function useExistingWorkspacePath(candidate: string): string | null {
+  const files = useContext(WorkspaceFilesForChatContext);
+  return looksLikeWorkspaceFilePath(candidate)
+    ? matchWorkspacePath(candidate, files)
+    : null;
+}
+
+function matchMarkdownLink(href: string, files: string[] | undefined) {
+  if (/[?#]/.test(href)) return null;
+  try {
+    return matchWorkspacePath(decodeURIComponent(href), files);
+  } catch {
+    return null;
+  }
+}
+
+export function useWorkspaceMessageFiles(
+  message: string,
+  kind?: "reply" | "upload",
+) {
+  const available = useContext(WorkspaceFilesForChatContext);
+  return React.useMemo(() => {
+    if (available?.length && kind === "reply" && message.includes("](")) {
+      const paths = new Set<string>();
+      visit(fromMarkdown(message), "link", (node) => {
+        const path = matchMarkdownLink(node.url, available);
+        if (path) paths.add(path);
+      });
+      return { body: message, paths: [...paths] };
+    }
+    const note = available?.length && kind === "upload"
+      ? readChatAttachmentNote(message)
+      : null;
+    if (note) {
+      const paths = note.paths.map((path) => matchWorkspacePath(path, available));
+      if (paths.every((path): path is string => path !== null))
+        return { body: note.text, paths: [...new Set(paths)] };
+    }
+    return { body: message, paths: [] };
+  }, [message, kind, available]);
+}
+
+export function WorkspaceMessageFileList({
+  paths,
+  upload = false,
+}: {
+  paths: string[];
+  upload?: boolean;
+}) {
+  const { conversationId } = useOptionalConversationId();
+  if (!paths.length) return null;
+  const Icon = upload ? Paperclip : FileText;
+  return (
+    <ul className="my-1 flex max-w-full flex-wrap gap-x-3 gap-y-1">
+      {paths.map((path) => (
+        <li key={path} className="min-w-0 max-w-full">
+          <button
+            type="button"
+            data-testid={
+              upload ? "chat-uploaded-workspace-file" : "reply-workspace-file"
+            }
+            title={path}
+            className="flex max-w-full min-h-7 cursor-pointer items-center gap-2 rounded-sm text-sm text-foreground underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-focus [@media(pointer:coarse)]:min-h-11"
+            onClick={() => openWorkspaceFile(path, conversationId)}
+          >
+            <Icon size={15} className="shrink-0 text-muted" aria-hidden />
+            <span className="truncate">{getPathBasename(path)}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 function ChatMarkdownPathLink({
@@ -153,9 +243,22 @@ export function ChatStrong(props: StrongProps) {
 
 /** Marks descendants so nested path tokens are not turned into a button. */
 export function ChatAnchor(props: AnchorProps) {
+  const files = useContext(WorkspaceFilesForChatContext);
+  const replyLinks = useContext(ReplyWorkspaceLinksContext);
+  const path = props.href ? matchMarkdownLink(props.href, files) : null;
   return (
     <InMarkdownLinkContext.Provider value>
-      {defaultAnchor(props)}
+      {path ? (
+        replyLinks.includes(path) ? (
+          <span>{props.children}</span>
+        ) : (
+          <ChatMarkdownPathLink path={path}>
+            {props.children}
+          </ChatMarkdownPathLink>
+        )
+      ) : (
+        defaultAnchor(props)
+      )}
     </InMarkdownLinkContext.Provider>
   );
 }

@@ -21,7 +21,10 @@ export function ChatResumeAgentButton({
       data-testid="play-button"
       aria-label={t(I18nKey.AGENT$RESUME_TASK)}
       disabled={disabled}
-      className={cn("cursor-pointer", disabled && "cursor-not-allowed")}
+      className={cn(
+        "flex size-full cursor-pointer items-center justify-center",
+        disabled && "cursor-not-allowed",
+      )}
     >
       <PlayIcon className="block max-w-none w-4 h-4 text-current" />
     </button>

@@ -1,11 +1,14 @@
 import { create } from "zustand";
 import { randomUUID } from "#/utils/random-uuid";
+import type { ResourceChoice } from "./resource-choices";
 
 export const CONVERSATION_LAUNCH_PREFIX = "launch-";
 
 export interface ConversationLaunch {
   id: string;
   message: string;
+  title?: string;
+  attachmentNames: string[];
   targetId?: string;
   error?: string;
   /** The failure was about timing or capacity, so sending the same message again later can work. */
@@ -17,6 +20,8 @@ export interface HomeDraft {
   files: File[];
   images: File[];
   profileId: number | null;
+  projectId?: number | null;
+  choices?: ResourceChoice[];
   createdId?: string;
   pendingSend?: { id: string; prompt: string; text: string };
 }
@@ -25,7 +30,11 @@ interface LaunchState {
   launches: Record<string, ConversationLaunch>;
   homeDraft?: HomeDraft;
   setHomeDraft: (draft?: HomeDraft) => void;
-  begin: (message: string) => string;
+  begin: (
+    message: string,
+    title?: string,
+    attachmentNames?: string[],
+  ) => string;
   update: (
     id: string,
     update: Partial<
@@ -39,10 +48,13 @@ interface LaunchState {
 export const useConversationLaunchStore = create<LaunchState>((set) => ({
   launches: {},
   setHomeDraft: (homeDraft) => set({ homeDraft }),
-  begin: (message) => {
+  begin: (message, title, attachmentNames = []) => {
     const id = `${CONVERSATION_LAUNCH_PREFIX}${randomUUID()}`;
     set((state) => ({
-      launches: { ...state.launches, [id]: { id, message } },
+      launches: {
+        ...state.launches,
+        [id]: { id, message, title, attachmentNames },
+      },
     }));
     return id;
   },

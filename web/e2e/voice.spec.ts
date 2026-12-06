@@ -1,6 +1,13 @@
 import { writeFileSync } from "node:fs";
 import type { Locator, Page, Route } from "@playwright/test";
-import { expect, login, test } from "./fixtures";
+import {
+  capturePlatformEvidence,
+  expect,
+  label,
+  login,
+  selectPlatformExecutor,
+  test,
+} from "./fixtures";
 import translations from "../src/i18n/translation.json" with { type: "json" };
 
 test.use({
@@ -132,13 +139,14 @@ async function clickRead(row: Locator) {
   await button.click();
 }
 
-test("live Chinese dictation, reply playback, pause, resume, next segment and mobile history", async ({
+test("live Chinese dictation, single reply playback, copy, pause, resume and mobile history", async ({
   page,
   playwright,
   baseURL,
   channel,
 }, info) => {
   const { csrfToken } = await login(page, "voice");
+  await selectPlatformExecutor(page, "claude-code");
   const wav = await synthesizeFixture(page, csrfToken);
   const file = info.outputPath("microphone.wav");
   writeFileSync(file, wav);
@@ -194,6 +202,20 @@ test("live Chinese dictation, reply playback, pause, resume, next segment and mo
     const row = reply(app, twoSentences);
     const button = row.getByTestId("read-aloud");
     await expect(button).toBeVisible({ timeout: 150_000 });
+    const copy = row.getByTestId("reply-actions").getByTestId("copy-to-clipboard");
+    await expect(copy).toBeVisible();
+    await expect(
+      app.getByText(label("EVENT_GROUP$SESSION_INITIALIZED")),
+    ).toHaveCount(0);
+    await capturePlatformEvidence(app, "voice-copy-desktop", {
+      conversationId: cid,
+      replies: 1,
+    });
+    await ctx.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await copy.click();
+    await expect
+      .poll(() => app.evaluate(() => navigator.clipboard.readText()))
+      .toBe(twoSentences);
     await app.mouse.move(0, 0);
     await button.scrollIntoViewIfNeeded();
     expect(
@@ -214,14 +236,14 @@ test("live Chinese dictation, reply playback, pause, resume, next segment and mo
         );
       }),
     ).toBe(true);
-    const segments: string[] = [];
+    const spokenTexts: string[] = [];
     const audioSizes: number[] = [];
     app.on("response", (r) => {
       if (
         new URL(r.url()).pathname === "/api/voice/speech" &&
         r.status() === 200
       )
-        segments.push(r.request().postDataJSON().text);
+        spokenTexts.push(r.request().postDataJSON().text);
     });
     const [tts] = await Promise.all([
       app.waitForResponse("**/api/voice/speech", { timeout: 90_000 }),
@@ -231,21 +253,27 @@ test("live Chinese dictation, reply playback, pause, resume, next segment and mo
     await waitForPlayback(app);
     await app.evaluate(() => window.qaVoice.audio!.pause());
     await expect(button.locator("svg.lucide-play")).toBeVisible();
-    const count = segments.length;
+    await capturePlatformEvidence(app, "voice-reply-paused", {
+      conversationId: cid,
+      playback: "paused",
+    });
     await button.focus();
     await app.keyboard.press("Enter");
     await waitForPlayback(app);
-    expect(segments).toHaveLength(count);
-    await expect
-      .poll(() => segments, { timeout: 90_000 })
-      .toContain("今天下午我们一起绕湖散步。");
-    expect(await app.evaluate(() => window.qaVoice.ended)).toBeGreaterThan(0);
     await expect(row.getByTestId("stop-read-aloud")).toHaveCount(0, {
       timeout: 40_000,
     });
+    expect(spokenTexts).toEqual([twoSentences]);
+    expect(await app.evaluate(() => window.qaVoice.ended)).toBe(1);
 
     await app.reload();
     await app.setViewportSize({ width: 390, height: 844 });
+    await expect(copy).toBeVisible({ timeout: 150_000 });
+    await expect(button).toBeVisible();
+    await capturePlatformEvidence(app, "voice-copy-mobile", {
+      conversationId: cid,
+      replies: 1,
+    });
     const [second] = await Promise.all([
       app.waitForResponse("**/api/voice/speech", { timeout: 90_000 }),
       clickRead(row),
@@ -270,7 +298,7 @@ test("live Chinese dictation, reply playback, pause, resume, next segment and mo
         draft,
         asr: asr.status(),
         audioSizes,
-        segments,
+        spokenTexts,
         viewport: app.viewportSize(),
       }),
     });
@@ -335,6 +363,9 @@ test("microphone permission, cancellation, recorder failures and ASR retry in a 
     await voiceError(page, "CHAT_INTERFACE$DICTATION_FAILED");
     await assertIdle();
     expect(sent).toBe(0);
+    await capturePlatformEvidence(page, "asr-permission-denied", {
+      case: "microphone permission denied",
+    });
     await context.grantPermissions(["microphone"], { origin: baseURL });
     await checkRetry();
   });
@@ -364,6 +395,10 @@ test("microphone permission, cancellation, recorder failures and ASR retry in a 
         "ended",
       );
       expect(sent).toBe(before);
+      await capturePlatformEvidence(page, `asr-${fault.replaceAll(" ", "-")}`, {
+        case: fault,
+        draftPreserved: true,
+      });
       await checkRetry();
     });
   }
@@ -380,6 +415,10 @@ test("microphone permission, cancellation, recorder failures and ASR retry in a 
       expect(await page.evaluate(() => window.qaVoice.track?.readyState)).toBe(
         "ended",
       );
+      await capturePlatformEvidence(page, `asr-${fault}`, {
+        case: fault,
+        draftPreserved: true,
+      });
       await checkRetry();
     });
   }
@@ -433,6 +472,10 @@ test("TTS retry, switch, stop, late responses and capability changes", async ({
         await expect.poll(() => sent).toBe(before + 1);
         await voiceError(page, "VOICE$PLAY_FAILED");
         await expect(row.getByTestId("stop-read-aloud")).toHaveCount(0);
+        await capturePlatformEvidence(page, `tts-${fault}`, {
+          case: fault,
+          conversationId: firstId,
+        });
         mode = "ok";
         await read.click();
         await waitForPlayback(page);
@@ -449,6 +492,10 @@ test("TTS retry, switch, stop, late responses and capability changes", async ({
       await clickRead(row2);
       await waitForPlayback(page);
       await expect(page.locator("[data-voice-active]")).toHaveCount(1);
+      await capturePlatformEvidence(page, "tts-switch-reply", {
+        conversationId: firstId,
+        activeReplies: 1,
+      });
       expect(
         await previous.evaluate((a) => a.paused && !a.getAttribute("src")),
       ).toBe(true);
@@ -473,18 +520,23 @@ test("TTS retry, switch, stop, late responses and capability changes", async ({
           window.dispatchEvent(new Event("visibilitychange")),
         ),
       ]);
-      await expect(read).toBeDisabled();
+      await expect(read).toHaveCount(0);
+      await expect(row.getByTestId("copy-to-clipboard")).toBeVisible();
       expect(
         await page.evaluate(() => window.qaVoice.audio?.getAttribute("src")),
       ).toBeNull();
+      await capturePlatformEvidence(page, "tts-capability-disabled", {
+        conversationId: firstId,
+        playback: "disabled",
+      });
       await page.unroute("**/api/voice/capabilities");
       await page.reload();
-      await expect(read).toBeEnabled();
+      await expect(read).toBeEnabled({ timeout: 120_000 });
     });
     await test.step("switching conversations discards late transcription and audio", async () => {
       const next = await page.request.post("/api/conversations", {
         headers,
-        data: { tags: { acpserver: "claude-code" } },
+        data: {},
         timeout: 120_000,
       });
       expect(next.status()).toBe(201);
@@ -496,12 +548,16 @@ test("TTS retry, switch, stop, late responses and capability changes", async ({
           data: { title: destinationTitle },
         }),
       ).toBeOK();
-      // Load the second conversation into the actual sidebar before starting both pending requests.
-      await page.reload();
+      // Wait for the refreshed sidebar list before starting both pending requests.
+      const [listed] = await Promise.all([
+        page.waitForResponse(r => r.request().method() === "GET" && new URL(r.url()).pathname === "/api/conversations"),
+        page.reload(),
+      ]);
+      expect((await listed.json()).items.map((item: {id:string}) => item.id)).toContain(secondId);
       const link = page
         .locator(`a[href^="/conversations/${secondId}"]`)
         .first();
-      await expect(link).toBeVisible();
+      await expect(link).toBeVisible({ timeout: 30_000 });
       const heading = page.getByTestId("conversation-name-title");
       const sourceTitle = await heading.innerText();
       await page.route("**/api/voice/transcriptions", (r) => {

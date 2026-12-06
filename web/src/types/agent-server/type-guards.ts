@@ -12,6 +12,7 @@ import {
   ExecuteBashAction,
   TerminalAction,
   ExecuteBashObservation,
+  FinishAction,
   PlanningFileEditorObservation,
   TerminalObservation,
   BrowserObservation,
@@ -133,6 +134,11 @@ export const isActionEvent = (event: AgentEvent): event is ActionEvent =>
   "tool_call_id" in event &&
   typeof event.tool_name === "string" &&
   typeof event.tool_call_id === "string";
+
+export const isFinishActionEvent = (
+  event: AgentEvent,
+): event is ActionEvent<FinishAction> =>
+  isActionEvent(event) && event.action.kind === "FinishAction";
 
 /**
  * Type guard function to check if an action event is an ExecuteBashAction

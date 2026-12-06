@@ -56,9 +56,9 @@ async def _tool_names(transport: Transport) -> list[str]:
             names.extend(tool.name for tool in page.tools)
             cursor = page.next_cursor
             if cursor is None:
-                break
+                return names
 
-    return names
+    raise ValueError("The server returned too many tool pages.")
 
 
 async def _list_tools(server: McpTestServer, timeout: float, factory: ClientFactory) -> list[str]:

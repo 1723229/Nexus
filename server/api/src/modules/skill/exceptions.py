@@ -84,9 +84,3 @@ class NotRollbackableError(ValidationError):
     """Only an archived version can be put back in force."""
 
     public_detail = "Only an archived version can be rolled back to."
-
-
-class ProjectScopeNotOpenError(ValidationError):
-    """Project bindings are not available yet."""
-
-    public_detail = "Project scope is not available for skills."

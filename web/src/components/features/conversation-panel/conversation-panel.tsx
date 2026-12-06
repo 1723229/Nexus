@@ -7,7 +7,6 @@ import { useNavigation } from "#/context/navigation-context";
 import { useActiveBackend } from "#/contexts/active-backend-context";
 import { useBackendScopedPath } from "#/hooks/use-backend-scoped-path";
 import { usePaginatedConversations } from "#/hooks/query/use-paginated-conversations";
-import { useAgentProfiles } from "#/hooks/query/use-agent-profiles";
 import { useDeleteConversation } from "#/hooks/mutation/use-delete-conversation";
 import { useUnifiedPauseConversation } from "#/hooks/mutation/use-unified-stop-conversation";
 import { ConfirmArchiveModal } from "./confirm-archive-modal";
@@ -19,7 +18,6 @@ import {
   SIDEBAR_RAIL_COLLAPSE_MAX_WIDTH,
   useBreakpoint,
 } from "#/hooks/use-breakpoint";
-import { Provider } from "#/types/settings";
 import { useUpdateConversation } from "#/hooks/mutation/use-update-conversation";
 import { useUpdateConversationTags } from "#/hooks/mutation/use-update-conversation-tags";
 import { EditConversationTagsModal } from "./edit-conversation-tags-modal";
@@ -38,6 +36,8 @@ import { useConversationPanelPreferencesStore } from "#/stores/conversation-pane
 import { cn } from "#/utils/utils";
 import { ConversationLayoutsMenu } from "./conversation-layouts-menu";
 import { ConversationActiveTagFilters } from "./conversation-active-tag-filters";
+import { useConversationProjectFilter } from "#/stores/conversation-project-filter-store";
+import { ConversationProjectFilter } from "#/components/features/project-registry/conversation-project-filter";
 import { ConversationPanelNewThreadPicker } from "./conversation-panel-new-thread-picker";
 import { ConversationGroupFolderList } from "./conversation-group-folder-list";
 import { ConversationPanelPinnedSection } from "./conversation-panel-pinned-section";
@@ -119,6 +119,7 @@ export function ConversationPanel({
     "loading" | "ready" | "error"
   >("loading");
   const [isDeletingAll, setIsDeletingAll] = React.useState(false);
+  const projectId = useConversationProjectFilter((state) => state.projectId);
   const deleteAllRequest = React.useRef(0);
 
   // A confirmation belongs to the backend whose pages were enumerated.
@@ -127,7 +128,7 @@ export function ConversationPanel({
   React.useEffect(() => {
     deleteAllRequest.current += 1;
     setConfirmDeleteAllVisible(false);
-  }, [activeBackend.id]);
+  }, [activeBackend.id, projectId]);
   const showOlderConversations = useConversationPanelPreferencesStore(
     (state) => state.showOlderConversations,
   );
@@ -327,17 +328,6 @@ export function ConversationPanel({
     isFetchingNextPage,
     fetchNextPage,
   } = usePaginatedConversations();
-
-  // The hovercard names the launched agent profile: one cached list lookup
-  // (shared with the chat input), never a fetch per hover.
-  const { data: agentProfilesData } = useAgentProfiles();
-  const agentProfileNames = React.useMemo(() => {
-    const names = new Map<string, string>();
-    for (const profile of agentProfilesData?.profiles ?? []) {
-      if (profile.id) names.set(profile.id, profile.name);
-    }
-    return names;
-  }, [agentProfilesData]);
 
   // Archive-unaware collection of the loaded pages. Delete all first loads
   // every remaining page so neither pagination nor hidden rows shrink its scope.
@@ -574,7 +564,12 @@ export function ConversationPanel({
           // Keep legacy entries intact when persistence fails.
         });
     }
-    if (legacyPinnedIds.length > 0) {
+    if (
+      legacyPinnedIds.length > 0 &&
+      projectId === null &&
+      data &&
+      !hasNextPage
+    ) {
       pruneMissingPinnedConversations(
         backendId,
         allLoadedConversations.map((conversation) => conversation.id),
@@ -583,7 +578,10 @@ export function ConversationPanel({
   }, [
     activeBackend.id,
     allLoadedConversations,
+    data,
+    hasNextPage,
     isFetched,
+    projectId,
     legacyArchivedIds,
     legacyPinnedIds,
     migrateConversationTagFlags,
@@ -840,7 +838,7 @@ export function ConversationPanel({
   // `refetchInterval` reorders pages (see `usePaginatedConversations`), or a
   // React Query state lag where `hasNextPage`/`isFetching` settle a render
   // after the click. If you pick this up, reproduce against a backend with
-  // >40 conversations and watch the `/api/conversations/search` cursors.
+  // >40 conversations and watch the `/api/conversations` cursors.
   //
   // Robust "Load more" driver. A single click can fail to surface new rows for
   // two reasons: (1) `fetchNextPage()` is silently dropped while the 10s
@@ -1198,24 +1196,19 @@ export function ConversationPanel({
       conversation: (typeof conversations)[number],
       options?: { inPinnedSection?: boolean },
     ) => {
+      const { title: displayTitle, pending: titlePending } = getTitle(
+        conversation.id,
+        conversation.title,
+      );
       if (conversation.broken_reason) {
         return (
           <BrokenConversationRow
             key={conversation.id}
             conversation={conversation}
-            onDelete={() =>
-              handleDeleteProject(
-                conversation.id,
-                conversation.title ?? conversation.id,
-              )
-            }
+            onDelete={() => handleDeleteProject(conversation.id, displayTitle)}
           />
         );
       }
-      const { title: displayTitle, pending: titlePending } = getTitle(
-        conversation.id,
-        conversation.title,
-      );
       const isPinned = pinnedIds.includes(conversation.id);
       // Presentation: a row looks archived when the user archived it or its
       // runtime is missing and non-resumable. This single predicate drives list
@@ -1243,9 +1236,6 @@ export function ConversationPanel({
             onClose={onClose}
             llmModel={conversation.llm_model}
             showLlmProfiles={showLlmProfiles}
-            agentKind={conversation.agent_kind}
-            acpServer={conversation.acp_server}
-            acpModels={conversation.acp_available_models}
             tags={conversation.tags}
             showTags={showTagsMetadata}
             isArchived={isArchived}
@@ -1273,13 +1263,6 @@ export function ConversationPanel({
           showHoverMetadata={showHoverMetadata}
           showLlmProfiles={showLlmProfiles}
           showTagsMetadata={showTagsMetadata}
-          agentProfileName={
-            agentProfilesData
-              ? (agentProfileNames.get(
-                  conversation.launched_agent_profile?.agent_profile_id ?? "",
-                ) ?? null)
-              : undefined
-          }
           onClose={onClose}
           handleDeleteProject={handleDeleteProject}
           handleArchiveProject={handleArchiveProject}
@@ -1294,8 +1277,6 @@ export function ConversationPanel({
     },
     [
       getTitle,
-      agentProfilesData,
-      agentProfileNames,
       backendScopedPath,
       activeBackend.id,
       archivedIdSet,
@@ -1379,15 +1360,13 @@ export function ConversationPanel({
       {showConversationHeader && (
         <div
           className={cn(
-            // Pull flush to the sidebar edges: `-ml-2.5` matches aside `pl-2.5`;
-            // width extends by that inset on the right now that aside is `pr-0`.
-            "-ml-2.5 w-[calc(100%+0.625rem)] max-w-none box-border border-b",
+            "w-full border-b",
             isListScrolled ? "border-border" : "border-transparent",
           )}
         >
           <div
             data-testid="older-conversations-summary"
-            className="flex min-w-0 flex-nowrap items-center gap-x-2 py-2 pl-4 pr-2.5 text-muted"
+            className="flex min-w-0 flex-nowrap items-center gap-x-2 py-1 pl-2.5 text-muted"
           >
             {hasVisibleGroups ? (
               <button
@@ -1421,6 +1400,7 @@ export function ConversationPanel({
               />
             </div>
           </div>
+          <ConversationProjectFilter />
         </div>
       )}
 

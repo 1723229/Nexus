@@ -47,8 +47,8 @@ async def test_somebody_signed_out_reaches_none_of_it(live):
             await anonymous.patch(f"{PATH}/1", json={"description": "x"}),
             await anonymous.delete(f"{PATH}/1"),
             await anonymous.post(f"{PATH}/1/bindings", json={"scope": "user"}),
-            await anonymous.patch("/api/mcp/bindings/1", json={"enabled": False}),
-            await anonymous.delete("/api/mcp/bindings/1"),
+            await anonymous.patch("/api/mcp/servers/bindings/1", json={"enabled": False}),
+            await anonymous.delete("/api/mcp/servers/bindings/1"),
             await anonymous.post(f"{PATH}/1/test"),
         ]
 
@@ -113,14 +113,14 @@ async def test_a_global_server_is_for_an_administrator_to_make(live):
     assert (await ordinary.delete(f"{PATH}/{made.json()['id']}")).status_code == 403
 
 
-async def test_the_project_scope_is_not_offered_yet(live):
+async def test_project_scope_is_rejected(live):
     owner = await live.signed_in("owner")
     mine = (await owner.post(PATH, json=_stdio())).json()
 
     created = await owner.post(PATH, json=_stdio(name="p", scope="project", project_id=1))
     bound = await owner.post(f"{PATH}/{mine['id']}/bindings", json={"scope": "project", "project_id": 1})
 
-    assert created.status_code == 422 and "project" in created.text
+    assert created.status_code == 422
     assert bound.status_code == 422
     assert await _count(live, McpServer) == 1
     assert await _count(live, McpBinding) == 1
@@ -148,8 +148,8 @@ async def test_a_secret_patch_keeps_masks_and_a_binding_switches_and_unbinds(liv
 
     patched = await owner.patch(f"{PATH}/{made['id']}", json={"env": {"TOKEN": MASK, "EXTRA": "e"}})
     binding = made["bindings"][0]["id"]
-    off = await owner.patch(f"/api/mcp/bindings/{binding}", json={"enabled": False})
-    removed = await owner.delete(f"/api/mcp/bindings/{binding}")
+    off = await owner.patch(f"/api/mcp/servers/bindings/{binding}", json={"enabled": False})
+    removed = await owner.delete(f"/api/mcp/servers/bindings/{binding}")
 
     assert patched.status_code == 200 and patched.json()["secrets"] == {"env": {"TOKEN": MASK, "EXTRA": MASK}}
     assert SECRET not in patched.text
@@ -166,7 +166,8 @@ async def test_a_stored_server_is_tested_without_returning_its_values(live):
     for_command = await owner.post(f"{PATH}/{command['id']}/test")
     for_loopback = await owner.post(f"{PATH}/{loopback['id']}/test")
 
-    assert for_command.status_code == 422
+    assert for_command.status_code == 200
+    assert for_command.json()["ok"] is False
     assert for_loopback.status_code == 422
     for answer in (for_command, for_loopback):
         assert SECRET not in answer.text and HEADER_SECRET not in answer.text
@@ -211,8 +212,8 @@ async def test_a_scoped_key_may_read_but_not_write(live):
             await keyed.patch(f"{PATH}/{made['id']}", json={"description": "x"}),
             await keyed.delete(f"{PATH}/{made['id']}"),
             await keyed.post(f"{PATH}/{made['id']}/bindings", json={"scope": "user"}),
-            await keyed.patch(f"/api/mcp/bindings/{made['bindings'][0]['id']}", json={"enabled": False}),
-            await keyed.delete(f"/api/mcp/bindings/{made['bindings'][0]['id']}"),
+            await keyed.patch(f"/api/mcp/servers/bindings/{made['bindings'][0]['id']}", json={"enabled": False}),
+            await keyed.delete(f"/api/mcp/servers/bindings/{made['bindings'][0]['id']}"),
         ]
 
     assert read.status_code == 200

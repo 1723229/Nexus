@@ -1,17 +1,18 @@
 """The session socket for a viewer and a member through the full route layer, on real workers, login and engine."""
 
 import asyncio
-import json
-import time
 import uuid
 
 import httpx
 import pytest
-from sqlalchemy import delete, update
+from sqlalchemy import update
 from websockets.asyncio.client import connect
+from websockets.exceptions import ConnectionClosed, InvalidStatus
 
+from src.modules.conversation.models import Conversation
 from src.modules.gateway.keys import session_key
 from src.modules.project.models import Project, ProjectMember
+from src.modules.user.models import User
 
 MASTER = "gateway-e2e-secret-key-of-at-least-32-bytes"
 MESSAGE = {"role": "user", "content": [{"type": "text", "text": "hello"}]}
@@ -42,59 +43,60 @@ async def _events(live) -> int:
     return int(counted.json())
 
 
-async def test_a_viewers_frames_never_reach_the_engine_and_the_socket_stays_open(live):
+@pytest.mark.parametrize("role", ["viewer", "member", "maintainer"])
+async def test_project_members_cannot_open_the_owners_socket(live, role):
     await live.signed_in("owner")
-    viewer = await live.signed_in("viewer")
-    project = await _project_of(live, "owner", viewer="viewer")
+    member = await live.signed_in("member")
+    project = await _project_of(live, "owner", member=role)
     await live.open_conversation("owner", project)
     before = await _events(live)
-    url = f"{live.ws}/sockets/session/{live.conversation_id}"
-
-    async with connect(url, additional_headers=live.cookie(viewer), proxy=None) as caller:
-        first = json.loads(await asyncio.wait_for(caller.recv(), timeout=FIRST_FRAME_SECONDS))
-        await caller.send(json.dumps(MESSAGE))
-        await caller.send(json.dumps({"type": "auth", "session_api_key": "forged"}))
-        await caller.send("not json at all")
-        await asyncio.sleep(SETTLE_SECONDS)
-
-        # the socket is still open: dropped frames do not end it
-        await caller.ping()
-
-    assert first["type"] == "sync"
+    with pytest.raises(InvalidStatus) as denied:
+        async with connect(
+            f"{live.ws}/sockets/session/{live.conversation_id}", additional_headers=live.cookie(member), proxy=None
+        ):
+            pytest.fail("A foreign project conversation accepted a WebSocket")
+    assert denied.value.response.status_code == 403
     assert await _events(live) == before
 
 
-async def test_a_members_message_is_stored_by_the_engine_through_the_same_route(live):
-    await live.signed_in("owner")
-    member = await live.signed_in("member")
-    project = await _project_of(live, "owner", member="member")
-    await live.open_conversation("owner", project)
-    before = await _events(live)
-    url = f"{live.ws}/sockets/session/{live.conversation_id}"
+async def test_revoking_the_handshake_api_key_closes_an_established_socket(live):
+    owner = await live.signed_in("owner", superuser=True)
+    await live.open_conversation("owner")
+    async with live.sessions() as db:
+        await db.execute(update(User).where(User.id == live.users["owner"]).values(email_verified=True))
+        await db.commit()
+    issued = await owner.post(
+        "/api/v1/api-keys/", json={"name": "socket grant", "permissions": [], "usage_limits": {"requests_per_minute": 1}}
+    )
+    assert issued.status_code == 201
+    key = issued.json()
+    async with connect(
+        f"{live.ws}/sockets/session/{live.conversation_id}", additional_headers={"X-API-Key": key["api_key"]}, proxy=None
+    ) as socket:
+        await asyncio.wait_for(socket.recv(), timeout=FIRST_FRAME_SECONDS)
+        assert (await owner.delete(f"/api/v1/api-keys/{key['id']}")).status_code == 204
+        async with asyncio.timeout(25):
+            with pytest.raises(ConnectionClosed):
+                while True:
+                    await socket.recv()
+        assert socket.close_code == 1008
 
-    async with connect(url, additional_headers=live.cookie(member), proxy=None) as caller:
-        await asyncio.wait_for(caller.recv(), timeout=FIRST_FRAME_SECONDS)
-        await caller.send(json.dumps(MESSAGE))
 
-        deadline = time.monotonic() + SETTLE_SECONDS
-        while time.monotonic() < deadline and await _events(live) <= before:
-            await asyncio.sleep(1)
-
-    assert await _events(live) > before
-
-
-@pytest.mark.parametrize("removed", [False, True])
-async def test_open_project_socket_closes_when_membership_is_reduced(live, removed):
-    await live.signed_in("owner")
-    member = await live.signed_in("member")
-    project = await _project_of(live, "owner", member="member")
-    await live.open_conversation("owner", project)
-    url = f"{live.ws}/sockets/session/{live.conversation_id}"
-    async with connect(url, additional_headers=live.cookie(member), proxy=None) as caller:
-        await asyncio.wait_for(caller.recv(), timeout=FIRST_FRAME_SECONDS)
-        async with live.sessions() as db:
-            change = delete(ProjectMember) if removed else update(ProjectMember).values(role="viewer")
-            await db.execute(change.where(ProjectMember.project_id == project, ProjectMember.user_id == live.users["member"]))
-            await db.commit()
-        await asyncio.wait_for(caller.wait_closed(), timeout=20)
-        assert caller.close_code == 1008
+async def test_limited_key_cannot_mutate_a_conversation_with_session_only_tools(live):
+    owner = await live.signed_in("owner", superuser=True)
+    await live.open_conversation("owner")
+    async with live.sessions() as db:
+        await db.execute(update(User).where(User.id == live.users["owner"]).values(email_verified=True))
+        await db.execute(
+            update(Conversation).where(Conversation.id == live.conversation_id).values(injected={"schedule_tools": True})
+        )
+        await db.commit()
+    issued = await owner.post("/api/v1/api-keys/", json={"name": "control grant", "permissions": []})
+    assert issued.status_code == 201
+    url = f"/api/conversations/{live.conversation_id}"
+    async with httpx.AsyncClient(base_url=live.base, headers={"X-API-Key": issued.json()["api_key"]}) as keyed:
+        assert (await keyed.post(url + "/runtime/ensure")).status_code == 404
+        assert (await keyed.post(url + "/runtime/stop")).status_code == 404
+        assert (await keyed.patch(url, json={"title": "changed"})).status_code == 404
+        assert (await keyed.delete(url)).status_code == 404
+    assert (await owner.get(url)).status_code == 200

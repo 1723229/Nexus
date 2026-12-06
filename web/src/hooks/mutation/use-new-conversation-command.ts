@@ -8,9 +8,7 @@ import {
   TOAST_OPTIONS,
 } from "#/utils/custom-toast-handlers";
 import { useNavigation } from "#/context/navigation-context";
-import NexusConversationService, {
-  getPreferredAgent,
-} from "#/api/nexus-conversation/nexus-conversation.api";
+import NexusConversationService from "#/api/nexus-conversation/nexus-conversation.api";
 
 /** The /new command: a fresh conversation with the agent used last. */
 export const useNewConversationCommand = () => {
@@ -19,8 +17,7 @@ export const useNewConversationCommand = () => {
   const { t } = useTranslation("nexus");
 
   return useMutation({
-    mutationFn: () =>
-      NexusConversationService.create({ agent: getPreferredAgent() }),
+    mutationFn: () => NexusConversationService.create({}),
     onMutate: () => {
       toast.loading(t(I18nKey.CONVERSATION$CLEARING), {
         ...TOAST_OPTIONS,

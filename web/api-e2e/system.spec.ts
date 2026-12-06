@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { expect, login, test } from "../e2e/fixtures";
+import { capturePlatformEvidence, expect, login, test } from "../e2e/fixtures";
 
 test("an idle server session expires while the browser still has its cookie", async ({
   browser,
@@ -52,6 +52,11 @@ test("an idle server session expires while the browser still has its cookie", as
     expect(new URL(page.url()).searchParams.get("next")).toMatch(
       /^\/projects(?:\?|$)/,
     );
+    await capturePlatformEvidence(page, "account-idle-session-expired", {
+      timeoutMinutes: minutes,
+      retainedHttpOnlyCookie: true,
+      protectedResponse: 401,
+    });
   } finally {
     try {
       if (registered) {
@@ -98,7 +103,7 @@ test("renaming a personal skill persists across registry list and detail reads",
 }) => {
   const { csrfToken } = await login(page, "user");
   const headers = { "X-CSRF-Token": csrfToken };
-  const base = "/api/skills-registry";
+  const base = "/api/skills";
   const name = `qa-label-${randomUUID()}`;
   const create = await page.request.post(base, {
     headers,
@@ -157,7 +162,7 @@ test("the QA API reports live and ready and publishes its contract", async ({
   for (const [path, method] of [
     ["/api/conversations", "post"],
     ["/api/schedules", "post"],
-    ["/api/skills-registry", "get"],
+    ["/api/skills", "get"],
     ["/api/mcp/servers", "get"],
   ]) {
     expect(contract.paths[path]?.[method]?.operationId).toBeTruthy();

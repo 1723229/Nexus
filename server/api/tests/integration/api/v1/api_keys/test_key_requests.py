@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from crudauth import Principal
 from fastapi.routing import APIRoute
 from httpx import AsyncClient
 from sqlalchemy import JSON, update
@@ -15,7 +16,7 @@ from src.interfaces.main import app
 from src.modules.api_keys.models import APIKey
 from src.modules.api_keys.schemas import APIKeyCreate
 from src.modules.api_keys.service import APIKeyService
-from src.modules.api_keys.transport import API_KEY_HEADER
+from src.modules.api_keys.transport import API_KEY_HEADER, APIKeyTransport
 from src.modules.user.models import User
 from tests.fixtures.accounts import reset_recovery_budgets
 
@@ -270,3 +271,32 @@ async def test_a_session_only_route_answers_a_real_session(
     response = await signed_in.request(method, path.format(**test_user), json=body)
 
     assert response.status_code != 401, response.text
+
+
+@pytest.mark.parametrize("change", ["disabled", "expired", "scope", "owner_generation", "owner_disabled"])
+async def test_live_socket_grant_rechecks_its_handshake_key_without_charging_a_request(db_session, test_user, change):
+    key = await _mint(
+        db_session,
+        test_user["id"],
+        held=frozenset({"user.read"}),
+        permissions=["user.read"],
+        usage_limits={"requests_per_minute": 1},
+    )
+    principal = Principal(test_user["id"], scopes=("user.read",), transport="apikey", metadata={"api_key_id": key["id"]})
+    transport = APIKeyTransport()
+    for _ in range(3):
+        assert await transport.socket_grant_active(principal, db_session)
+    stored = await db_session.get(APIKey, key["id"])
+    owner = await db_session.get(User, test_user["id"])
+    if change == "disabled":
+        stored.is_active = False
+    elif change == "expired":
+        stored.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+    elif change == "scope":
+        stored.permissions = []
+    elif change == "owner_generation":
+        owner.token_version += 1
+    else:
+        owner.is_deleted = True
+    await db_session.commit()
+    assert not await transport.socket_grant_active(principal, db_session)

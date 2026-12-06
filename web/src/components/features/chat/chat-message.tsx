@@ -19,12 +19,18 @@ import {
 } from "./user-message-body";
 import { copyToClipboard } from "#/utils/copy-to-clipboard";
 import { displayErrorToast } from "#/utils/custom-toast-handlers";
+import { chatInputIconButtonClassName } from "#/utils/form-control-classes";
 import { ReadAloudButton } from "./read-aloud-button";
+import {
+  ReplyWorkspaceLinksContext,
+  useWorkspaceMessageFiles,
+  WorkspaceMessageFileList,
+} from "./chat-markdown-path-code";
 
 export type ChatMessagePendingStatus = "sending" | "error";
 
 interface ChatMessageProps {
-  readAloudId?: string;
+  reply?: { id: string; text: string; partial?: boolean };
   type: SourceType;
   message: string;
   actions?: Array<{
@@ -44,7 +50,7 @@ interface ChatMessageProps {
 }
 
 export function ChatMessage({
-  readAloudId,
+  reply,
   type,
   message,
   children,
@@ -89,7 +95,7 @@ export function ChatMessage({
   }, [message, clearExpanded]);
 
   const handleCopyToClipboard = async () => {
-    if (await copyToClipboard(message)) {
+    if (await copyToClipboard(reply?.text ?? message)) {
       setIsCopy(true);
     } else {
       displayErrorToast(t(I18nKey.CHAT_INTERFACE$CHAT_MESSAGE_COPY_FAILED));
@@ -113,6 +119,14 @@ export function ChatMessage({
   const isPendingUserMessage =
     type === "user" &&
     (pendingStatus === "error" || pendingStatus === "sending");
+  const workspaceFiles = useWorkspaceMessageFiles(
+    message,
+    type === "user" && !isPendingUserMessage
+      ? "upload"
+      : reply && !reply.partial && !isStreaming
+        ? "reply"
+        : undefined,
+  );
   const canStopPendingMessage = pendingStatus === "sending" && onStop != null;
   const showStopButton = canStopPendingMessage && isHovering;
   const useTruncatedUserBody = type === "user";
@@ -152,7 +166,7 @@ export function ChatMessage({
   const messageContent = useTruncatedUserBody ? (
     <div ref={pendingMessageContentRef} className="min-w-0">
       <UserMessageBody
-        message={message}
+        message={workspaceFiles.body}
         isHovering={isHovering}
         isExpanded={isExpanded}
         onTruncatableChange={setIsTruncatable}
@@ -161,17 +175,19 @@ export function ChatMessage({
   ) : (
     <div
       ref={pendingMessageContentRef}
-      className="min-w-0 text-sm leading-6 whitespace-normal message-word-break"
+      className="min-w-0 text-base leading-6.5 whitespace-normal message-word-break"
     >
-      <MarkdownRenderer
-        includeStandard
-        includeHeadings
-        allowHtml
-        components={chatBubbleMarkdownComponents}
-        streaming={isStreaming}
-      >
-        {message}
-      </MarkdownRenderer>
+      <ReplyWorkspaceLinksContext.Provider value={workspaceFiles.paths}>
+        <MarkdownRenderer
+          includeStandard
+          includeHeadings
+          allowHtml
+          components={chatBubbleMarkdownComponents}
+          streaming={isStreaming}
+        >
+          {message}
+        </MarkdownRenderer>
+      </ReplyWorkspaceLinksContext.Provider>
     </div>
   );
 
@@ -199,7 +215,7 @@ export function ChatMessage({
       <div
         className={cn(
           "absolute -top-2.5 -right-2.5 z-10",
-          readAloudId
+          type === "agent" && actions?.length
             ? "flex opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto [@media(hover:none)]:opacity-100 [@media(hover:none)]:pointer-events-auto"
             : !isHovering || pendingStatus === "sending"
               ? "hidden"
@@ -233,15 +249,23 @@ export function ChatMessage({
           ),
         )}
 
-        <CopyToClipboardButton
-          isHidden={!isHovering}
-          isDisabled={isCopy}
-          onClick={handleCopyToClipboard}
-          mode={isCopy ? "copied" : "copy"}
-        />
+        {type !== "agent" && (
+          <CopyToClipboardButton
+            isHidden={!isHovering}
+            isDisabled={isCopy}
+            onClick={handleCopyToClipboard}
+            mode={isCopy ? "copied" : "copy"}
+          />
+        )}
       </div>
 
       {renderedMessageContent}
+      {workspaceFiles.paths.length > 0 && (
+        <WorkspaceMessageFileList
+          paths={workspaceFiles.paths}
+          upload={type === "user"}
+        />
+      )}
 
       {canStopPendingMessage ? (
         <button
@@ -278,8 +302,28 @@ export function ChatMessage({
       ) : null}
 
       {children}
-      {readAloudId && !isStreaming && (
-        <ReadAloudButton id={readAloudId} message={message} />
+      {reply && !isStreaming && (
+        <div
+          className="mt-1 flex items-center gap-1"
+          data-testid="reply-actions"
+        >
+          {!reply.partial && (
+            <ReadAloudButton id={reply.id} message={reply.text} />
+          )}
+          <CopyToClipboardButton
+            isHidden={false}
+            isDisabled={isCopy}
+            onClick={handleCopyToClipboard}
+            mode={isCopy ? "copied" : "copy"}
+            copyLabel={
+              reply.partial ? t(I18nKey.REPLY$COPY_PARTIAL) : undefined
+            }
+            className={cn(
+              chatInputIconButtonClassName,
+              "size-8 [@media(pointer:coarse)]:size-11",
+            )}
+          />
+        </div>
       )}
       {timestamp && !isPendingUserMessage && (
         <MessageTimestamp

@@ -19,16 +19,16 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from cryptography.fernet import Fernet, InvalidToken
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..gateway.keys import secret_key
-from ..mcp.models import McpServer
+from ..mcp.models import McpAuthorization, McpServer, McpVersion
 from ..mcp.sealing import seal_secrets, unseal_secrets
-from .models import ModelEndpoint
+from .models import ModelProvider
 from .personal import FERNET_TOKEN_PREFIX, personal_key
 from .sealing import seal, unseal
 
@@ -37,6 +37,7 @@ CHECK_LABEL = b"secret-key-check"
 BACKUP_PREFIX = ".rotation-backup-"
 STATE_DIRS = ("conversations", "persistence", "home")
 """The parts of a conversation directory the engine writes its sealed secrets into; its workspace is the user's."""
+McpRecord = TypeVar("McpRecord", McpServer, McpVersion, McpAuthorization)
 _CHANGED = (
     "SECRET_KEY is not the key this data volume was written under. Everything sealed with the old key "
     "(model keys, MCP secrets, accounts' saved secrets) cannot be opened with this one. Start with the "
@@ -105,7 +106,7 @@ def file_cipher(key: str) -> Fernet:
 class Report:
     """What a run did, in counts: never a name, never a value."""
 
-    endpoints: int = 0
+    providers: int = 0
     mcp_servers: int = 0
     files: int = 0
     secrets: int = 0
@@ -209,28 +210,34 @@ async def reseal(
     report = Report()
     root = Path(data_dir)
 
-    endpoint_rows = list((await db.scalars(select(ModelEndpoint))).all())
-    for endpoint in endpoint_rows:
+    providers = await db.scalars(select(ModelProvider).where(ModelProvider.revoked.is_(False)))
+    for endpoint in providers:
         try:
             plain = unseal(old_master, endpoint.api_key_ciphertext)
         except InvalidToken:
-            report.unreadable.append(f"model endpoint {endpoint.id}")
+            report.unreadable.append(f"model provider {endpoint.id}")
             continue
         endpoint.api_key_ciphertext = seal(new_master, plain)
-        report.endpoints += 1
+        report.providers += 1
 
-    server_rows = list((await db.scalars(select(McpServer).where(McpServer.secrets_ciphertext.is_not(None)))).all())
-    for server in server_rows:
-        sealed = server.secrets_ciphertext
-        if sealed is None:
-            continue
-        try:
-            opened = unseal_secrets(old_master, sealed)
-        except InvalidToken:
-            report.unreadable.append(f"MCP server {server.id}")
-            continue
-        server.secrets_ciphertext = seal_secrets(new_master, opened)
-        report.mcp_servers += 1
+    async def reseal_mcp_rows(table: type[McpRecord], *fields: str) -> None:
+        rows = await db.scalars(select(table))
+        for row in rows:
+            for name in fields:
+                value = getattr(row, name)
+                if value is None:
+                    continue
+                try:
+                    opened = unseal_secrets(old_master, value)
+                except InvalidToken:
+                    report.unreadable.append(f"{table.__tablename__} {row.id} {name}")
+                    continue
+                setattr(row, name, seal_secrets(new_master, opened))
+                report.mcp_servers += 1
+
+    await reseal_mcp_rows(McpServer, "secrets_ciphertext")
+    await reseal_mcp_rows(McpVersion, "secrets_ciphertext")
+    await reseal_mcp_rows(McpAuthorization, "active", "staged", "verifier")
 
     changes: dict[Path, str] = {}
     for name, directory in _account_dirs(root):

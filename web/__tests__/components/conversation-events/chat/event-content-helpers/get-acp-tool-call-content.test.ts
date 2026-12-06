@@ -34,11 +34,16 @@ describe("getACPToolCallTitleKey", () => {
     ["read", "ACTION_MESSAGE$ACP_READ"],
     ["fetch", "ACTION_MESSAGE$ACP_FETCH"],
     ["other", "ACTION_MESSAGE$ACP_TOOL"],
-  ] as const)("maps tool_kind=%s to %s", (toolKind, expectedKey) => {
-    expect(getACPToolCallTitleKey(makeEvent({ tool_kind: toolKind }))).toBe(
-      expectedKey,
-    );
-  });
+  ] as const)(
+    "uses the active title for an in-progress %s tool",
+    (toolKind, expectedKey) => {
+      expect(
+        getACPToolCallTitleKey(
+          makeEvent({ tool_kind: toolKind, status: "in_progress" }),
+        ),
+      ).toBe(expectedKey);
+    },
+  );
 
   it("falls back to ACP_TOOL when tool_kind is null", () => {
     expect(getACPToolCallTitleKey(makeEvent({ tool_kind: null }))).toBe(

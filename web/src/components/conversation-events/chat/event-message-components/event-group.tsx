@@ -6,10 +6,12 @@ import {
 import React from "react";
 import { StyledTooltip } from "#/components/shared/buttons/styled-tooltip";
 import { SuccessIndicator } from "#/components/features/chat/success-indicator";
-import { getObservationResult } from "../event-content-helpers/get-observation-result";
+import { getToolEventResult } from "../event-content-helpers/get-observation-result";
+import { getACPToolResource } from "../event-content-helpers/get-acp-tool-call-content";
 import { formatEventTimestamp } from "#/utils/format-event-timestamp";
 import { useTranslation } from "react-i18next";
 import { LoaderCircle } from "lucide-react";
+import { DelayedActivity } from "#/components/features/chat/delayed-activity";
 import { ActionEvent, AgentEvent } from "#/types/agent-server/core";
 import {
   isActionEvent,
@@ -47,6 +49,7 @@ interface EventGroupProps {
    * running. The header then shows live status instead of the summary.
    */
   isLive?: boolean;
+  awaitingConfirmation?: boolean;
   /**
    * Open state kept by the message list, so the group stays open when it
    * remounts. Falls back to local state when omitted.
@@ -61,11 +64,8 @@ interface EventGroupProps {
  * Collapsible container that wraps a run of consecutive agent action/observation
  * events into a single summary card.
  *
- * Collapsed, while live: the step that is running ("Ran the title tests"), or
- * "Thinking" between steps, with a spinner. Hook runs never take over the
- * title; they are quick and fire between steps.
- *
- * Collapsed otherwise: what the steps did, e.g. "Ran 3 commands, read a file".
+ * The collapsed header shows the current tool when it is executing and a
+ * compact record once there are several steps.
  *
  * Expanded: one tool reveals its details directly; multiple tools keep their
  * individual disclosures in a bordered list.
@@ -77,6 +77,7 @@ export function EventGroup({
   allEvents,
   actionById,
   isLive = false,
+  awaitingConfirmation = false,
   open,
   onOpenChange,
   children,
@@ -88,6 +89,7 @@ export function EventGroup({
     onOpenChange ? onOpenChange(!expanded) : setLocalExpanded(!expanded);
   const contentId = React.useId();
   const buttonId = `${contentId}-toggle`;
+  const summaryId = `${contentId}-summary`;
   const lookupSource = allEvents ?? events;
   const resolvedActions = React.useMemo(
     () => actionById ?? buildActionById(lookupSource),
@@ -98,28 +100,26 @@ export function EventGroup({
     return null;
   }
 
-  let summary: React.ReactNode = getEventGroupSummaryParts(
+  const parts = getEventGroupSummaryParts(
     events,
     lookupSource,
     resolvedActions,
-  )
-    .map(({ key, count }, index) => {
-      const context = [
-        count === 1 ? "single" : "",
-        index > 0 ? "continuation" : "",
-      ]
-        .filter(Boolean)
-        .join("_");
-      return t(key, { count, context: context || undefined });
-    })
-    .join(t(I18nKey.EVENT_GROUP$SUMMARY_SEPARATOR));
-
-  summary ||= t(
-    session ? sessionActivityTitle(session) : I18nKey.THINKING$TITLE,
   );
+  const hasTools = parts.length > 0;
+  const count = parts.reduce((total, part) => total + part.count, 0);
+  let summary: React.ReactNode =
+    count > 0
+      ? t(I18nKey.REPLY$ACTIVITY_COUNT, { count })
+      : t(session ? sessionActivityTitle(session) : I18nKey.THINKING$TITLE);
 
   const singleTool = getSingleToolEvent(events);
-  if (singleTool) {
+  if (
+    singleTool &&
+    !(
+      isACPToolCallEvent(singleTool) &&
+      getACPToolResource(singleTool)?.kind === "discovery"
+    )
+  ) {
     const actionId =
       isObservationEvent(singleTool) || isUserRejectObservation(singleTool)
         ? singleTool.action_id
@@ -132,25 +132,39 @@ export function EventGroup({
     );
   }
 
-  if (isLive) {
+  let running: AgentEvent | undefined;
+  if (isLive || awaitingConfirmation) {
     // An action still in the UI events is in flight, unless an AgentErrorEvent
     // resolved it (that event renders on its own and never replaces it).
     const erroredToolCallIds = new Set(
       lookupSource.filter(isAgentErrorEvent).map((e) => e.tool_call_id),
     );
-    const running = events.find(
+    running = events.find(
       (event) =>
         (isActionEvent(event) && !erroredToolCallIds.has(event.tool_call_id)) ||
         (isACPToolCallEvent(event) &&
+          !event.is_error &&
           (event.status === "pending" || event.status === "in_progress")),
     );
-    summary = running ? (
-      <PathInteractiveContext.Provider value={false}>
-        {getEventContent(running).title}
-      </PathInteractiveContext.Provider>
-    ) : (
-      t(I18nKey.ACTION_MESSAGE$THINK)
-    );
+    if (awaitingConfirmation && running) {
+      const title = isACPToolCallEvent(running)
+        ? running.tool_kind === "execute"
+          ? t(I18nKey.COMMON$TERMINAL)
+          : running.title
+        : "";
+      summary = (
+        <>
+          {t(I18nKey.REPLY$WAITING_CONFIRMATION)}
+          {title && ` · ${title}`}
+        </>
+      );
+    } else if (running) {
+      summary = (
+        <PathInteractiveContext.Provider value={false}>
+          {getEventContent(running).title}
+        </PathInteractiveContext.Provider>
+      );
+    }
   }
 
   if (session && session.phase !== "complete")
@@ -159,14 +173,20 @@ export function EventGroup({
     singleTool?.timestamp,
     i18n?.language,
   );
-  const singleResult =
-    singleTool && isObservationEvent(singleTool)
-      ? getObservationResult(singleTool)
-      : undefined;
+  const result = singleTool
+    ? getToolEventResult(singleTool)
+    : events
+        .map(getToolEventResult)
+        .find((status) => status === "error" || status === "timeout");
   const busy =
     session?.phase === "pending" ||
     session?.phase === "connecting" ||
-    (session?.phase !== "failed" && isLive);
+    (!awaitingConfirmation && isLive && !!running);
+  const betweenSteps =
+    isLive &&
+    !busy &&
+    !awaitingConfirmation &&
+    (!session || session.phase === "complete");
 
   return (
     // Agent text carries a large top margin for paragraph spacing; trim it
@@ -174,6 +194,7 @@ export function EventGroup({
     <div
       className="mt-2 w-full py-1 text-sm [&+article]:mt-2"
       data-testid="event-group"
+      data-has-tools={hasTools}
     >
       <span
         className="sr-only"
@@ -193,6 +214,7 @@ export function EventGroup({
           type="button"
           onClick={toggleExpanded}
           aria-controls={contentId}
+          aria-describedby={summaryId}
           aria-expanded={expanded}
           aria-label={
             expanded
@@ -200,13 +222,12 @@ export function EventGroup({
               : t(I18nKey.EVENT_GROUP$EXPAND)
           }
           data-testid="event-group-toggle"
-          className="flex max-w-full items-center gap-2 text-left text-muted cursor-pointer"
+          className="flex min-h-6 max-w-full cursor-pointer items-center gap-2 text-start text-muted hover:text-contrast focus-visible:outline-2 focus-visible:outline-focus [@media(pointer:coarse)]:min-h-11"
         >
-          <span className="truncate">{summary}</span>
-          <DisclosureCaret open={expanded} />
-          {singleResult === "timeout" && (
-            <SuccessIndicator status={singleResult} />
-          )}
+          <span id={summaryId} className="min-w-0 truncate">
+            {summary}
+          </span>
+          {result && <SuccessIndicator status={result} />}
           {singleTool && isUserRejectObservation(singleTool) && (
             <span
               data-testid="rejected-indicator"
@@ -221,6 +242,7 @@ export function EventGroup({
               className="h-3.5 w-3.5 flex-shrink-0 animate-spin text-muted motion-reduce:animate-none"
             />
           )}
+          <DisclosureCaret open={expanded} />
         </button>
       </StyledTooltip>
 
@@ -236,6 +258,12 @@ export function EventGroup({
             {children}
           </IsInEventGroupContext.Provider>
         </div>
+      )}
+      {betweenSteps && (
+        <DelayedActivity
+          label={t(I18nKey.REPLY$GENERATING)}
+          testId="live-thinking"
+        />
       )}
     </div>
   );

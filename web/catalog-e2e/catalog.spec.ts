@@ -2,7 +2,14 @@ import { randomUUID, createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
-import { expect, test, login } from "../e2e/fixtures";
+import {
+  expect,
+  test,
+  login,
+  capturePlatformEvidence,
+  runtimeExecutor,
+  selectPlatformExecutor,
+} from "../e2e/fixtures";
 import catalog from "./catalog.json" with { type: "json" };
 
 type Content = { path: string; content_base64: string; mode: number };
@@ -71,7 +78,7 @@ for (const entry of catalog) {
         await test.step("install the pinned SkillHub skill and real MCP server", async () => {
           const files = sourceFiles(entry),
             main = files.find((f) => f.path === "SKILL.md")!;
-          const created = await api.post("/api/skills-registry", {
+          const created = await api.post("/api/skills", {
             headers,
             data: {
               name: skill,
@@ -85,17 +92,16 @@ for (const entry of catalog) {
           });
           expect(created.status()).toBe(201);
           sid = (await created.json()).id;
-          const release = await api.post(
-            "/api/skills-registry/" + sid + "/publish",
-            { headers },
-          );
+          const release = await api.post("/api/skills/" + sid + "/publish", {
+            headers,
+          });
           expect(release.ok(), "publish skill").toBe(true);
           const version = (await release.json()).version;
           for (const file of entry.skill.files.filter(
             (f) => f.path !== "SKILL.md",
           )) {
             const content = await api.get(
-              "/api/skills-registry/" +
+              "/api/skills/" +
                 sid +
                 "/versions/" +
                 version +
@@ -154,9 +160,9 @@ for (const entry of catalog) {
           ).toBeVisible();
         });
         await test.step("new chat runs the skill and MCP against its real sandbox", async () => {
-          await page.addInitScript(
-            (v) => localStorage.setItem("nexus-preferred-agent", v),
-            entry.agent,
+          await selectPlatformExecutor(
+            page,
+            entry.agent as "codex" | "claude-code",
           );
           await page.goto("/conversations");
           await page
@@ -168,7 +174,7 @@ for (const entry of catalog) {
             .fill(
               "First open and read the installed " +
                 skill +
-                " SKILL.md and apply it. Use the registered " +
+                " SKILL.md in a separate file-read or shell tool call using its actual resolved path. Wait for that read to succeed before opening other files. Resolve any bundled files from the directory identified in the skill instructions. Use the registered " +
                 server +
                 " MCP tool. " +
                 goal +
@@ -186,7 +192,7 @@ for (const entry of catalog) {
           expect(r.status()).toBe(201);
           const row = await r.json();
           cid = row.id;
-          expect(row.agent.acp_server).toBe(entry.agent);
+          expect(runtimeExecutor(row.id)).toBe(entry.agent);
           // Each tool preamble can become a completed message while the turn is
           // still running. Wait for the actual end of this new conversation's turn.
           await expect
@@ -248,6 +254,40 @@ for (const entry of catalog) {
             call,
             "successful registered MCP tool with output",
           ).toBeDefined();
+          const replyActions = page.getByTestId("reply-actions");
+          await expect(replyActions).toHaveCount(1);
+          await expect(replyActions.getByTestId("read-aloud")).toBeVisible();
+          await expect(
+            replyActions.getByTestId("copy-to-clipboard"),
+          ).toBeVisible();
+          await replyActions.scrollIntoViewIfNeeded();
+          await capturePlatformEvidence(page, `catalog-${entry.key}-reply`, {
+            conversationId: cid,
+            provider: entry.agent,
+            skill,
+            mcp: call!.title,
+            artifact: entry.file,
+          });
+          const groups = page.locator(
+            '[data-testid="event-group"][data-has-tools="true"]',
+          );
+          for (const group of await groups.all()) {
+            const toggle = group.getByTestId("event-group-toggle");
+            if ((await toggle.getAttribute("aria-expanded")) === "false")
+              await toggle.click();
+          }
+          const mcpStep = groups
+            .filter({
+              hasText: new RegExp(server.replaceAll("-", "[-_]"), "i"),
+            })
+            .last();
+          await expect(mcpStep).toBeVisible();
+          await mcpStep.scrollIntoViewIfNeeded();
+          await capturePlatformEvidence(page, `catalog-${entry.key}-tools`, {
+            conversationId: cid,
+            skillRead: skillRead.length,
+            mcp: call!.title,
+          });
           const r = await api.get(
             "/api/conversations/" + cid + "/workspace/" + entry.file,
           );
@@ -292,7 +332,7 @@ for (const entry of catalog) {
           ).toBe(true);
         if (sid)
           expect(
-            (await api.delete("/api/skills-registry/" + sid, { headers })).ok(),
+            (await api.delete("/api/skills/" + sid, { headers })).ok(),
           ).toBe(true);
       }
     },

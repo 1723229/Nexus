@@ -8,6 +8,7 @@ import { settingsLayoutMainScrollClassName } from "#/utils/settings-like-page-la
 interface SettingsLayoutProps {
   children: React.ReactNode;
   navigationItems: SettingsNavRenderedItem[];
+  wideContent?: boolean;
 }
 
 /**
@@ -18,13 +19,16 @@ interface SettingsLayoutProps {
 export function SettingsLayout({
   children,
   navigationItems,
+  wideContent = false,
 }: SettingsLayoutProps) {
   return (
     <div className="flex h-full flex-col lg:pt-8">
       <div className="flex min-h-0 flex-1 gap-10 lg:items-start">
         <SettingsDesktopSidebar navigationItems={navigationItems} />
         <main className={settingsLayoutMainScrollClassName}>
-          <div className="mx-auto flex w-full min-w-0 max-w-200 flex-col gap-6">
+          <div
+            className={`mx-auto flex w-full min-w-0 flex-col gap-6 ${wideContent ? "max-w-248" : "max-w-200"}`}
+          >
             <SettingsCompactNavigation navigationItems={navigationItems} />
             {children}
           </div>

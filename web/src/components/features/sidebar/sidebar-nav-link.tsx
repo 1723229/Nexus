@@ -50,13 +50,8 @@ interface SidebarNavLinkProps {
   icon?: React.ReactElement;
   collapsed?: boolean;
   hoverContent?: React.ReactNode;
-  /**
-   * When true, forces the active style (and `aria-current`) regardless of the
-   * current path.
-   * Useful for links that should appear active for multiple related routes
-   * (e.g. the Extensions link being active on /mcp and /plugins too).
-   */
-  forceActive?: boolean;
+  /** Other routes represented by this navigation entry. */
+  activePaths?: readonly string[];
   /** When true, never shows the active style, even on a matching path. */
   forceInactive?: boolean;
   /** Pin-as-home toggle; rendered only when the sidebar is expanded. */
@@ -75,14 +70,16 @@ export function SidebarNavLink({
   icon,
   collapsed = false,
   hoverContent,
-  forceActive = false,
+  activePaths = [],
   forceInactive = false,
   pinAction,
   addAction,
 }: SidebarNavLinkProps) {
   const { currentPath } = useNavigation();
   const active =
-    !forceInactive && (forceActive || isPathActive(currentPath, to, end));
+    !forceInactive &&
+    (isPathActive(currentPath, to, end) ||
+      activePaths.some((path) => isPathActive(currentPath, path, end)));
   // NavigationLink derives its own aria-current from the path unless told otherwise.
   let ariaCurrent: "page" | "false" | undefined;
   if (active) ariaCurrent = "page";

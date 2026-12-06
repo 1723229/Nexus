@@ -1,0 +1,60 @@
+/* Adapted from OpenDesign's McpClientSection and templates-plugins.css. */
+.directory {
+  width: 100%;
+  max-width: 76rem;
+  margin-inline: auto;
+}
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--nx-border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--nx-foreground) 2%, var(--nx-background));
+}
+.summary {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: 8px;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  text-align: start;
+  cursor: pointer;
+}
+.summary:hover {
+  background: var(--nx-surface-raised);
+}
+.transport {
+  flex-shrink: 0;
+  font-size: 12px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--nx-text-secondary);
+  background: var(--nx-surface-raised);
+  border: 1px solid var(--nx-border);
+  border-radius: 999px;
+  padding: 1px 6px;
+}
+.pickerItem {
+  display: grid;
+  width: 100%;
+  gap: 4px;
+  padding: 8px 10px;
+  background: var(--nx-background);
+  border: 1px solid var(--nx-border);
+  border-radius: 8px;
+  text-align: start;
+}
+.pickerItem:hover {
+  background: var(--nx-surface-raised);
+}

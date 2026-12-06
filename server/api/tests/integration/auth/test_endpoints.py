@@ -100,6 +100,7 @@ async def test_check_auth_authenticated(client: AsyncClient):
         "id": 1,
         "username": "testuser",
         "email": "test@example.com",
+        "email_verified": True,
         "oauth_provider": "google",
     }
 
@@ -115,10 +116,19 @@ async def test_check_auth_authenticated(client: AsyncClient):
         assert body["authenticated"] is True
         assert body["user"]["id"] == 1
         assert body["user"]["username"] == "testuser"
+        assert body["user"]["email_verified"] is True
         assert body["user"]["oauth_provider"] == "google"
         assert "session" in body
     finally:
         app.dependency_overrides = original_deps
+
+
+@pytest.mark.asyncio
+async def test_check_auth_during_store_outage(client: AsyncClient, monkeypatch):
+    monkeypatch.setitem(app.dependency_overrides, get_optional_principal, lambda: Principal(user_id=1))
+    with patch("src.modules.user.crud.crud_users.get", side_effect=RuntimeError("unavailable")):
+        response = await client.get("/api/v1/auth/check-auth")
+    assert response.status_code == 503
 
 
 @pytest.mark.asyncio

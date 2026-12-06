@@ -22,9 +22,20 @@ test("publish, replace Skill files and roll back their version from the detail p
   let sid: number | undefined;
   try {
     await page.goto("/skills");
+    await expect(page.getByTestId("skill-add")).toBeVisible();
+    await expect(page.getByTestId("skill-search")).toBeVisible();
+    await test.info().attach("skills-workbench", {
+      body: await page.screenshot(),
+      contentType: "image/png",
+    });
     await page.getByTestId("skill-add").click();
     await page.getByTestId("skill-name").fill(key);
     await page.getByTestId("skill-content").fill(first);
+    await expect(
+      page
+        .getByTestId("skill-editor-preview")
+        .getByRole("heading", { name: "Review guidelines", level: 2 }),
+    ).toBeVisible();
     await page
       .getByTestId("skill-file-input")
       .setInputFiles([file("discard.txt", "unused"), file("note.md", content)]);
@@ -36,7 +47,7 @@ test("publish, replace Skill files and roll back their version from the detail p
     const [created] = await Promise.all([
       page.waitForResponse(
         (r) =>
-          new URL(r.url()).pathname === "/api/skills-registry" &&
+          new URL(r.url()).pathname === "/api/skills" &&
           r.request().method() === "POST",
       ),
       page.getByTestId("skill-save").click(),
@@ -56,7 +67,7 @@ test("publish, replace Skill files and roll back their version from the detail p
     await expect(page.getByTestId("skill-new-draft")).toBeVisible();
     const version = async (number: number) => {
       const answer = await page.request.get(
-        `/api/skills-registry/${sid}/versions/${number}`,
+        `/api/skills/${sid}/versions/${number}`,
       );
       await expect(answer).toBeOK();
       return answer.json();
@@ -87,7 +98,14 @@ test("publish, replace Skill files and roll back their version from the detail p
     await page.reload();
     await open(sid);
     await page.getByTestId("skill-view-2").click();
-    await expect(page.getByTestId("skill-version-content")).toHaveText(second);
+    await expect(
+      page
+        .getByTestId("skill-version-content")
+        .getByRole("heading", { name: "Review guidelines", level: 2 }),
+    ).toBeVisible();
+    await expect(page.getByTestId("skill-version-content")).toContainText(
+      "Consult references/latest.md",
+    );
     expect((await version(2)).files).toEqual([
       expectedFile("references/latest.md", 0o644, replacement),
     ]);
@@ -96,15 +114,99 @@ test("publish, replace Skill files and roll back their version from the detail p
     expect((await version(2)).status).toBe("archived");
     await page.reload();
     await open(sid);
-    await page.getByTestId("skill-view-1").click();
-    await expect(page.getByTestId("skill-version-content")).toHaveText(first);
+    await expect(page.getByTestId("skill-version-content")).toContainText(
+      "Refer to references/note.md",
+    );
     expect((await version(1)).files).toEqual([
       expectedFile("references/note.md", 0o755, content),
     ]);
   } finally {
     if (sid)
       await expect(
-        await page.request.delete(`/api/skills-registry/${sid}`, { headers }),
+        await page.request.delete(`/api/skills/${sid}`, { headers }),
+      ).toBeOK();
+  }
+});
+
+test("preview local and versioned Skill images and download the selected attachment", async ({
+  page,
+}) => {
+  const actor = await login(page, "authuser");
+  const name = `image-guide-${randomUUID().slice(0, 8)}`;
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jIi8AAAAASUVORK5CYII=",
+    "base64",
+  );
+  const markdown =
+    '![Bundled diagram](./refs/example.png)\n\n[Download example](refs/example.png)\n\n![External diagram](https://image-test.invalid/remote.png)\n\n<img src="https://image-test.invalid/raw.png" />';
+  let externalRequests = 0;
+  let sid: number | undefined;
+  await page.route("https://image-test.invalid/**", (route) => {
+    externalRequests++;
+    return route.abort();
+  });
+  const expectImage = async () => {
+    const image = page.getByRole("img", { name: "Bundled diagram" });
+    await expect(image).toHaveAttribute("src", /^blob:/);
+    await expect
+      .poll(() =>
+        image.evaluate((node) => (node as HTMLImageElement).naturalWidth),
+      )
+      .toBe(1);
+    await expect(
+      page.getByRole("img", { name: "External diagram" }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByText("External diagram", { exact: true }),
+    ).toBeVisible();
+  };
+  try {
+    await page.goto("/skills");
+    await page.getByTestId("skill-add").click();
+    await page.getByTestId("skill-name").fill(name);
+    await page.getByTestId("skill-content").fill(markdown);
+    await page.getByTestId("skill-file-input").setInputFiles({
+      name: "example.png",
+      mimeType: "image/png",
+      buffer: png,
+    });
+    await page.getByTestId("skill-file-path-0").fill("refs/example.png");
+    await expectImage();
+    const [created] = await Promise.all([
+      page.waitForResponse(
+        (r) =>
+          r.request().method() === "POST" &&
+          new URL(r.url()).pathname === "/api/skills",
+      ),
+      page.getByTestId("skill-save").click(),
+    ]);
+    expect(created.status()).toBe(201);
+    sid = (await created.json()).id;
+    const filePath = `/api/skills/${sid}/versions/1/files/refs/example.png`;
+    const [read] = await Promise.all([
+      page.waitForResponse((r) => new URL(r.url()).pathname === filePath),
+      page.getByTestId(`skill-open-${sid}`).click(),
+    ]);
+    expect(read.status()).toBe(200);
+    await expectImage();
+    const link = page.getByRole("link", { name: "Download example" });
+    await expect(link).toHaveAttribute("href", new RegExp(`${filePath}$`));
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      link.click(),
+    ]);
+    expect(download.suggestedFilename()).toBe("example.png");
+    const stream = await download.createReadStream();
+    const chunks = [];
+    for await (const chunk of stream) chunks.push(chunk);
+    expect(Buffer.concat(chunks)).toEqual(png);
+    expect(externalRequests).toBe(0);
+  } finally {
+    if (sid)
+      await expect(
+        await page.request.delete(`/api/skills/${sid}`, {
+          headers: { "X-CSRF-Token": actor.csrfToken },
+        }),
       ).toBeOK();
   }
 });
@@ -121,9 +223,12 @@ test("probe a remote HTTP MCP from its editor and display both success and conne
   try {
     await page.goto("/mcp");
     await page.getByTestId("mcp-add-custom-server").click();
+    await test.info().attach("mcp-template-editor", {
+      body: await page.screenshot(),
+      contentType: "image/png",
+    });
     await page.getByTestId("mcp-name").fill(name);
-    await page.getByTestId("mcp-transport").click();
-    await page.locator('[role="option"][data-key="http"]').click();
+    await page.getByTestId("mcp-transport").selectOption("http");
     await page.getByTestId("mcp-url").fill(url);
     await page.getByTestId("mcp-timeout").fill("15");
     await page
@@ -158,6 +263,10 @@ test("probe a remote HTTP MCP from its editor and display both success and conne
     };
     const success = await probe();
     expect(success.ok, success.error_kind).toBe(true);
+    await test.info().attach("mcp-tools-discovered", {
+      body: await page.screenshot(),
+      contentType: "image/png",
+    });
     expect(success.tools.length).toBeGreaterThan(0);
     await expect(page.getByTestId("mcp-test-result")).toContainText(
       String(success.tools.length),
@@ -176,6 +285,195 @@ test("probe a remote HTTP MCP from its editor and display both success and conne
     if (serverId)
       await expect(
         await page.request.delete(`/api/mcp/servers/${serverId}`, { headers }),
+      ).toBeOK();
+  }
+});
+
+test("preview a skill directory, preserve attachments and try its published version once", async ({
+  page,
+}, info) => {
+  const account = await login(page, "workbench");
+  const headers = { "X-CSRF-Token": account.csrfToken };
+  const { mkdtemp, writeFile, mkdir, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = await mkdtemp(join(tmpdir(), "qa-skill-"));
+  const name = `guide-${randomUUID().slice(0, 8)}`;
+  let sid: number | undefined;
+  let conversationId: string | undefined;
+  const marker = `REVIEW-${randomUUID()}`;
+  try {
+    await mkdir(join(dir, "refs"));
+    await writeFile(join(dir, "SKILL.md"), "# Review\nRead refs/note.txt.");
+    await writeFile(join(dir, "refs", "note.txt"), marker);
+    await page.goto("/skills");
+    await page.getByTestId("skill-import").click();
+    await page.getByTestId("skill-package-files").setInputFiles(dir);
+    await page.getByTestId("skill-package-preview").click();
+    await expect(page.getByTestId("skill-package-import")).toContainText(
+      "refs/note.txt",
+    );
+    await info.attach("skill-directory-preview", {
+      body: await page.screenshot(),
+      contentType: "image/png",
+    });
+    await page.getByTestId("skill-package-name").fill(name);
+    const [saved] = await Promise.all([
+      page.waitForResponse(
+        (r) =>
+          new URL(r.url()).pathname === "/api/skills/import" &&
+          r.request().method() === "POST",
+      ),
+      page.getByTestId("skill-package-save").click(),
+    ]);
+    expect(saved.status()).toBe(201);
+    const skill = await saved.json();
+    sid = skill.id;
+    const published = await page.request.post(`/api/skills/${sid}/publish`, {
+      headers,
+    });
+    await expect(published).toBeOK();
+    await page.request.patch(`/api/skills/bindings/${skill.bindings[0].id}`, {
+      headers,
+      data: { enabled: false },
+    });
+    await page.reload();
+    await page.getByTestId(`skill-card-try-${sid}`).click();
+    await expect(page.getByTestId("skill-detail")).toHaveCount(0);
+    await expect(page.getByTestId("new-chat")).toContainText(name);
+    await page.getByTestId("chat-plus-button").click();
+    await page.getByTestId("choose-chat-resources").click();
+    await expect(page.getByTestId("new-chat-resources")).toContainText(name);
+    await info.attach("skill-once-in-composer", {
+      body: await page.screenshot(),
+      contentType: "image/png",
+    });
+    await page.keyboard.press("Escape");
+    const prompt = `Open the ${name} skill and read its bundled refs/note.txt. Reply with the contents.`;
+    const input = page.getByTestId("chat-input");
+    await input.fill(prompt);
+    const [creation] = await Promise.all([
+      page.waitForResponse(
+        (r) =>
+          r.request().method() === "POST" &&
+          new URL(r.url()).pathname === "/api/conversations",
+        { timeout: 120000 },
+      ),
+      page.getByTestId("submit-button").click(),
+    ]);
+    expect(creation.status()).toBe(201);
+    conversationId = (await creation.json()).id;
+    const pin = { resource_id: sid, version_id: (await published.json()).id };
+    expect(creation.request().postDataJSON().skill_selections).toContainEqual(
+      pin,
+    );
+    const snapshot = await page.request.get(
+      `/api/conversations/${conversationId}/resources`,
+    );
+    await expect(snapshot).toBeOK();
+    expect((await snapshot.json()).skills).toContainEqual(
+      expect.objectContaining({ name, version_id: pin.version_id }),
+    );
+    await expect(
+      page
+        .getByTestId("agent-message")
+        .filter({ hasText: marker })
+        .last()
+        .getByTestId("read-aloud"),
+    ).toBeVisible({ timeout: 140000 });
+    const read = await page.request.get(`/api/skills/${sid}`);
+    expect((await read.json()).bindings[0].enabled).toBe(false);
+  } finally {
+    if (conversationId)
+      await expect(
+        await page.request.delete(`/api/conversations/${conversationId}`, {
+          headers,
+        }),
+      ).toBeOK();
+    if (sid)
+      await expect(
+        await page.request.delete(`/api/skills/${sid}`, { headers }),
+      ).toBeOK();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("preview MCP JSON, complete sandbox tool discovery, stage and revoke personal credentials", async ({
+  page,
+}, info) => {
+  const account = await login(page, "authuser");
+  const headers = { "X-CSRF-Token": account.csrfToken };
+  const name = `tools-${randomUUID().slice(0, 8)}`;
+  const { readFile } = await import("node:fs/promises");
+  const script = await readFile(
+    new URL("./fixtures/invoice-mcp.py", import.meta.url),
+    "utf8",
+  );
+  let sid: number | undefined;
+  try {
+    await page.goto("/mcp");
+    await page.getByTestId("mcp-add-custom-server").click();
+    await page
+      .getByTestId("mcp-template-picker")
+      .locator("summary")
+      .filter({ hasText: /^JSON$/ })
+      .click();
+    await page.getByTestId("mcp-json").fill(
+      JSON.stringify({
+        mcpServers: {
+          [name]: {
+            command: "python",
+            args: ["-c", `exec(${JSON.stringify(script)})`],
+          },
+        },
+      }),
+    );
+    await page.getByTestId("mcp-json-preview").click();
+    await expect(page.getByTestId("mcp-name")).toHaveValue(name);
+    const [saved] = await Promise.all([
+      page.waitForResponse(
+        (r) =>
+          new URL(r.url()).pathname === "/api/mcp/servers" &&
+          r.request().method() === "POST",
+      ),
+      page.getByTestId("mcp-save").click(),
+    ]);
+    expect(saved.status()).toBe(201);
+    const server = await saved.json();
+    sid = server.id;
+    await page.locator(`[data-server-id="${sid}"]`).click();
+    await page.getByTestId("mcp-test").click();
+    await expect(page.getByTestId("mcp-test-result")).toContainText(
+      "invoice_total",
+      { timeout: 45_000 },
+    );
+    const panel = page.getByTestId("mcp-credentials");
+    await panel.locator("summary").click();
+    await expect(page.getByTestId("mcp-discovery-evidence")).toContainText(
+      "ms",
+    );
+    await info.attach("mcp-stdio-discovery", {
+      body: await page.screenshot(),
+      contentType: "image/png",
+    });
+    const secret = `test-${randomUUID()}`;
+    await panel.locator("input").first().fill("INVOICE_TOKEN");
+    await panel.locator('input[type="password"]').fill(secret);
+    await panel.getByTestId("mcp-stage").click();
+    await panel.getByTestId("mcp-activate-credential").click();
+    const path = `/api/mcp/servers/${sid}/versions/${server.version_id}/authorization`;
+    await expect
+      .poll(async () => (await (await page.request.get(path)).json()).state)
+      .toBe("configured");
+    const disconnected = await page.request.delete(path, { headers });
+    expect(disconnected.status()).toBe(204);
+    const final = await page.request.get(path);
+    expect((await final.json()).state).toBe("revoked");
+    expect(await final.text()).not.toContain(secret);
+  } finally {
+    if (sid)
+      await expect(
+        await page.request.delete(`/api/mcp/servers/${sid}`, { headers }),
       ).toBeOK();
   }
 });

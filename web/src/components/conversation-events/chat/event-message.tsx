@@ -4,12 +4,10 @@ import {
   MessageEvent,
   ActionEvent,
 } from "#/types/agent-server/core";
-import {
-  FinishAction,
-  ThinkAction,
-} from "#/types/agent-server/core/base/action";
+import { ThinkAction } from "#/types/agent-server/core/base/action";
 import {
   isActionEvent,
+  isFinishActionEvent,
   isObservationEvent,
   isUserRejectObservation,
   isAgentErrorEvent,
@@ -47,6 +45,8 @@ interface EventMessageProps {
   correspondingAction?: ActionEvent | null;
   isLastMessage: boolean;
   isInLast10Actions: boolean;
+  replyText?: string;
+  replyPartial?: boolean;
   /**
    * When true, do not render the inline `ThoughtEventMessage` for action /
    * observation events. The caller is expected to render the thought
@@ -56,6 +56,7 @@ interface EventMessageProps {
    */
   suppressThought?: boolean;
   suppressReasoning?: boolean;
+  canBranch?: boolean;
 }
 
 interface CommonProps {
@@ -70,12 +71,17 @@ const renderUserMessageWithSkillReady = (
   messageEvent: MessageEvent,
   commonProps: CommonProps,
   isLastMessage: boolean,
+  canBranch: boolean,
 ): React.ReactElement => {
   try {
     const skillReadyEvent = createSkillReadyEvent(messageEvent);
     return (
       <>
-        <UserAssistantEventMessage event={messageEvent} isLastMessage={false} />
+        <UserAssistantEventMessage
+          event={messageEvent}
+          isLastMessage={false}
+          canBranch={canBranch}
+        />
         <GenericEventMessageWrapper
           event={skillReadyEvent}
           isLastMessage={isLastMessage}
@@ -88,6 +94,7 @@ const renderUserMessageWithSkillReady = (
       <UserAssistantEventMessage
         event={messageEvent}
         isLastMessage={isLastMessage}
+        canBranch={canBranch}
       />
     );
   }
@@ -98,8 +105,11 @@ function EventMessageComponent({
   correspondingAction: suppliedCorrespondingAction,
   isLastMessage,
   isInLast10Actions,
+  replyText,
+  replyPartial,
   suppressThought = false,
   suppressReasoning = false,
+  canBranch = true,
 }: EventMessageProps) {
   // Smooth live deltas, then show the complete durable reply immediately.
   const finishedReply =
@@ -170,10 +180,12 @@ function EventMessageComponent({
   }
 
   // Finish actions
-  if (isActionEvent(event) && event.action.kind === "FinishAction") {
+  if (isFinishActionEvent(event)) {
     return (
       <FinishEventMessage
-        event={event as ActionEvent<FinishAction>}
+        event={event}
+        replyText={replyText}
+        replyPartial={replyPartial}
         {...commonProps}
       />
     );
@@ -284,6 +296,7 @@ function EventMessageComponent({
         messageEvent,
         commonProps,
         isLastMessage,
+        canBranch,
       );
     }
 
@@ -291,7 +304,10 @@ function EventMessageComponent({
     return (
       <UserAssistantEventMessage
         event={messageEvent}
+        replyText={replyText}
+        replyPartial={replyPartial}
         suppressReasoning={suppressReasoning}
+        canBranch={canBranch}
         {...commonProps}
         isLastMessage={isLastMessage}
       />

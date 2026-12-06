@@ -23,204 +23,123 @@ async function disposable(api: APIRequestContext) {
   };
 }
 
-test("private preferences, profiles, secret values and retired MCP writes", async ({
+test("personal preferences, provider ownership and executor isolation", async ({
   request,
   playwright,
   baseURL,
 }) => {
   const other = await playwright.request.newContext({ baseURL });
   const owner = await disposable(request);
-  let outsider: Awaited<ReturnType<typeof disposable>> | undefined;
   const { headers } = owner;
-  const name = "qa-" + randomUUID().slice(0, 8);
-  const key = "qa-fixture-" + randomUUID();
-  const get = async (path: string) => {
-    const res = await request.get(path);
-    expect(res.status()).toBe(200);
-    return res.json();
-  };
-  const post = async (path: string, data?: unknown) => {
-    const res = await request.post(path, { headers, data });
-    expect([200, 201]).toContain(res.status());
-    return res.json();
-  };
+  let outsider: Awaited<ReturnType<typeof disposable>> | undefined;
+  const key = `test-only-${randomUUID()}`;
   try {
     outsider = await disposable(other);
-    await test.step("create, edit and remove a provider connection without serializing its key", async () => {
-      const path = "/api/llm/provider-connections";
-      const v = await post(path, { display_name: name, api_key: key });
-      expect(v.api_key_set).toBe(true);
-      expect(JSON.stringify(v).includes(key)).toBe(false);
-      expect((await get(path)).some((c: { id: string }) => c.id === v.id)).toBe(
-        true,
-      );
-      expect(
-        (await (await other.get(path)).json()).some(
-          (c: { id: string }) => c.id === v.id,
-        ),
-      ).toBe(false);
-      const edited = await request.patch(path + "/" + v.id, {
-        headers,
-        data: { display_name: name + " updated" },
-      });
-      expect(edited.status()).toBe(200);
-      const listed = await get(path);
-      expect(
-        listed.find((c: { id: string }) => c.id === v.id)?.display_name,
-      ).toBe(name + " updated");
-      expect(JSON.stringify(listed).includes(key)).toBe(false);
-      expect(
-        (await request.delete(path + "/" + v.id, { headers })).status(),
-      ).toBe(200);
-      expect((await get(path)).some((c: { id: string }) => c.id === v.id)).toBe(
-        false,
-      );
+    for (const path of [
+      "/api/executors",
+      "/api/execution-policy",
+      "/api/model-providers?scope=global",
+      "/api/model-routes?scope=global",
+    ]) {
+      expect((await request.get(path)).status()).toBe(403);
+    }
+    for (const path of [
+      "/api/profiles",
+      "/api/agent-profiles",
+      "/api/meta-profiles",
+      "/api/llm/provider-connections",
+      "/api/settings/secrets",
+      "/api/model-endpoints/status",
+    ]) {
+      expect((await request.get(path)).status()).toBe(404);
+    }
+    const fields = {
+      name: "QA provider",
+      protocol: (
+        await (await request.get("/api/model-routes?scope=personal")).json()
+      ).protocols[0],
+      base_url: "https://provider.example/v1",
+    };
+    const made = await request.post("/api/model-providers", {
+      headers,
+      data: { ...fields, scope: "personal", api_key: key },
     });
-
-    await test.step("LLM profile validation, activation, stable rename and delete", async () => {
-      const path = "/api/profiles/" + name,
-        renamed = name + "-new";
-      const llm = {
-        model: "openai/qa-profile-test",
-        base_url: "http://127.0.0.1:9/v1",
-        api_key: key,
-      };
-      await post(path, { llm });
-      const catalog = await get("/api/profiles");
-      expect(catalog.profiles).toEqual(expect.arrayContaining([expect.objectContaining({ name, model: llm.model })]));
-      expect(JSON.stringify(catalog).includes(key)).toBe(false);
-      expect((await get(path)).config.model).toBe(llm.model);
-      expect(JSON.stringify(await get(path)).includes(key)).toBe(false);
-      expect((await other.get(path)).status()).toBe(404);
+    expect(made.status()).toBe(201);
+    expect((await made.text()).includes(key)).toBe(false);
+    const provider = await made.json();
+    const path = `/api/model-providers/${provider.id}`;
+    expect(await (await other.get("/api/model-providers")).json()).toEqual([]);
+    expect(
+      (
+        await other.put(path, {
+          headers: outsider.headers,
+          data: { ...fields, name: "stranger", expected_revision: 1 },
+        })
+      ).status(),
+    ).toBe(404);
+    const edited = await request.put(path, {
+      headers,
+      data: { ...fields, name: "QA renamed", expected_revision: 1 },
+    });
+    expect(edited.status()).toBe(200);
+    expect((await edited.json()).revision).toBe(2);
+    const route = await request.post("/api/model-routes", {
+      headers,
+      data: { provider_id: provider.id, model: "fixture-model" },
+    });
+    expect(route.status()).toBe(201);
+    const routeId = (await route.json()).id;
+    expect(
+      (
+        await request.post(`/api/model-routes/${routeId}/activate`, {
+          headers,
+          data: { expected_revision: 1, expected_policy_revision: 1 },
+        })
+      ).status(),
+    ).toBe(409);
+    expect(
+      (
+        await request.delete(
+          `/api/model-routes/${routeId}?expected_revision=1`,
+          { headers },
+        )
+      ).status(),
+    ).toBe(204);
+    expect(
+      (
+        await request.delete(path + "?expected_revision=1", { headers })
+      ).status(),
+    ).toBe(409);
+    expect(
+      (
+        await request.delete(path + "?expected_revision=2", { headers })
+      ).status(),
+    ).toBe(204);
+    expect(
+      (
+        await request.patch("/api/settings", {
+          headers,
+          data: {
+            agent_settings_diff: { agent_context: { load_memory: true } },
+          },
+        })
+      ).status(),
+    ).toBe(200);
+    expect(
+      (await (await other.get("/api/settings")).json()).agent_settings
+        .agent_context.load_memory,
+    ).toBe(false);
+    for (const patch of [
+      { active_profile: "mine" },
+      { agent_settings_diff: { acp_server: "codex" } },
+      { agent_settings_diff: { mcp_config: {} } },
+    ]) {
       expect(
         (
-          await request.post(path + "/validate", { headers, data: {} })
+          await request.patch("/api/settings", { headers, data: patch })
         ).status(),
       ).toBe(422);
-      const validation = await post(path + "/validate", { llm });
-      expect(validation.valid).toBe(false);
-      expect(validation.error).toBeTruthy();
-      expect(JSON.stringify(validation).includes(key)).toBe(false);
-      expect((await post(path + "/activate")).name).toBe(name);
-      expect((await get("/api/settings")).active_profile).toBe(name);
-      await post(path + "/rename", { new_name: renamed });
-      expect((await request.get(path)).status()).toBe(404);
-      expect((await get("/api/profiles/" + renamed)).config.model).toBe(
-        llm.model,
-      );
-      expect((await get("/api/settings")).active_profile).toBe(renamed);
-      expect(
-        (
-          await request.delete("/api/profiles/" + renamed, { headers })
-        ).status(),
-      ).toBe(200);
-      expect((await request.get("/api/profiles/" + renamed)).status()).toBe(
-        404,
-      );
-    });
-
-    await test.step("materialize an agent profile, activate by ID, rename and remove", async () => {
-      const path = "/api/agent-profiles/" + name,
-        renamed = name + "-agent";
-      await post(path, { agent_kind: "acp", acp_server: "claude-code", name });
-      const { profile } = await get(path);
-      expect(profile.id).toBeTruthy();
-      expect(
-        (await get("/api/agent-profiles")).profiles.some(
-          (p: { name: string }) => p.name === name,
-        ),
-      ).toBe(true);
-      expect((await other.get(path)).status()).toBe(404);
-      const materialized = await post(path + "/materialize", {});
-      expect(materialized).toMatchObject({
-        agent_kind: "acp",
-        valid: true,
-        errors: [],
-      });
-      const activated = await post(
-        "/api/agent-profiles/" + profile.id + "/activate",
-      );
-      expect(activated.id).toBe(profile.id);
-      expect((await get("/api/settings")).active_agent_profile_id).toBe(
-        profile.id,
-      );
-      await post(path + "/rename", { new_name: renamed });
-      expect((await get("/api/agent-profiles/" + renamed)).profile.id).toBe(
-        profile.id,
-      );
-      expect(
-        (
-          await request.delete("/api/agent-profiles/" + renamed, { headers })
-        ).status(),
-      ).toBe(200);
-      expect((await get("/api/settings")).active_agent_profile_id).not.toBe(
-        profile.id,
-      );
-      expect(
-        (await request.get("/api/agent-profiles/" + renamed)).status(),
-      ).toBe(404);
-    });
-
-    await test.step("list, read, activate and remove the account's meta profile", async () => {
-      const path = "/api/meta-profiles/" + name;
-      await post(path, {
-        classifier_model: "qa-classifier",
-        classes: [{ description: "paperwork", model: "qa-model" }],
-      });
-      expect((await get(path)).config.classifier_model).toBe("qa-classifier");
-      expect(
-        (await get("/api/meta-profiles")).meta_profiles.some(
-          (p: { name: string }) => p.name === name,
-        ),
-      ).toBe(true);
-      expect((await other.get(path)).status()).toBe(404);
-      const { agent_settings } = await get("/api/settings");
-      const activation = await post(path + "/activate");
-      expect(activation.name).toBe(name);
-      const active = (await get("/api/meta-profiles")).active_meta_profile;
-      expect(activation.applied).toBe(agent_settings.agent_kind !== "acp");
-      expect(active).toBe(activation.applied ? name : null);
-      expect((await request.delete(path, { headers })).status()).toBe(200);
-      expect((await request.get(path)).status()).toBe(404);
-    });
-
-    await test.step("secret metadata omits values, owner lookup works and a different account cannot read them", async () => {
-      const list = "/api/settings/secrets",
-        secretName = "QA_PREFERENCE",
-        path = list + "/" + secretName;
-      expect((await request.get(path)).status()).toBe(404);
-      for (const [n, value] of [key, key + "-next"].entries()) {
-        const written = await request.put(list, {
-          headers,
-          data: { name: secretName, value, description: "Fixture " + n },
-        });
-        expect(written.status()).toBe(200);
-        expect((await written.text()).includes(value)).toBe(false);
-        const metadata = await get(list);
-        expect(
-          metadata.secrets.find((s: { name: string }) => s.name === secretName)
-            ?.description,
-        ).toBe("Fixture " + n);
-        expect(JSON.stringify(metadata).includes(value)).toBe(false);
-        const actual = await request.get(path);
-        expect(actual.status()).toBe(200);
-        expect((await actual.text()) === value).toBe(true);
-        expect((await other.get(path)).status()).toBe(404);
-      }
-      expect((await request.delete(path, { headers })).ok()).toBe(true);
-      expect((await request.get(path)).status()).toBe(404);
-    });
-
-    await test.step("legacy settings MCP mutations stay unavailable", async () => {
-      for (const method of ["POST", "PATCH", "DELETE"]) {
-        const resp = await request.fetch("/api/settings/mcp/" + name, {
-          method,
-          headers,
-          data: {},
-        });
-        expect(resp.status()).toBe(404);
-      }
-    });
+    }
   } finally {
     try {
       if (outsider)

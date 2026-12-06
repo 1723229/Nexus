@@ -4,12 +4,10 @@ import stat
 from pathlib import Path
 
 from src.modules.conversation.launch import (
-    PROJECT_MEMORY_TARGET,
     WORKSPACE,
     engine_request,
     launch_spec,
     prepare,
-    project_memory_dir,
     session_dirs,
 )
 from src.modules.gateway.keys import secret_key, session_key
@@ -208,82 +206,6 @@ def test_prepare_without_memory_makes_no_memory_directory(tmp_path):
     prepare(dirs)
 
     assert not dirs.memory_mount.exists()
-
-
-def test_a_projects_memory_sits_under_the_project_on_the_data_volume(tmp_path):
-    assert project_memory_dir(str(tmp_path), 12) == tmp_path / "projects" / "12" / "memory"
-    assert project_memory_dir(str(tmp_path), 12) != project_memory_dir(str(tmp_path), 13)
-
-
-def test_the_projects_memory_is_mounted_where_the_engine_reads_the_project_index(tmp_path):
-    dirs = session_dirs(str(tmp_path), CONVERSATION)
-    project = project_memory_dir(str(tmp_path), 12)
-
-    spec = launch_spec(
-        conversation_id=CONVERSATION, image="img:1", dirs=dirs, master_key=MASTER, key_generation=0, project_memory=project
-    )
-    mounts = [mount for mount in spec.mounts if mount.source == str(project)]
-
-    assert PROJECT_MEMORY_TARGET == f"{WORKSPACE}/.nexus/memory"
-    assert len(mounts) == 1
-    assert mounts[0].target == PROJECT_MEMORY_TARGET
-    assert not mounts[0].read_only
-    assert dirs.project_memory_mount == dirs.workspace / ".nexus" / "memory"
-
-
-def test_without_a_project_no_project_memory_is_mounted(tmp_path):
-    _, spec = _spec(tmp_path)
-
-    assert PROJECT_MEMORY_TARGET not in {mount.target for mount in spec.mounts}
-
-
-def test_the_projects_memory_leaves_the_other_mounts_as_they_were(tmp_path):
-    dirs = session_dirs(str(tmp_path), CONVERSATION)
-    _, without = _spec(tmp_path)
-    with_project = launch_spec(
-        conversation_id=CONVERSATION,
-        image="img:1",
-        dirs=dirs,
-        master_key=MASTER,
-        key_generation=0,
-        project_memory=project_memory_dir(str(tmp_path), 12),
-    )
-
-    assert set(without.mounts) < set(with_project.mounts)
-    assert with_project.environment == without.environment
-
-
-def test_the_user_and_the_project_memory_are_mounted_side_by_side(tmp_path):
-    dirs = session_dirs(str(tmp_path), CONVERSATION)
-    user = tmp_path / "users" / "7" / "memory"
-    project = project_memory_dir(str(tmp_path), 12)
-
-    spec = launch_spec(
-        conversation_id=CONVERSATION,
-        image="img:1",
-        dirs=dirs,
-        master_key=MASTER,
-        key_generation=0,
-        memory=user,
-        project_memory=project,
-    )
-
-    assert {(mount.source, mount.target) for mount in spec.mounts} >= {
-        (str(user), str(dirs.memory_mount)),
-        (str(project), PROJECT_MEMORY_TARGET),
-    }
-    assert len(spec.mounts) == 4
-
-
-def test_prepare_makes_the_projects_memory_and_every_parent_of_its_mount_point_writable(tmp_path):
-    dirs = session_dirs(str(tmp_path), CONVERSATION)
-    project = project_memory_dir(str(tmp_path), 12)
-
-    prepare(dirs, None, project)
-
-    for path in (project, dirs.workspace / ".nexus", dirs.project_memory_mount):
-        assert path.is_dir(), path
-        assert stat.S_IMODE(path.stat().st_mode) == 0o777, path
 
 
 def test_prepare_without_a_project_leaves_the_workspace_free_of_a_nexus_directory(tmp_path):

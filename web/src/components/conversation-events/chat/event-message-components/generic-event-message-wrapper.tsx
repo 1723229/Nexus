@@ -9,11 +9,7 @@ import { I18nKey } from "#/i18n/declaration";
 import { GenericEventMessage } from "../../../features/chat/generic-event-message";
 import { useStandaloneEventRowClass } from "../../../features/chat/is-in-event-group-context";
 import { getEventContent } from "../event-content-helpers/get-event-content";
-import {
-  getACPToolCallResult,
-  getObservationResult,
-  ObservationResultStatus,
-} from "../event-content-helpers/get-observation-result";
+import { getToolEventResult } from "../event-content-helpers/get-observation-result";
 import {
   isACPToolCallEvent,
   isObservationEvent,
@@ -36,6 +32,8 @@ import {
 import { useActiveConversation } from "#/hooks/query/use-active-conversation";
 import { toFilesTabPath } from "#/utils/path-utils";
 import { MarkdownRenderer } from "../../../features/markdown/markdown-renderer";
+import { getACPDisplayBlocks } from "../event-content-helpers/get-acp-tool-call-content";
+import { ACPToolAttachments } from "./acp-tool-attachments";
 
 interface GenericEventMessageWrapperProps {
   event: AgentEvent | SkillReadyEvent;
@@ -133,41 +131,45 @@ export function GenericEventMessageWrapper({
     );
   }
 
+  const acpTool =
+    !isSkillReadyEvent(event) && isACPToolCallEvent(event) ? event : null;
+  const acpBlocks = acpTool ? getACPDisplayBlocks(acpTool) : [];
   const htmlPaths =
-    !isSkillReadyEvent(event) &&
-    isACPToolCallEvent(event) &&
-    event.tool_kind === "edit" &&
-    event.status === "completed" &&
-    !event.is_error
-      ? (event.content ?? []).flatMap((block) =>
-          block.type === "diff" &&
-          typeof block.path === "string" &&
-          /\.html?$/i.test(block.path) &&
-          typeof (block.newText ?? block.new_text) === "string"
+    acpTool?.tool_kind === "edit" &&
+    acpTool.status === "completed" &&
+    !acpTool.is_error
+      ? acpBlocks.flatMap((block) =>
+          block.type === "diff" && /\.html?$/i.test(block.path)
             ? [block.path]
             : [],
         )
       : [];
 
-  // Determine success status
-  let success: ObservationResultStatus | undefined;
-  if (isSkillReadyEvent(event)) {
-    success = "success";
-  } else if (isObservationEvent(event)) {
-    success = getObservationResult(event);
-  } else if (isACPToolCallEvent(event)) {
-    success = getACPToolCallResult(event);
-  }
+  const success = isSkillReadyEvent(event)
+    ? "success"
+    : getToolEventResult(event);
 
   // Skill Ready events and invoke-skill tool observations both render the
   // expandable skill-knowledge list (with the skills icon); they differ only in
   // the header label.
   const skillKnowledge = getSkillKnowledge(event);
+  const attachments = acpBlocks.filter(
+    (block) => block.type !== "text" && block.type !== "diff",
+  );
   const stepDetails = skillKnowledge ? (
     <SkillReadyContentList
       items={skillKnowledge.items}
       titleKey={skillKnowledge.titleKey}
     />
+  ) : attachments.length ? (
+    <>
+      {typeof details === "string" ? (
+        <MarkdownRenderer>{details}</MarkdownRenderer>
+      ) : (
+        details
+      )}
+      <ACPToolAttachments attachments={attachments} />
+    </>
   ) : (
     details
   );

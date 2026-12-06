@@ -47,6 +47,20 @@ const getStepKind = (
   actionById: ReadonlyMap<string, ActionEvent>,
 ): StepKind => {
   if (isHookExecutionEvent(event)) return "hook";
+  if (isACPToolCallEvent(event)) {
+    switch (event.tool_kind) {
+      case "execute":
+        return "command";
+      case "read":
+        return "read";
+      case "edit":
+        return "edit";
+      case "search":
+        return "search";
+      default:
+        return "tool";
+    }
+  }
   if (isActionEvent(event)) {
     return kindFromName(
       event.action.kind,
@@ -81,7 +95,13 @@ export const getEventGroupSummaryParts = (
     const action = isObservationEvent(event)
       ? actionById.get(event.action_id ?? "")
       : event;
-    if (action && isActionEvent(action) && action.action.kind === "ThinkAction")
+    if (
+      (action &&
+        isActionEvent(action) &&
+        action.action.kind === "ThinkAction") ||
+      (isObservationEvent(event) &&
+        event.observation.kind === "ThinkObservation")
+    )
       return;
     const kind = getStepKind(event, actionById);
     counts.set(kind, (counts.get(kind) ?? 0) + 1);

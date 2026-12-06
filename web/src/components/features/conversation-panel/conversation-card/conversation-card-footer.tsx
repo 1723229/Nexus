@@ -4,18 +4,6 @@ import { cn } from "#/utils/utils";
 import { I18nKey } from "#/i18n/declaration";
 import { ExecutionStatus } from "#/types/agent-server/core/base/common";
 import { isExecutionPaused } from "#/utils/status";
-import {
-  type ACPModelOption,
-  getAcpProviderDisplayName,
-  labelForAcpModel,
-  resolveAcpProviderIcon,
-} from "#/constants/acp-providers";
-import { useRememberedAcpModels } from "#/hooks/use-remembered-acp-models";
-import { formatNativeModelName } from "#/utils/format-model-name";
-import {
-  AgentBrandIcon,
-  type AgentBrandIconKind,
-} from "#/components/shared/agent-brand-icon";
 import { getDisplayConversationTags } from "#/api/agent-server-adapter";
 import { ConversationTagChips } from "./conversation-tag-chips";
 import { CONVERSATION_CARD_META_CHIP_CLASSNAME } from "./conversation-card-meta-chip";
@@ -26,29 +14,7 @@ interface ConversationCardFooterProps {
   executionStatus?: ExecutionStatus | null;
   showTimestamp?: boolean;
   llmModel?: string | null;
-  /**
-   * Whether to render the agent/model chip. Wired to the conversation
-   * panel's "LLM model" toggle; gates the chip uniformly
-   * for both ACP and Nexus cards.
-   */
   showAgentChip?: boolean;
-  /**
-   * High-level kind of the conversation's agent. Drives the chip's icon:
-   * the Nexus logo for native conversations and the resolved ACP brand
-   * mark for ACP conversations. Defensive against stray ``acpServer``
-   * values reaching an Nexus card.
-   */
-  agentKind?: "nexus" | "acp" | null;
-  /**
-   * Registry key of the ACP CLI server (``"claude-code"`` / ``"codex"`` /
-   * ``"gemini-cli"`` / unknown / null). Resolved to a human display name
-   * via {@link getAcpProviderDisplayName}; unknown / null falls back to
-   * a generic "ACP" label so a Custom-command preset still produces a
-   * useful chip.
-   */
-  acpServer?: string | null;
-  /** The models this conversation's session reported. */
-  acpModels?: readonly ACPModelOption[] | null;
   /**
    * Server-side conversation tags (``AppConversation.tags``). Non-reserved
    * entries render as value-only chips so API-/automation-born
@@ -75,56 +41,13 @@ export function ConversationCardFooter({
   showTimestamp = true,
   llmModel,
   showAgentChip = false,
-  agentKind = null,
-  acpServer = null,
-  acpModels = null,
   tags = null,
   showTags = false,
   isArchived = false,
 }: ConversationCardFooterProps) {
   const { t } = useTranslation("nexus");
-  const rememberedModels = useRememberedAcpModels(acpServer);
 
   const isPaused = isExecutionPaused(executionStatus);
-
-  // Single inline chip per conversation: [brand mark] {model text}. Gated by
-  // the conversation panel's "LLM model" toggle and applied
-  // uniformly to both kinds — Nexus shows the logo + ``agent.llm.model``;
-  // ACP shows the provider brand mark + model resolved through PR 730's
-  // adapter chain, falling back to the provider display name when no model is
-  // available so the chip never collapses to icon-only.
-  let chip: {
-    kind: AgentBrandIconKind;
-    text: string;
-    tooltip: string;
-  } | null = null;
-  if (showAgentChip) {
-    if (agentKind === "acp") {
-      const providerName =
-        getAcpProviderDisplayName(acpServer) ??
-        t(I18nKey.CONVERSATION$ACP_AGENT_GENERIC);
-      // Prefer the label the agent gave the model over its raw ID, and the
-      // provider name when there's no model at all.
-      const modelLabel = labelForAcpModel(
-        llmModel,
-        acpModels?.length ? acpModels : rememberedModels,
-      );
-      const text = modelLabel ?? providerName;
-      chip = {
-        kind: resolveAcpProviderIcon(acpServer),
-        text,
-        tooltip: modelLabel ? `${providerName} · ${modelLabel}` : providerName,
-      };
-    } else if (llmModel) {
-      // Strip the routing prefix (e.g. "anthropic/claude-…" → "claude-…") for
-      // the chip text; keep the full routing string in the tooltip.
-      chip = {
-        kind: "nexus",
-        text: formatNativeModelName(llmModel) ?? llmModel,
-        tooltip: llmModel,
-      };
-    }
-  }
 
   // Match title text start: 18px status column + gap-2 (8px).
   const metadataIndentClass =
@@ -157,21 +80,14 @@ export function ConversationCardFooter({
           )}
         </div>
       </div>
-      {chip ? (
+      {showAgentChip && llmModel ? (
         <div className={metadataIndentClass}>
           <span
             data-testid="conversation-card-agent-chip"
             className={CONVERSATION_CARD_META_CHIP_CLASSNAME}
-            title={chip.tooltip}
+            title={llmModel}
           >
-            {/* Same line-height slot as tag chips; width flexes for the wider Nexus mark. */}
-            <span
-              className="inline-flex h-4 shrink-0 items-center justify-center [&_svg]:block"
-              aria-hidden
-            >
-              <AgentBrandIcon kind={chip.kind} size={12} />
-            </span>
-            <span className="truncate leading-4">{chip.text}</span>
+            <span className="truncate leading-4">{llmModel}</span>
           </span>
         </div>
       ) : null}

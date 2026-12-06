@@ -15,11 +15,10 @@ export function ReadAloudButton({
   const { t } = useTranslation("nexus");
   const { tts } = React.useContext(VoiceCapabilitiesContext);
   const player = React.useContext(ReadAloudContext);
-  if (tts === undefined || !player || !message.trim()) return null;
+  if (!tts || !player || !message.trim()) return null;
   const status = player.playback?.id === id ? player.playback.status : null;
-  const label = !tts
-    ? I18nKey.VOICE$TTS_DISABLED
-    : status === "playing"
+  const label =
+    status === "playing"
       ? I18nKey.VOICE$PAUSE
       : status === "paused"
         ? I18nKey.VOICE$RESUME
@@ -33,16 +32,16 @@ export function ReadAloudButton({
           ? Loader2
           : Volume2;
   return (
-    <div className="mt-1 flex items-center gap-1 text-muted">
+    <>
       <button
         type="button"
         data-testid="read-aloud"
         data-voice-active={status ? "" : undefined}
-        disabled={!tts || status === "loading"}
+        disabled={status === "loading"}
         aria-busy={status === "loading"}
         aria-label={t(label)}
         title={t(label)}
-        className={`${chatInputIconButtonClassName} size-8 disabled:cursor-not-allowed disabled:text-text-subtle`}
+        className={`${chatInputIconButtonClassName} size-8 [@media(pointer:coarse)]:size-11 disabled:cursor-wait`}
         onClick={() => {
           if (status === "playing") player.pause();
           else if (status === "paused") player.resume();
@@ -58,7 +57,7 @@ export function ReadAloudButton({
         <button
           type="button"
           data-testid="stop-read-aloud"
-          className={`${chatInputIconButtonClassName} size-8`}
+          className={`${chatInputIconButtonClassName} size-8 [@media(pointer:coarse)]:size-11`}
           aria-label={t(I18nKey.VOICE$STOP)}
           title={t(I18nKey.VOICE$STOP)}
           onClick={player.stop}
@@ -66,6 +65,6 @@ export function ReadAloudButton({
           <Square size={15} />
         </button>
       )}
-    </div>
+    </>
   );
 }

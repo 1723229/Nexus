@@ -1,17 +1,13 @@
 import type { ReactNode } from "react";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import userEvent from "@testing-library/user-event";
 import { NavigationProvider } from "#/context/navigation-context";
 import { MemoryRouter } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ActiveBackendProvider } from "#/contexts/active-backend-context";
 import { __resetActiveStoreForTests } from "#/api/backend-registry/active-store";
 
-import {
-  ExtensionsNavigation,
-  ExtensionsCompactNavigation,
-} from "#/components/features/skills/extensions-navigation";
+import { ExtensionsNavigationLinks } from "#/components/features/skills/extensions-navigation";
 
 vi.mock("react-i18next", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-i18next")>()),
@@ -61,114 +57,17 @@ describe("ExtensionsNavigation", () => {
     __resetActiveStoreForTests();
   });
 
-  it("renders the MCP item as a clickable link for non-ACP agents", () => {
-    renderExtensionsNavigation(<ExtensionsNavigation />);
-
-    const nav = screen.getByTestId("extensions-navbar-desktop");
-    const mcpItem = within(nav).getByTestId("sidebar-extensions-/mcp");
-    expect(mcpItem).not.toHaveAttribute("aria-disabled");
-    // `NavigationLink` renders as <a> with an href so direct URL
-    // navigation works.
-    expect(mcpItem.tagName).toBe("A");
-  });
-
-  it("keeps the MCP item clickable when ACP is active", () => {
-    // ACP agents now forward ``mcp_config`` to their subprocess at session
-    // creation, so the MCP page is meaningful under ACP too — it is no
-    // longer greyed out (unlike /settings and /settings/condenser, which
-    // stay inert for ACP).
-    renderExtensionsNavigation(<ExtensionsNavigation />);
-
-    const nav = screen.getByTestId("extensions-navbar-desktop");
-    const mcpItem = within(nav).getByTestId("sidebar-extensions-/mcp");
-    expect(mcpItem).not.toHaveAttribute("aria-disabled");
-    expect(mcpItem.tagName).toBe("A");
-  });
-
-  it("leaves the Skills item clickable", () => {
-    renderExtensionsNavigation(<ExtensionsNavigation />);
-
-    const nav = screen.getByTestId("extensions-navbar-desktop");
-    const skillsItem = within(nav).getByTestId("sidebar-extensions-/skills");
-    expect(skillsItem).not.toHaveAttribute("aria-disabled");
-    expect(skillsItem.tagName).toBe("A");
-  });
-
-  it("lists only MCP Servers and Skills, in that order", () => {
-    renderExtensionsNavigation(<ExtensionsNavigation />);
-
-    const nav = screen.getByTestId("extensions-navbar-desktop");
-    const navigationItems = within(nav).getAllByRole("link");
-
-    expect(navigationItems.map((item) => item.textContent)).toEqual([
-      "SETTINGS$MCP_TITLE",
-      "SKILLREG$TITLE",
-    ]);
-  });
-
-  describe("tablet section selector", () => {
-    const originalInnerWidth = window.innerWidth;
-    beforeEach(() => {
-      window.innerWidth = 820;
-    });
-    afterEach(() => {
-      window.innerWidth = originalInnerWidth;
-    });
-
-    it("opens every local section and navigates directly from MCP to Skills", async () => {
-      const user = userEvent.setup();
-      const navigate = vi.fn();
-      renderExtensionsNavigation(
-        <ExtensionsCompactNavigation />,
-        "/mcp",
-        navigate,
-      );
-
-      const trigger = screen.getByRole("button", {
-        name: "NAV$CUSTOMIZE: SETTINGS$MCP_TITLE",
-      });
-      await user.click(trigger);
-      const nav = screen.getByRole("navigation", { name: "NAV$CUSTOMIZE" });
-      expect(
-        within(nav)
-          .getAllByRole("link")
-          .map((link) => link.getAttribute("href")),
-      ).toEqual(["/mcp", "/skills"]);
-      expect(
-        within(nav).getByRole("link", { name: "SETTINGS$MCP_TITLE" }),
-      ).toHaveAttribute("aria-current", "page");
-      await user.click(
-        within(nav).getByRole("link", { name: "SKILLREG$TITLE" }),
-      );
-
-      expect(navigate).toHaveBeenCalledWith("/skills", { replace: false });
-      expect(trigger).toHaveAttribute("aria-expanded", "false");
-    });
-
-    it("supports keyboard opening, Escape focus return, and outside dismissal", async () => {
-      const user = userEvent.setup();
-      renderExtensionsNavigation(<ExtensionsCompactNavigation />);
-      const trigger = screen.getByRole("button");
-      trigger.focus();
-      await user.keyboard("{Enter}{Tab}");
-      expect(
-        screen.getByRole("link", { name: "SETTINGS$MCP_TITLE" }),
-      ).toHaveFocus();
-      await user.keyboard("{Escape}");
-      expect(trigger).toHaveFocus();
-      expect(trigger).toHaveAttribute("aria-expanded", "false");
-      await user.click(trigger);
-      await user.click(document.body);
-      expect(trigger).toHaveAttribute("aria-expanded", "false");
-    });
-
-    it.each([767, 1024])(
-      "leaves phone and desktop navigation unchanged at %i px",
-      (width) => {
-        window.innerWidth = width;
-        renderExtensionsNavigation(<ExtensionsCompactNavigation />);
-        expect(screen.queryByRole("button")).not.toBeInTheDocument();
-      },
+  it("exposes both tabs and only the active tab is a tab stop", () => {
+    renderExtensionsNavigation(<ExtensionsNavigationLinks />);
+    expect(
+      screen.getAllByRole("tab").map((link) => link.getAttribute("href")),
+    ).toEqual(["/customize", "/mcp"]);
+    expect(screen.getByRole("tab", { name: "SKILLREG$TITLE" })).toHaveAttribute(
+      "tabindex",
+      "-1",
     );
+    expect(
+      screen.getByRole("tab", { name: "SETTINGS$MCP_TITLE" }),
+    ).toHaveAttribute("aria-selected", "true");
   });
 });

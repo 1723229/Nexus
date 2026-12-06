@@ -12,8 +12,6 @@ const { create, send } = vi.hoisted(() => ({
 
 vi.mock("#/api/nexus-conversation/nexus-conversation.api", () => ({
   default: { create, send },
-  getPreferredAgent: () => "claude-code",
-  setPreferredAgent: vi.fn(),
 }));
 
 const wrapper = ({ children }: { children: React.ReactNode }) => {
@@ -51,6 +49,7 @@ describe("useCreateConversation session activity", () => {
     });
 
     expect(create).toHaveBeenCalledTimes(1);
+    expect(create.mock.calls[0][0]).not.toHaveProperty("agent");
     const sentId = create.mock.calls[0][0].conversationId as string;
     expect(sentId).toMatch(/^[0-9a-f-]{36}$/);
     expect(send).toHaveBeenCalledWith(sentId, "hello");

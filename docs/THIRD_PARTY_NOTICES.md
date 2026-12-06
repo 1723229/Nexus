@@ -48,3 +48,15 @@ not listed.
   sandboxes are started and stopped; no line of it was copied.
 - The scheduler in the OpenHands `automation` repository (MIT) was read for how due jobs are chosen and when
   a job is switched off; the code here was written for Postgres and this project's layers, not copied.
+
+## OpenDesign interface assets
+
+The following front-end components adapt OpenDesign revision `b393040189833387f68fdff2db84375fbf09f38f`. The Apache 2.0 license is distributed in `web/public/licenses/OpenDesign-Apache-2.0.txt`.
+
+- Skill directory, initials, detail reader and typography use `PluginsView.tsx`, `SkillDetailView.tsx` and `styles/home/plugin-marketplace-demo.css`. Nexus supplies registry versions, scope, attachments and draft editing.
+- The home composer, resource chips, send and stop states adapt `HomeHero.tsx`, `ChatComposer.tsx`, and the corresponding home and chat styles. The in-chat plan disclosure adapts `chat/ExecutionShell.tsx` and consumes Nexus ACP task events. The dot-matrix loader includes Nexus reduced-motion support.
+- The installed MCP list and template picker adapt `McpClientSection.tsx` and `styles/viewer/templates-plugins.css`. Authorization and publication use the Nexus API.
+- The sign-in illustration is the original `apps/web/public/onboarding/registration-invite-art.webp`, also used in `EntryShell.tsx`. Nexus serves a local copy from `web/public/onboarding`.
+- The shell and administrator controls follow `EntryNavRail.tsx` and `SettingsDialog.tsx`. Nexus supplies project membership, model and executor permissions, and provider validation.
+
+Albert Sans is distributed with its SIL Open Font License in `web/public/fonts`.

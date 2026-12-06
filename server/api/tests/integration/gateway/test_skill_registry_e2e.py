@@ -9,7 +9,7 @@ from sqlalchemy import func, select, update
 from src.modules.skill.models import Skill, SkillBinding, SkillFile, SkillVersion
 from src.modules.user.models import User
 
-PATH = "/api/skills-registry"
+PATH = "/api/skills"
 SCRIPT = b"#!/bin/sh\necho ran\n"
 FILE_ROW = {
     "path": "scripts/run.sh",

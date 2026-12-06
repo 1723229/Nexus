@@ -1,7 +1,6 @@
 import { AgentServerClient } from "@nexus/client/clients";
 import { getAgentServerClientOptions } from "../agent-server-client-options";
 
-export type ScheduleAgentKind = "claude-code" | "codex";
 export type ScheduleOverlap = "skip" | "allow";
 
 export type ScheduleRunStatus =
@@ -25,7 +24,6 @@ export interface Schedule {
   cron: string;
   timezone: string;
   prompt: string;
-  agent_kind: ScheduleAgentKind;
   project_id: number | null;
   overlap_policy: ScheduleOverlap;
   enabled: boolean;
@@ -43,7 +41,6 @@ export interface ScheduleInput {
   cron: string;
   timezone: string;
   prompt: string;
-  agent_kind: ScheduleAgentKind;
   overlap_policy: ScheduleOverlap;
   enabled?: boolean;
 }

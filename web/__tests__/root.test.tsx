@@ -14,6 +14,7 @@ const currentUser = vi.hoisted(() => ({
 }));
 
 vi.mock("#/hooks/query/use-current-user", () => ({
+  CURRENT_USER_QUERY_KEY: ["current-user"],
   useCurrentUser: () => ({
     ...currentUser.state,
     refetch: currentUser.refetch,

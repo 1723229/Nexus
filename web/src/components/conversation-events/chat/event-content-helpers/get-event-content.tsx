@@ -20,6 +20,7 @@ import { getActionContent } from "./get-action-content";
 import { getObservationContent } from "./get-observation-content";
 import {
   getACPToolCallContent,
+  getACPToolResource,
   getACPToolCallTitleKey,
   stripRedundantTitlePrefix,
 } from "./get-acp-tool-call-content";
@@ -357,18 +358,41 @@ export const getEventContent = (
       details = event.rejection_reason;
     }
   } else if (isACPToolCallEvent(event)) {
-    // ACP sub-agent tool calls reuse the same card shape as observations:
-    // title is "Running/Editing/Reading …" via a translation key that
-    // mirrors ACTION_MESSAGE$RUN etc.; details are markdown built from
-    // raw_input + raw_output the same way getTerminalObservationContent
-    // builds "Command: / Output:" blocks.
-    title = createTitleFromKey(getACPToolCallTitleKey(event), {
-      // Strip a redundant verb prefix the ACP server may have inlined
-      // (Claude Code emits ``"Read /path"`` for a read tool; combined
-      // with the ``"Reading <cmd>{{title}}</cmd>"`` template that lands
-      // as ``"Reading Read /path"``). See ``stripRedundantTitlePrefix``.
-      title: stripRedundantTitlePrefix(event),
-    });
+    const label = stripRedundantTitlePrefix(event);
+    const resource = getACPToolResource(event);
+    if (resource?.kind === "skill") {
+      title = (
+        <Trans
+          ns="nexus"
+          i18nKey={I18nKey.REPLY$SKILL_LOADED}
+          values={{ name: resource.name }}
+        />
+      );
+    } else if (resource?.kind === "mcp") {
+      const readFile = [
+        "read_file",
+        "read_text_file",
+        "read_media_file",
+      ].includes(resource.operation);
+      title = (
+        <>
+          {`MCP · ${resource.server} · `}
+          {readFile ? (
+            <Trans ns="nexus" i18nKey={I18nKey.REPLY$READ_FILE} />
+          ) : (
+            resource.operation.replaceAll("_", " ")
+          )}
+        </>
+      );
+    } else if (resource?.kind === "discovery") {
+      title = <Trans ns="nexus" i18nKey={I18nKey.RESOURCE$TOOL_DISCOVERY} />;
+    } else {
+      title = createTitleFromKey(getACPToolCallTitleKey(event), {
+        title: label,
+        command: label,
+        path: label,
+      });
+    }
     details = getACPToolCallContent(event);
   } else if (
     // Lenient fallback for action-like events that fail the strict isActionEvent() guard

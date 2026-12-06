@@ -8,8 +8,11 @@ conversation's directories, which is all a rebuild needs.
 
 import asyncio
 import hashlib
+import json
 import socket
 import time
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import docker
@@ -54,6 +57,9 @@ class DockerSandboxDriver:
         self._client = client
         self._network = network
         self._ports: dict[str, int] = {}
+        self._scan_lock = asyncio.Lock()
+        self._scan_key: tuple | None = None
+        self._scan_result: dict[str, dict] = {}
 
     def _exposure(self, port: int) -> dict[str, Any]:
         """How the container is reached: on a shared network by name, or on a loopback port of this host."""
@@ -73,6 +79,43 @@ class DockerSandboxDriver:
             self._client = docker.from_env()
 
         return self._client
+
+    def _scan_adapters(self, image: str, specs: dict[str, tuple], refresh: bool) -> dict[str, dict]:
+        docker_client = self._docker()
+        image_id = docker_client.images.get(image).id
+        cache_key = (image_id, tuple(sorted(specs.items())))
+        if not refresh and self._scan_key == cache_key:
+            return self._scan_result
+        script = Path(__file__).with_name("inspect_adapters.py").read_text(encoding="utf-8")
+        container = docker_client.containers.run(
+            image_id,
+            entrypoint=["python", "-I", "-c", script],
+            command=[json.dumps(specs)],
+            user="10001:10001",
+            detach=True,
+            read_only=True,
+            network_disabled=True,
+            cap_drop=["ALL"],
+            security_opt=["no-new-privileges"],
+            pids_limit=24,
+            mem_limit="96m",
+            nano_cpus=500_000_000,
+        )
+        try:
+            if container.wait(timeout=15)["StatusCode"] != 0:
+                raise RuntimeError("The sandbox image inventory failed.")
+            raw = container.logs(stdout=True, stderr=False, tail=1)
+            items = json.loads(raw)
+            checked = datetime.now(UTC).isoformat()
+            result = {name: {**items[name], "image_digest": image_id, "scanned_at": checked} for name in specs}
+        finally:
+            container.remove(force=True)
+        self._scan_key, self._scan_result = cache_key, result
+        return result
+
+    async def scan_adapters(self, image: str, specs: dict[str, tuple], *, refresh: bool = False) -> dict[str, dict]:
+        async with self._scan_lock:
+            return await asyncio.to_thread(self._scan_adapters, image, specs, refresh)
 
     def container_name(self, conversation_id: str) -> str:
         """A DNS-safe name unique to this deployment and conversation."""

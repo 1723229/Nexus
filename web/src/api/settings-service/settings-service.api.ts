@@ -13,7 +13,7 @@ import { withRetry } from "../with-retry";
  * Fields the agent-server stores under `misc_settings.app_preferences` (see
  * SDK `nexus.sdk.settings.AppPreferences`). Mirrored here as a flat
  * partial of Settings so the rest of the frontend can keep treating them as
- * top-level keys (`settings.language`, `settings.disabled_skills`, …).
+ * top-level keys (`settings.language`, `settings.git_user_name`, …).
  */
 export const APP_PREFERENCE_FIELDS = [
   "language",
@@ -21,13 +21,8 @@ export const APP_PREFERENCE_FIELDS = [
   "enable_sound_notifications",
   "git_user_name",
   "git_user_email",
-  "title_llm_profile",
-  "disabled_skills",
-  "enabled_skills",
-  "run_router_at_conversation_start",
   "workspace_file_discovery",
   "home_pinned_automations",
-  "default_profile_migrated",
 ] as const;
 
 export type AppPreferenceField = (typeof APP_PREFERENCE_FIELDS)[number];
@@ -111,15 +106,6 @@ const extractAppPreferences = (
   return { extracted, rest };
 };
 
-/**
- * Secret exposure mode for X-Expose-Secrets header.
- *
- * - undefined: Returns redacted secrets ("**********")
- * - "encrypted": Returns cipher-encrypted values (safe for frontend to round-trip)
- * - "plaintext": Returns raw secret values (backend use only!)
- */
-export type ExposeSecretsMode = "encrypted" | "plaintext" | undefined;
-
 const deepClone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
 const mergeRecords = (
@@ -129,35 +115,23 @@ const mergeRecords = (
 
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
-type SettingsExposureMode = "redacted" | "encrypted";
-
 interface SettingsCacheEntry {
   backendId: string;
   connectionRevision: number;
-  exposureMode: SettingsExposureMode;
   response: SettingsApiResponse;
   fetchedAt: number;
 }
 
-/**
- * Local settings are owned by a specific backend connection and exposure
- * mode. Keeping that identity in the cache prevents one backend (or its
- * encrypted conversation payload) from being reused for another.
- */
 const settingsCache = new Map<string, SettingsCacheEntry>();
 
-const getSettingsCacheKey = (
-  backendId: string,
-  connectionRevision: number,
-  exposureMode: SettingsExposureMode,
-) => JSON.stringify([backendId, connectionRevision, exposureMode]);
+const getSettingsCacheKey = (backendId: string, connectionRevision: number) =>
+  JSON.stringify([backendId, connectionRevision]);
 
 const readCachedSettings = (
   backendId: string,
   connectionRevision: number,
-  exposureMode: SettingsExposureMode,
 ): SettingsApiResponse | null => {
-  const key = getSettingsCacheKey(backendId, connectionRevision, exposureMode);
+  const key = getSettingsCacheKey(backendId, connectionRevision);
   const entry = settingsCache.get(key);
   if (!entry) return null;
 
@@ -172,7 +146,6 @@ const readCachedSettings = (
 const cacheSettings = (
   backendId: string,
   connectionRevision: number,
-  exposureMode: SettingsExposureMode,
   response: SettingsApiResponse,
 ) => {
   // A connection revision replaces every cached representation for the prior
@@ -186,16 +159,12 @@ const cacheSettings = (
     }
   });
 
-  settingsCache.set(
-    getSettingsCacheKey(backendId, connectionRevision, exposureMode),
-    {
-      backendId,
-      connectionRevision,
-      exposureMode,
-      response,
-      fetchedAt: Date.now(),
-    },
-  );
+  settingsCache.set(getSettingsCacheKey(backendId, connectionRevision), {
+    backendId,
+    connectionRevision,
+    response,
+    fetchedAt: Date.now(),
+  });
 };
 
 const clearCache = () => {
@@ -304,22 +273,11 @@ const syncDerivedSettings = (settings: Partial<Settings>): Settings => {
 };
 
 class SettingsService {
-  /**
-   * Fetch settings from the agent server API with retry logic.
-   *
-   * @param exposeSecrets - Controls how secrets are returned:
-   *   - undefined: Secrets are redacted ("**********") - safe for display
-   *   - "encrypted": Secrets are cipher-encrypted - safe for round-trip to start conversation
-   *   - "plaintext": Raw secrets - DO NOT USE from frontend
-   */
   static async fetchSettingsFromApi(
-    exposeSecrets?: ExposeSecretsMode,
     clientOptions: AgentServerClientOptions = getAgentServerClientOptions(),
   ): Promise<SettingsApiResponse> {
     return withRetry(() =>
-      new SettingsClient(clientOptions).getSettings({
-        exposeSecrets,
-      }),
+      new SettingsClient(clientOptions).getSettings(),
     ) as Promise<SettingsApiResponse>;
   }
 
@@ -330,71 +288,21 @@ class SettingsService {
   static async getSettings(): Promise<Settings> {
     const backend = getActiveBackend().backend;
     const connectionRevision = backend.connectionRevision ?? 0;
-    const cached = readCachedSettings(
-      backend.id,
-      connectionRevision,
-      "redacted",
-    );
+    const cached = readCachedSettings(backend.id, connectionRevision);
     if (cached) {
       return syncDerivedSettings(transformApiResponse(cached));
     }
 
     try {
       const clientOptions = getAgentServerClientOptions();
-      const response = await this.fetchSettingsFromApi(
-        undefined,
-        clientOptions,
-      );
-      cacheSettings(backend.id, connectionRevision, "redacted", response);
+      const response = await this.fetchSettingsFromApi(clientOptions);
+      cacheSettings(backend.id, connectionRevision, response);
       return syncDerivedSettings(transformApiResponse(response));
     } catch (error) {
       // If API fails, return defaults
       console.warn("Failed to fetch settings from API, using defaults:", error);
       return syncDerivedSettings({});
     }
-  }
-
-  /**
-   * Get settings with encrypted secrets for starting conversations.
-   * The encrypted secrets can be passed to the start conversation API
-   * with secrets_encrypted=true for server-side decryption.
-   *
-   * @throws Error if encrypted settings cannot be fetched - conversations
-   *   should not start with broken/redacted credentials.
-   */
-  static async getSettingsForConversation(): Promise<{
-    agentSettings: Record<string, SettingsValue>;
-    conversationSettings: Record<string, SettingsValue>;
-    secretsEncrypted: boolean;
-  }> {
-    const backend = getActiveBackend().backend;
-    const connectionRevision = backend.connectionRevision ?? 0;
-    const clientOptions = getAgentServerClientOptions();
-    const cached = readCachedSettings(
-      backend.id,
-      connectionRevision,
-      "encrypted",
-    );
-    if (cached) {
-      return {
-        agentSettings: cached.agent_settings,
-        conversationSettings: cached.conversation_settings,
-        secretsEncrypted: true,
-      };
-    }
-
-    // Fetch encrypted settings - this MUST succeed for conversations to work.
-    // Do not fall back to redacted settings as that would cause auth failures.
-    const response = await this.fetchSettingsFromApi(
-      "encrypted",
-      clientOptions,
-    );
-    cacheSettings(backend.id, connectionRevision, "encrypted", response);
-    return {
-      agentSettings: response.agent_settings,
-      conversationSettings: response.conversation_settings,
-      secretsEncrypted: true,
-    };
   }
 
   static async getSettingsSchema(): Promise<SettingsSchema> {
@@ -469,7 +377,7 @@ class SettingsService {
     settings: Partial<Settings> & Record<string, unknown>,
   ): Promise<boolean> {
     // Split app-level user-preference fields (language, git identity, sound
-    // notifications, analytics consent, disabled_skills) off and route them
+    // notifications, analytics consent) off and route them
     // through `misc_settings_diff.app_preferences`, where the agent-server
     // stores them under `PersistedSettings.misc_settings.app_preferences`.
     const { extracted: appPreferences, rest } = extractAppPreferences(

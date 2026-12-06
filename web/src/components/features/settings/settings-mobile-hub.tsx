@@ -21,7 +21,15 @@ export function SettingsMobileHub({ navigationItems }: SettingsMobileHubProps) {
       data-testid="settings-mobile-hub"
       className="flex flex-col gap-4 px-4 py-2 lg:hidden"
     >
-      <Typography.H2>{t(I18nKey.SETTINGS$TITLE)}</Typography.H2>
+      <Typography.H2>
+        {t(
+          navigationItems.some(
+            (entry) => entry.type === "item" && entry.item.adminOnly,
+          )
+            ? I18nKey.ACCOUNT$MANAGE
+            : I18nKey.ACCOUNT$PERSONAL,
+        )}
+      </Typography.H2>
       <nav className="flex flex-col gap-0.5">
         {navItems.map((renderedItem) => (
           <SidebarNavLink

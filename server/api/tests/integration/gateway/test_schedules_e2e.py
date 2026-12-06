@@ -42,7 +42,7 @@ async def test_a_created_task_shows_when_it_runs_next(live):
     assert made.status_code == 201, made.text[:300]
     body = made.json()
     assert body["enabled"] is True and body["last_run"] is None
-    assert body["next_run_at"] is not None and body["agent_kind"] == "claude-code"
+    assert body["next_run_at"] is not None and "agent_kind" not in body
     assert [item["id"] for item in listed.json()] == [body["id"]]
 
 
@@ -66,7 +66,7 @@ async def test_a_schedule_that_cannot_be_used_is_refused_and_changes_nothing(liv
         await owner.post(PATH, json=_job(timezone="Mars/Olympus")),
         await owner.post(PATH, json=_job(name="")),
         await owner.post(PATH, json=_job(prompt="")),
-        await owner.post(PATH, json=_job(agent_kind="gemini")),
+        await owner.post(PATH, json=_job(agent_kind="codex")),
         await owner.post(PATH, json=_job(project_id=0)),
     ]
 

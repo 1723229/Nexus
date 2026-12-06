@@ -149,7 +149,8 @@ describe("active conversation title freshness", () => {
     const conversation = {
       ...makeConversation(CONVERSATION_ID),
       created_at: new Date().toISOString(),
-      title: "Conversation conv-",
+      title: "Explain the startup flow",
+      fallback_title: "Explain the startup flow",
       execution_status: ExecutionStatus.FINISHED,
     };
     const fetchConversation = vi.mocked(
@@ -157,7 +158,9 @@ describe("active conversation title freshness", () => {
     );
     fetchConversation
       .mockResolvedValueOnce([conversation])
-      .mockResolvedValue([{ ...conversation, title: "Startup explained" }]);
+      .mockResolvedValue([
+        { ...conversation, title: "Startup explained", fallback_title: null },
+      ]);
     const { result } = renderHook(
       () => ({
         conversation: useActiveConversation(),
@@ -166,7 +169,9 @@ describe("active conversation title freshness", () => {
       { wrapper: makeWrapper(CONVERSATION_ID) },
     );
     await act(async () => vi.advanceTimersByTimeAsync(10));
-    expect(result.current.conversation.data?.title).toBe("Conversation conv-");
+    expect(result.current.conversation.data?.title).toBe(
+      "Explain the startup flow",
+    );
     expect(fetchConversation).toHaveBeenCalledTimes(1);
     await act(async () => vi.advanceTimersByTimeAsync(3100));
     expect(result.current.conversation.data?.title).toBe("Startup explained");
@@ -184,7 +189,7 @@ describe("active conversation title freshness", () => {
     const conversation = {
       ...makeConversation(CONVERSATION_ID),
       created_at: new Date(Date.now() - 55000).toISOString(),
-      title: "Conversation conv-",
+      title: null,
       execution_status: ExecutionStatus.FINISHED,
     };
     const fetchConversation = vi.mocked(

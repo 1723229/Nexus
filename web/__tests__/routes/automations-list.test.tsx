@@ -64,7 +64,6 @@ const schedule = (over: Record<string, unknown> = {}) => ({
   cron: "0 9 * * *",
   timezone: "Asia/Shanghai",
   prompt: "Summarize the news",
-  agent_kind: "claude-code",
   project_id: null,
   overlap_policy: "skip",
   enabled: true,
@@ -217,7 +216,6 @@ describe("the scheduled tasks page against the API", () => {
       cron: "30 8 * * 1-5",
       timezone: "Asia/Shanghai",
       prompt: "Weekly report",
-      agent_kind: "claude-code",
       overlap_policy: "skip",
     });
   });

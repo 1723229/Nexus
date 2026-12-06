@@ -185,7 +185,6 @@ test("edit, pause, re-enable, run and delete an automation, including an unsucce
       await id("schedule-timezone").fill("Asia/Shanghai");
       await id("schedule-prompt").fill(`Reply exactly ${marker}`);
       for (const [field, key] of [
-        ["schedule-agent", "codex"],
         ["schedule-overlap", "allow"],
       ]) {
         await id(field).click();
@@ -198,7 +197,6 @@ test("edit, pause, re-enable, run and delete an automation, including an unsucce
           name: name + " revised",
           cron: "12 10 2 7 *",
           timezone: "Asia/Shanghai",
-          agent_kind: "codex",
           overlap_policy: "allow",
           prompt: `Reply exactly ${marker}`,
         });
@@ -298,7 +296,6 @@ test("edit, pause, re-enable, run and delete an automation, including an unsucce
       await expect(id(`schedule-run-open-${badRun}`)).toHaveCount(0);
     });
     await id("schedule-detail-close").click();
-    await card(job).click();
     await test.step("open the actual worker-generated conversation", async () => {
       await expect
         .poll(async () => (await run(job, okRun))?.status, {
@@ -309,6 +306,8 @@ test("edit, pause, re-enable, run and delete an automation, including an unsucce
       const cid = (await run(job, okRun))?.conversation_id;
       expect(cid).toBeTruthy();
       conversations.add(cid!);
+      await card(job).getByRole("heading").click();
+      await expect(id("schedule-detail")).toBeVisible();
       await id(`schedule-run-open-${okRun}`).click();
       await expect(page).toHaveURL(new RegExp(cid!));
       await expect(

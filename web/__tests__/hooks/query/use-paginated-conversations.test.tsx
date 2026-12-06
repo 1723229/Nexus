@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import React from "react";
-import { act, renderHook } from "@testing-library/react";
+import { useConversationProjectFilter } from "#/stores/conversation-project-filter-store";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import AgentServerConversationService from "#/api/conversation-service/agent-server-conversation-service.api";
 import { NavigationProvider } from "#/context/navigation-context";
@@ -64,7 +65,40 @@ describe("usePaginatedConversations — interval polling", () => {
   });
 
   afterEach(() => {
+    useConversationProjectFilter.getState().select(null);
     vi.useRealTimers();
+  });
+
+  it("starts each project at the first page and keeps its own continuation", async () => {
+    vi.useRealTimers();
+    const search = vi.mocked(
+      AgentServerConversationService.searchConversations,
+    );
+    search.mockImplementation(async (_limit, cursor, project) => ({
+      items: [],
+      next_page_id: cursor ? null : `more-${project ?? "all"}`,
+    }));
+    const { result } = renderHook(() => usePaginatedConversations(), {
+      wrapper: createWrapper("/"),
+    });
+    await waitFor(() =>
+      expect(result.current.data?.pageParams).toEqual([undefined]),
+    );
+    await act(async () => {
+      await result.current.fetchNextPage();
+    });
+    act(() => useConversationProjectFilter.getState().select(42));
+    await waitFor(() =>
+      expect(result.current.data?.pageParams).toEqual([undefined]),
+    );
+    await act(async () => {
+      await result.current.fetchNextPage();
+    });
+    expect(search).toHaveBeenCalledWith(20, "more-all", null);
+    expect(search).toHaveBeenCalledWith(20, undefined, 42);
+    expect(search).toHaveBeenCalledWith(20, "more-42", 42);
+    act(() => useConversationProjectFilter.getState().select(null));
+    expect(result.current.data?.pageParams).toEqual([undefined, "more-all"]);
   });
 
   it("fetches once but does not interval-poll while an automations route is open", async () => {

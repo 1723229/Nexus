@@ -57,6 +57,7 @@ beforeEach(() => {
   routeId = id;
 });
 afterEach(() => {
+  vi.useRealTimers();
   client.clear();
   setRegisteredBackends([]);
 });
@@ -108,10 +109,9 @@ it("ends the shimmer at the shared deadline even if the server stops responding"
   const { result } = renderHook(() => useConversationDisplayTitleState()(id), {
     wrapper,
   });
-  expect(result.current).toEqual({ title: "SIDEBAR$NEW_CHAT", pending: true });
+  expect(result.current).toEqual({ title: prompt, pending: true });
   act(() => vi.advanceTimersByTime(1001));
   expect(result.current).toEqual({ title: prompt, pending: false });
-  vi.useRealTimers();
 });
 
 it("shows a manual rename immediately and restores both titles if saving fails", async () => {

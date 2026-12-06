@@ -21,7 +21,7 @@ def clean_path(path: str) -> str:
         raise InvalidSkillPathError()
 
     for segment in path.split("/"):
-        if segment in ("", ".", "..") or len(segment) > SEGMENT_MAX or not SEGMENT.match(segment):
+        if segment.casefold() in ("", ".", "..", ".nexus-complete") or len(segment) > SEGMENT_MAX or not SEGMENT.match(segment):
             raise InvalidSkillPathError()
 
     return path

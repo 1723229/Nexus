@@ -1,0 +1,266 @@
+/* Adapted from OpenDesign's home/home-hero.css and ChatComposer. */
+[data-theme="light"] {
+  --composer-frame: #ededed;
+  --composer-paper: #fff;
+  --composer-tool: #f9f9f9;
+  --composer-skill-ink: #087a15;
+  --composer-skill-fill: #effdeb;
+  --composer-mcp-ink: #18529a;
+  --composer-mcp-fill: #edf5ff;
+}
+[data-theme="light"] .homeScreen {
+  background: #fbfaf9;
+}
+.home {
+  display: flex;
+  justify-content: center;
+  padding: clamp(48px, 17.6vh, 179px) 0 40px;
+}
+.homeColumn {
+  width: min(100%, 820px);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.homeHeading {
+  text-align: center;
+  margin: 0 0 15px;
+}
+.homeHeading h1 {
+  margin: 0 0 7px;
+  font-size: clamp(26px, 4vw, 32px);
+  font-weight: 650;
+  line-height: 1.24;
+  letter-spacing: -0.02em;
+  color: var(--nx-contrast);
+}
+.homeHeading p {
+  max-width: 42rem;
+  margin-inline: auto;
+  color: var(--nx-muted);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.frame {
+  position: relative;
+  width: 100%;
+  padding: 4px 4px 8px;
+  border-radius: 20px;
+  background: var(--composer-frame, var(--nx-surface-raised));
+}
+.home .frame {
+  padding-bottom: 16px;
+}
+.surface {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 15px;
+  border-radius: 16px;
+  border: 1px solid transparent;
+  background: var(--composer-paper, var(--nx-surface));
+}
+.home .surface {
+  min-height: 166px;
+}
+.home .surface > :last-child {
+  margin-top: auto;
+}
+.home :global(.chat-input):not(:empty) {
+  font-weight: 550;
+}
+.surface:focus-within::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  background: radial-gradient(
+    145px 62px at 9% 0%,
+    #00ff08,
+    #00ecf0 52%,
+    transparent
+  );
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+}
+.surface :global(.chat-input) {
+  font-size: 15px;
+  line-height: 1.5;
+}
+.surface :global(.chat-input):empty::before {
+  font-size: inherit;
+  line-height: inherit;
+}
+.resources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+}
+.resourceChip {
+  --chip-ink: var(--composer-skill-ink, #8bf09a);
+  --chip-fill: var(--composer-skill-fill, #16371e);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-height: 27px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  color: var(--chip-ink);
+  background: var(--chip-fill);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.resourceChip[data-kind="mcp"] {
+  --chip-ink: var(--composer-mcp-ink, #a4caff);
+  --chip-fill: var(--composer-mcp-fill, #182e4d);
+}
+.resourceChip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.resourceChip svg {
+  flex-shrink: 0;
+}
+.chipRemoveIcon,
+.resourceChip:is(:hover, :focus-visible) .chipKindIcon {
+  display: none;
+}
+.resourceChip:is(:hover, :focus-visible) .chipRemoveIcon {
+  display: block;
+}
+.send,
+.tool {
+  display: inline-flex;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    transform 120ms ease;
+}
+.tool {
+  border-radius: 50%;
+  background: var(--composer-tool, var(--nx-surface-raised));
+  color: var(--nx-muted);
+}
+.tool:hover {
+  background: var(--nx-interactive-hover);
+  color: var(--nx-contrast);
+}
+.send {
+  width: 32px;
+  height: 32px;
+  background: #202020;
+  color: #00ff08;
+  border-radius: 15px;
+}
+.home .send {
+  width: 36px;
+  height: 36px;
+}
+.send > svg {
+  width: 100%;
+  height: 100%;
+}
+.send:hover:enabled {
+  background: #303030;
+}
+.send:active:enabled {
+  transform: scale(0.94);
+}
+.send:disabled,
+.tool:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+.stop {
+  color: #fff;
+}
+@media (pointer: coarse) {
+  .send,
+  .home .send {
+    width: 44px;
+    height: 44px;
+  }
+}
+.picker {
+  position: absolute;
+  z-index: 25;
+  bottom: calc(100% + 8px);
+  inset-inline-start: 0;
+  width: min(calc(100vw - 64px), 340px);
+  max-height: min(40vh, 340px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--composer-paper, var(--nx-surface-raised));
+  color: var(--nx-foreground);
+  border: 1px solid var(--nx-border-subtle);
+  border-radius: 14px;
+  padding: 7px;
+  box-shadow: 0 10px 32px #0002;
+  font-size: 13px;
+}
+.picker header,
+.picker > button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+}
+.picker header {
+  justify-content: space-between;
+}
+.picker button {
+  cursor: pointer;
+}
+.picker > button {
+  width: 100%;
+  text-align: start;
+  border-radius: 7px;
+}
+.picker p {
+  padding: 8px;
+}
+.picker > button:is(:hover, :focus-visible) {
+  background: var(--nx-interactive-hover);
+}
+.picker > button span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.picker svg {
+  flex-shrink: 0;
+}
+@media (max-width: 640px) {
+  .home {
+    padding-top: clamp(32px, 8dvh, 80px);
+  }
+  .surface {
+    padding: 12px;
+  }
+  .surface :global(.chat-input) {
+    font-size: 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tool,
+  .send {
+    transition: none;
+  }
+}

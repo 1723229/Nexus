@@ -4,7 +4,7 @@ import { useLlmConfigured } from "./use-llm-configured";
 
 const status = vi.hoisted(() => ({
   value: { data: undefined, isLoading: false, isError: false } as {
-    data: { source: string }[] | undefined;
+    data: { source: string; model: string | null } | undefined;
     isLoading: boolean;
     isError: boolean;
   },
@@ -34,9 +34,9 @@ describe("useLlmConfigured", () => {
     );
   });
 
-  it("is not configured when no agent has a key", () => {
+  it("is not configured without an effective route", () => {
     status.value = {
-      data: [{ source: "none" }, { source: "none" }],
+      data: { source: "none", model: null },
       isLoading: false,
       isError: false,
     };
@@ -46,11 +46,11 @@ describe("useLlmConfigured", () => {
     });
   });
 
-  it.each(["personal", "default"])(
-    "is configured when one agent runs on a %s key",
+  it.each(["personal", "global"])(
+    "is configured with an effective %s route",
     (source) => {
       status.value = {
-        data: [{ source: "none" }, { source }],
+        data: { source, model: "ready" },
         isLoading: false,
         isError: false,
       };

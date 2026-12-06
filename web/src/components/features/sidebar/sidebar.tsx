@@ -200,16 +200,11 @@ export function Sidebar() {
   const showCollapsedExpandButton =
     collapsed && collapsedRailHovered && !suppressCollapsedExpandRef.current;
 
-  const isExtensionsActive =
-    currentPath.startsWith("/skills") || currentPath === "/mcp";
-
   const railBodyProps = {
     collapseToggleLabel,
     onCollapse: handleCollapse,
     onExpand: () => setCollapsed(false),
     showCollapsedExpandButton,
-    isExtensionsActive,
-    currentPath,
   };
 
   return (
@@ -229,13 +224,12 @@ export function Sidebar() {
           setCollapsedRailHovered(false);
         }}
         className={cn(
-          "max-md:hidden relative flex bg-canvas-base flex-col min-h-0 sidebar-text-scale",
+          "max-md:hidden relative flex flex-col min-h-0 sidebar-text-scale",
           !isResizingSidebar && "transition-sidebar-width duration-200",
-          "md:border-r md:border-border md:h-full",
+          "md:h-full",
           collapsed
             ? "md:w-15 md:min-w-15 md:px-2.5"
-            : "md:sidebar-expanded-width pb-2 md:pl-2.5 md:pr-0",
-          currentPath === "/" && "md:pb-3",
+            : "md:sidebar-expanded-width md:px-3",
         )}
         style={
           {

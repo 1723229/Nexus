@@ -12,4 +12,10 @@ export const settingsLikeMainScrollClassName =
 
 /** Same scroll shell as {@link settingsLikeMainScrollClassName} but desktop top padding comes from the outer `lg:pt-8` wrapper ({@link SettingsLayout}). */
 export const settingsLayoutMainScrollClassName =
-  "flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] custom-scrollbar-always px-4 pt-8 pb-12 lg:px-0 lg:pt-0 lg:pr-3.5";
+  "flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] custom-scrollbar-always px-5 pt-4 pb-12 lg:pl-0 lg:pt-0 lg:pr-8";
+
+export const workspacePageClassName =
+  "mx-auto flex min-w-0 w-full max-w-280 flex-col gap-7 px-5 py-6 sm:px-8 lg:px-12 lg:py-10";
+
+export const workspacePageTitleClassName =
+  "text-3xl font-bold leading-tight tracking-tight text-foreground lg:text-4xl";

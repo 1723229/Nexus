@@ -1,7 +1,12 @@
-@import url("https://fonts.googleapis.com/css2?family=Outfit:wght@100..900&display=swap");
-@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,100;0,200;0,300;0,400;0,500;0,600;0,700;1,100;1,200;1,300;1,400;1,500;1,600;1,700&family=Outfit:wght@100..900&display=swap");
-
 @import "./themes/color-theme/definitions/paper/newsreader.css";
+
+@font-face {
+  font-family: "Albert Sans";
+  src: url("/fonts/AlbertSans-VariableFont_wght.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
 
 :root {
   --nx-bg-dark: var(--cool-grey-950);
@@ -48,13 +53,29 @@
 }
 
 .app-shell-safe-area {
+  background-color: var(--nx-bg-workspace);
   padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
     env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
 }
 
+@media (min-width: 768px) {
+  .app-shell-safe-area {
+    padding-top: max(12px, env(safe-area-inset-top));
+    padding-right: max(12px, env(safe-area-inset-right));
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+  .app-content-canvas {
+    overflow: clip;
+    border-radius: 16px;
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--nx-contrast) 7%, transparent),
+      0 2px 8px color-mix(in srgb, var(--nx-contrast) 4%, transparent);
+  }
+}
+
 .mobile-sidebar-drawer-safe-area {
-  padding-top: env(safe-area-inset-top, 0px);
-  padding-right: env(safe-area-inset-right, 0px);
+  padding-top: max(12px, env(safe-area-inset-top));
+  padding-right: max(12px, env(safe-area-inset-right));
   padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 0.5rem);
   padding-left: calc(env(safe-area-inset-left, 0px) + 0.625rem);
 }
@@ -67,9 +88,7 @@ body {
   margin: 0;
   background-color: var(--nx-color-base);
   font-family:
-    -apple-system, "SF Pro", BlinkMacSystemFont, "Segoe UI", "Roboto", "Oxygen",
-    "Ubuntu", "Cantarell", "Fira Sans", "Droid Sans", "Helvetica Neue",
-    sans-serif;
+    "Albert Sans", system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -176,4 +195,52 @@ code {
 
 .environment-switch-overlay > div {
   animation: environment-switch-overlay-fade 980ms ease-in-out forwards;
+}
+
+/* The desktop composition follows OpenDesign's company sign-in layout. */
+.login-layout {
+  display: grid;
+  min-height: 100dvh;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.login-column {
+  position: relative;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  padding: 76px clamp(24px, 5vw, 64px);
+}
+.login-wordmark {
+  position: absolute;
+  top: 24px;
+  left: clamp(24px, 5vw, 80px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.05em;
+}
+.login-art {
+  position: relative;
+  margin: 8px 8px 8px 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 8px;
+}
+.login-art img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+@media (max-width: 1136px) {
+  .login-layout {
+    grid-template-columns: 1fr;
+  }
+  .login-art {
+    display: none;
+  }
 }

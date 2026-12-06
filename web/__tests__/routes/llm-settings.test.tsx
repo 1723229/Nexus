@@ -45,19 +45,23 @@ interface Seen {
 let server: http.Server;
 let origin = "";
 let seen: Seen[] = [];
-let status: unknown[] = [];
-
-const adapter = (over: Record<string, unknown> = {}) => ({
-  agent_kind: "claude-code",
-  source: "none",
-  base_url: null,
-  model: null,
-  models: [],
-  subscription: false,
-  unreadable: false,
-  ...over,
-});
-
+let provider = {
+  id: 1,
+  scope: "personal",
+  name: "Local relay",
+  base_url: "https://models.example",
+  protocol: "openai-responses",
+  revision: 3,
+  has_api_key: true,
+};
+let route = {
+  id: 2,
+  provider_id: 1,
+  model: "demo",
+  revision: 4,
+  verified: false,
+  active: false,
+};
 beforeAll(async () => {
   server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
@@ -77,15 +81,28 @@ beforeAll(async () => {
         send(200, { authenticated: true, user: { id: 1, username: "ada" } });
       } else if (url === "/api/v1/auth/csrf/refresh") {
         send(200, { csrf_token: "t" });
-      } else if (url === "/api/model-endpoints/status") {
-        send(200, status);
-      } else if (
-        url.includes("ANTHROPIC_BASE_URL") &&
-        req.method === "DELETE"
-      ) {
-        send(404, { detail: "not found" });
-      } else if (req.method === "DELETE") {
-        send(200, {});
+      } else if (url === "/api/model-providers?scope=personal") {
+        send(200, [provider]);
+      } else if (url === "/api/model-routes?scope=personal") {
+        send(200, {
+          policy_revision: 5,
+          protocols: ["openai-responses"],
+          items: [route],
+        });
+      } else if (url === "/api/model-routes/effective") {
+        send(200, {
+          source: route.active ? "personal" : "global",
+          model: route.active ? "demo" : "platform",
+        });
+      } else if (url === "/api/model-routes/2/probe") {
+        route = { ...route, verified: true };
+        send(200, route);
+      } else if (url === "/api/model-routes/2/activate") {
+        route = { ...route, active: true };
+        send(200, route);
+      } else if (url === "/api/model-providers/1" && req.method === "PUT") {
+        provider = { ...provider, name: "Edited" };
+        send(200, provider);
       } else {
         send(200, {});
       }
@@ -110,7 +127,8 @@ beforeEach(() => {
     mswHttp.all("*/api/settings/*", () => passthrough()),
   );
   seen = [];
-  status = [adapter(), adapter({ agent_kind: "codex" })];
+  route = { ...route, verified: false, active: false };
+  provider = { ...provider, name: "Local relay" };
   clearCsrfToken();
   window.localStorage.clear();
   __resetActiveStoreForTests();
@@ -146,168 +164,40 @@ const writes = () =>
     (entry) => entry.method !== "GET" && !entry.url.includes("/auth/"),
   );
 
-describe("the model page against the API", () => {
-  it("says for each agent whether it runs on the account's own key, the platform's default or nothing", async () => {
-    status = [
-      adapter({
-        source: "personal",
-        model: "mine",
-        base_url: "https://a.test",
-      }),
-      adapter({
-        agent_kind: "codex",
-        source: "default",
-        model: "platform",
-        models: ["platform", "other"],
-      }),
-    ];
+describe("personal model settings against HTTP", () => {
+  it("shows fallback and gates activation on a successful test", async () => {
     renderPage();
-
-    expect(
-      (await screen.findByTestId("model-source-claude-code")).dataset.source,
-    ).toBe("personal");
-    expect(screen.getByTestId("model-source-codex").dataset.source).toBe(
-      "default",
-    );
-    expect(screen.getByTestId("model-current-claude-code").textContent).toBe(
-      "MODELPAGE$MODEL_IS",
-    );
-  });
-
-  it("tells somebody with no key at all, and cannot save without one", async () => {
-    renderPage();
-
-    expect(
-      (await screen.findByTestId("model-source-claude-code")).dataset.source,
-    ).toBe("none");
-    expect(
-      (screen.getByTestId("model-save-claude-code") as HTMLButtonElement)
-        .disabled,
-    ).toBe(true);
-    expect(
-      screen.queryByTestId("model-remove-claude-code"),
-    ).not.toBeInTheDocument();
-  });
-
-  it("saves a new key, endpoint and model as the account's own", async () => {
-    renderPage();
-    await screen.findByTestId("model-card-claude-code");
-
-    fireEvent.change(screen.getByTestId("model-key-claude-code"), {
-      target: { value: "sk-mine" },
-    });
-    fireEvent.change(screen.getByTestId("model-endpoint-claude-code"), {
-      target: { value: "https://mine.test/anthropic" },
-    });
-    fireEvent.change(screen.getByTestId("model-name-claude-code"), {
-      target: { value: "my-model" },
-    });
-    fireEvent.click(screen.getByTestId("model-save-claude-code"));
-
-    await waitFor(() => expect(writes()).toHaveLength(3));
-    expect(writes().map((entry) => [entry.method, entry.url])).toEqual([
-      ["PUT", "/api/settings/secrets"],
-      ["PUT", "/api/settings/secrets"],
-      ["PATCH", "/api/settings"],
-    ]);
-    expect(JSON.parse(writes()[0].body)).toEqual({
-      name: "ANTHROPIC_API_KEY",
-      value: "sk-mine",
-    });
-    expect(JSON.parse(writes()[1].body)).toEqual({
-      name: "ANTHROPIC_BASE_URL",
-      value: "https://mine.test/anthropic",
-    });
-    expect(JSON.parse(writes()[2].body)).toEqual({
-      misc_settings_diff: { model_by_agent: { "claude-code": "my-model" } },
-    });
-  });
-
-  it("uses the codex secret names for codex, and leaves an empty endpoint out", async () => {
-    renderPage();
-    await screen.findByTestId("model-card-codex");
-
-    fireEvent.change(screen.getByTestId("model-key-codex"), {
-      target: { value: "sk-codex" },
-    });
-    fireEvent.click(screen.getByTestId("model-save-codex"));
-
-    await waitFor(() => expect(writes().length).toBeGreaterThanOrEqual(2));
-    expect(JSON.parse(writes()[0].body).name).toBe("OPENAI_API_KEY");
-    expect(
-      writes().some((entry) => entry.url.includes("OPENAI_BASE_URL")),
-    ).toBe(true);
-  });
-
-  it("changes only the model of an account that already has a key, without asking for the key again", async () => {
-    status = [
-      adapter({ source: "personal", model: "old", base_url: "https://a.test" }),
-      adapter({ agent_kind: "codex" }),
-    ];
-    renderPage();
-    await screen.findByTestId("model-card-claude-code");
-
-    fireEvent.change(screen.getByTestId("model-name-claude-code"), {
-      target: { value: "new" },
-    });
-    fireEvent.click(screen.getByTestId("model-save-claude-code"));
-
-    await waitFor(() => expect(writes()).toHaveLength(1));
-    expect(writes()[0].method).toBe("PATCH");
-    expect(JSON.parse(writes()[0].body)).toEqual({
-      misc_settings_diff: { model_by_agent: { "claude-code": "new" } },
-    });
-  });
-
-  it("clears a model by saving it empty", async () => {
-    status = [
-      adapter({ source: "personal", model: "old" }),
-      adapter({ agent_kind: "codex" }),
-    ];
-    renderPage();
-    await screen.findByTestId("model-card-claude-code");
-
-    fireEvent.change(screen.getByTestId("model-name-claude-code"), {
-      target: { value: "" },
-    });
-    fireEvent.click(screen.getByTestId("model-save-claude-code"));
-
-    await waitFor(() => expect(writes()).toHaveLength(1));
-    expect(JSON.parse(writes()[0].body)).toEqual({
-      misc_settings_diff: { model_by_agent: { "claude-code": "" } },
-    });
-  });
-
-  it("removes the account's own key and endpoint after confirmation", async () => {
-    status = [
-      adapter({ source: "personal", base_url: "https://a.test" }),
-      adapter({ agent_kind: "codex" }),
-    ];
-    renderPage();
-    fireEvent.click(await screen.findByTestId("model-remove-claude-code"));
-    fireEvent.click(await screen.findByTestId("confirm-button"));
-
-    await waitFor(() => expect(writes()).toHaveLength(2));
-    expect(writes().map((entry) => [entry.method, entry.url])).toEqual([
-      ["DELETE", "/api/settings/secrets/ANTHROPIC_API_KEY"],
-      ["DELETE", "/api/settings/secrets/ANTHROPIC_BASE_URL"],
-    ]);
-  });
-
-  it("never shows a key that was typed once the form is saved", async () => {
-    renderPage();
-    await screen.findByTestId("model-card-claude-code");
-    fireEvent.change(screen.getByTestId("model-key-claude-code"), {
-      target: { value: "sk-secret-typed" },
-    });
-    fireEvent.click(screen.getByTestId("model-save-claude-code"));
-
-    await waitFor(() => expect(writes().length).toBeGreaterThan(0));
+    expect(await screen.findByText("platform")).toBeInTheDocument();
+    const activate = screen.getByRole("button", { name: "MODEL$ACTIVATE" });
+    expect(activate).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "MODEL$TEST" }));
+    await waitFor(() => expect(activate).toBeEnabled());
+    fireEvent.click(activate);
     await waitFor(() =>
-      expect(
-        (screen.getByTestId("model-key-claude-code") as HTMLInputElement).value,
-      ).toBe(""),
+      expect(writes().map((w) => JSON.parse(w.body))).toEqual([
+        { expected_revision: 4 },
+        { expected_revision: 4, expected_policy_revision: 5 },
+      ]),
     );
-    expect(document.body.textContent).not.toContain("sk-secret-typed");
+    expect(seen.some((entry) => entry.url.includes("/executors"))).toBe(false);
+  });
+  it("retains the sealed credential on a name edit", async () => {
+    renderPage();
+    await screen.findByText("Local relay");
+    fireEvent.click(screen.getAllByRole("button", { name: "MODEL$EDIT" })[0]);
+    fireEvent.change(screen.getByLabelText("MODEL$PROVIDER_NAME"), {
+      target: { value: "Edited" },
+    });
+    expect(screen.getByLabelText("MODEL$KEY")).toHaveValue("");
+    fireEvent.click(screen.getByRole("button", { name: "MODEL$SAVE" }));
+    await waitFor(() =>
+      expect(writes().some((w) => w.method === "PUT")).toBe(true),
+    );
+    expect(JSON.parse(writes()[0].body)).toEqual({
+      name: "Edited",
+      protocol: "openai-responses",
+      base_url: "https://models.example",
+      expected_revision: 3,
+    });
   });
 });

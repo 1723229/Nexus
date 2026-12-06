@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.modules.conversation.models import Conversation
 from src.modules.mcp.models import McpBinding, McpServer
-from src.modules.model.models import ModelEndpoint
+from src.modules.model.models import ExecutionPolicy
 from src.modules.project.models import Project, ProjectJoinRequest, ProjectMember
 from src.modules.sandbox.models import SandboxInstance, SandboxProfile
 from src.modules.schedule.models import ScheduleDisableEvent, ScheduleExecution, ScheduleJob
@@ -101,23 +101,17 @@ async def test_a_skill_has_one_published_and_one_draft_version(db_session: Async
 async def test_skill_binding_names_are_unique_per_layer(db_session: AsyncSession, test_user: dict, test_user_2: dict):
     owner, other = test_user["id"], test_user_2["id"]
     skill = await a_skill(db_session, owner)
-    project = await a_project(db_session, owner)
 
     await accepted(db_session, SkillBinding(skill_id=skill, scope="global", name="n"))
     await rejected(db_session, SkillBinding(skill_id=skill, scope="global", name="n"), "uq_skill_binding_global")
     await accepted(db_session, SkillBinding(skill_id=skill, scope="user", name="n", user_id=owner))
     await rejected(db_session, SkillBinding(skill_id=skill, scope="user", name="n", user_id=owner), "uq_skill_binding_user")
     await accepted(db_session, SkillBinding(skill_id=skill, scope="user", name="n", user_id=other))
-    await accepted(db_session, SkillBinding(skill_id=skill, scope="project", name="n", project_id=project))
-    await rejected(
-        db_session, SkillBinding(skill_id=skill, scope="project", name="n", project_id=project), "uq_skill_binding_project"
-    )
 
 
 async def test_a_skill_binding_scope_must_match_its_owner(db_session: AsyncSession, test_user: dict):
     owner = test_user["id"]
     skill = await a_skill(db_session, owner)
-    project = await a_project(db_session, owner)
 
     await rejected(
         db_session, SkillBinding(skill_id=skill, scope="global", name="a", user_id=owner), "ck_skill_binding_scope_owner"
@@ -125,8 +119,8 @@ async def test_a_skill_binding_scope_must_match_its_owner(db_session: AsyncSessi
     await rejected(db_session, SkillBinding(skill_id=skill, scope="user", name="b"), "ck_skill_binding_scope_owner")
     await rejected(
         db_session,
-        SkillBinding(skill_id=skill, scope="project", name="c", user_id=owner, project_id=project),
-        "ck_skill_binding_scope_owner",
+        SkillBinding(skill_id=skill, scope="project", name="c", user_id=owner),
+        "ck_skill_binding_scope",
     )
     await rejected(db_session, SkillBinding(skill_id=skill, scope="team", name="d"), "ck_skill_binding_scope")
 
@@ -158,18 +152,9 @@ async def test_schedule_jobs_and_executions_are_unique_and_checked(db_session: A
     await rejected(db_session, ScheduleExecution(job_id=job, tick="next", status="lost"), "ck_schedule_execution_status")
 
 
-async def test_one_default_model_endpoint_per_agent_kind(db_session: AsyncSession, test_user: dict):
-    owner = test_user["id"]
-
-    def endpoint(kind: str, name: str, default: bool) -> ModelEndpoint:
-        return ModelEndpoint(
-            agent_kind=kind, name=name, base_url="http://x", api_key_ciphertext="c", created_by=owner, is_default=default
-        )
-
-    await accepted(db_session, endpoint("claude-code", "a", True))
-    await rejected(db_session, endpoint("claude-code", "b", True), "uq_model_endpoint_default")
-    await accepted(db_session, endpoint("codex", "c", True))
-    await rejected(db_session, endpoint("gemini", "d", False), "ck_model_endpoint_agent_kind")
+async def test_only_one_execution_policy_per_scope(db_session: AsyncSession):
+    await accepted(db_session, ExecutionPolicy(scope_key="global", executor_id="codex"))
+    await rejected(db_session, ExecutionPolicy(scope_key="global", executor_id="claude-code"), "pk_execution_policy")
 
 
 async def test_project_members_are_keyed_by_project_and_account_and_role_is_checked(
@@ -201,20 +186,13 @@ async def test_a_version_holds_one_file_per_path_and_file_mode_and_size_are_boun
     await accepted(db_session, a_file("d", size=1024 * 1024))
 
 
-async def test_mcp_binding_names_are_unique_in_the_user_and_project_layers(
-    db_session: AsyncSession, test_user: dict, test_user_2: dict
-):
+async def test_mcp_binding_names_are_unique_per_account(db_session: AsyncSession, test_user: dict, test_user_2: dict):
     owner, other = test_user["id"], test_user_2["id"]
     server = int((await accepted(db_session, McpServer(name="srv", created_by=owner, transport="http"))).id)
-    project = await a_project(db_session, owner)
 
     await accepted(db_session, McpBinding(mcp_server_id=server, scope="user", name="n", user_id=owner))
     await rejected(db_session, McpBinding(mcp_server_id=server, scope="user", name="n", user_id=owner), "uq_mcp_binding_user")
     await accepted(db_session, McpBinding(mcp_server_id=server, scope="user", name="n", user_id=other))
-    await accepted(db_session, McpBinding(mcp_server_id=server, scope="project", name="n", project_id=project))
-    await rejected(
-        db_session, McpBinding(mcp_server_id=server, scope="project", name="n", project_id=project), "uq_mcp_binding_project"
-    )
     await rejected(db_session, McpBinding(mcp_server_id=server, scope="team", name="x"), "ck_mcp_binding_scope")
 
 
@@ -225,13 +203,3 @@ async def test_a_disable_event_names_its_source(db_session: AsyncSession, test_u
     await rejected(
         db_session, ScheduleDisableEvent(job_id=job, reason="invalid_cron", source="robot"), "ck_schedule_disable_event_source"
     )
-
-
-async def test_model_endpoint_names_are_unique(db_session: AsyncSession, test_user: dict):
-    owner = test_user["id"]
-
-    def endpoint(kind: str) -> ModelEndpoint:
-        return ModelEndpoint(agent_kind=kind, name="same", base_url="http://x", api_key_ciphertext="c", created_by=owner)
-
-    await accepted(db_session, endpoint("claude-code"))
-    await rejected(db_session, endpoint("codex"), "uq_model_endpoint_name")

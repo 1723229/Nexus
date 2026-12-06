@@ -1,5 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { expect, login, test } from "./fixtures";
+import {
+  capturePlatformEvidence,
+  expect,
+  login,
+  sandboxContainerId,
+  selectPlatformExecutor,
+  test,
+} from "./fixtures";
 
 for (const provider of ["claude-code", "codex"] as const) {
   test(`${provider}: stream, use an uploaded file, stop and reopen the same chat`, async ({
@@ -8,10 +15,7 @@ for (const provider of ["claude-code", "codex"] as const) {
     const { csrfToken } = await login(page, "chatuser");
     const headers = { "X-CSRF-Token": csrfToken };
     const tag = randomUUID().slice(0, 8);
-    await page.addInitScript(
-      (value) => localStorage.setItem("nexus-preferred-agent", value),
-      provider,
-    );
+    await selectPlatformExecutor(page, provider);
     await page.goto("/conversations");
     let deltaFrames = 0;
     page.on("websocket", (socket) => {
@@ -52,6 +56,12 @@ for (const provider of ["claude-code", "codex"] as const) {
       .fill(
         `Write eight sentences about the weather, each starting with QA-${tag}.`,
       );
+    const progressImage = process.env.NEXUS_E2E_GALLERY
+      ? page
+          .getByTestId("conversation-startup-progress")
+          .waitFor({ state: "visible", timeout: 90_000 })
+          .then(() => page.screenshot())
+      : undefined;
     const [created] = await Promise.all([
       page.waitForResponse(
         (r) =>
@@ -62,13 +72,30 @@ for (const provider of ["claude-code", "codex"] as const) {
       page.getByTestId("submit-button").click(),
     ]);
     expect(created.status()).toBe(201);
-    const { id, agent } = await created.json();
+    const createdChat = await created.json();
+    const { id } = createdChat;
     const api = `/api/conversations/${id}`;
     try {
-      expect(agent.acp_server).toBe(provider);
+      if (progressImage)
+        await capturePlatformEvidence(
+          page,
+          `${provider}-startup`,
+          { conversationId: id, executor: provider, tag },
+          await progressImage,
+        );
+      expect(createdChat).not.toHaveProperty("agent.acp_server");
       const answer = page
         .getByTestId("agent-message")
         .filter({ hasText: `QA-${tag}` });
+      if (process.env.NEXUS_E2E_GALLERY) {
+        await expect(answer.last()).toBeVisible({ timeout: 120_000 });
+        await capturePlatformEvidence(page, `${provider}-stream`, {
+          conversationId: id,
+          tag,
+          deltaFrames,
+          partialText: (await answer.last().innerText()).slice(0, 180),
+        });
+      }
       await expect(answer.last().getByTestId("read-aloud")).toBeVisible({
         timeout: 120_000,
       });
@@ -133,6 +160,8 @@ for (const provider of ["claude-code", "codex"] as const) {
       await expect(input).toHaveText(draft, { timeout: 60_000 });
       await input.fill("");
 
+      const oldContainer = sandboxContainerId(id);
+      expect(oldContainer).not.toBe("");
       await page.goto("/projects");
       await expect(
         await page.request.post(`${api}/runtime/stop`, { headers }),
@@ -141,6 +170,17 @@ for (const provider of ["claude-code", "codex"] as const) {
       await expect(fileReply).toHaveCount(1, { timeout: 120_000 });
       await expect(answer).toHaveCount(1);
       await expect(page.getByTestId("chat-input")).toBeEditable();
+      const restoredContainer = sandboxContainerId(id);
+      expect(restoredContainer).not.toBe("");
+      expect(restoredContainer).not.toBe(oldContainer);
+      await capturePlatformEvidence(page, `${provider}-remounted`, {
+        conversationId: id,
+        tag,
+        deltaFrames,
+        oldContainer,
+        restoredContainer,
+        workspacePath: "/workspace/note.txt",
+      });
       const persistedFile = await page.request.get(`${api}/workspace/note.txt`);
       await expect(persistedFile).toBeOK();
       expect(await persistedFile.text()).toBe(secret);
@@ -170,7 +210,7 @@ test("an event appended while the first history page is in flight appears exactl
   const api = `/api/conversations/${id}`;
   const created = await page.request.post("/api/conversations", {
     headers,
-    data: { conversation_id: id, tags: { acpserver: "claude-code" } },
+    data: { conversation_id: id },
     timeout: 120_000,
   });
   expect(created.status()).toBe(201);

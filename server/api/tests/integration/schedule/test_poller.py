@@ -34,6 +34,7 @@ from src.modules.schedule.poller import (
 from src.modules.schedule.schemas import ScheduleCreate
 from src.modules.schedule.service import MAX_JOBS_PER_USER, ScheduleService
 from src.modules.user.models import User
+from tests.model_routing import seed_selection
 
 
 def at(year: int, month: int, day: int, hour: int = 0, minute: int = 0) -> datetime:
@@ -518,6 +519,7 @@ async def test_project_dispatch_uses_current_access_after_provisioning(
     db_session: AsyncSession, test_user: dict, test_db_engine, monkeypatch, change: str, reason: str | None
 ) -> None:
     owner = test_user["id"]
+    selection = await seed_selection(db_session, owner, "schedule-dispatch-test")
     project = Project(name="Scheduled project", created_by=owner)
     db_session.add(project)
     await db_session.flush()
@@ -531,7 +533,7 @@ async def test_project_dispatch_uses_current_access_after_provisioning(
 
     async def provision(db, owner, payload, **kwargs):
         await db.commit()
-        db.add(Conversation(id=cid, owner_id=owner, project_id=project.id))
+        db.add(Conversation(id=cid, owner_id=owner, project_id=project.id, execution_snapshot=selection.snapshot()))
         await db.flush()
         db.add(SandboxInstance(conversation_id=cid, state="running", endpoint="http://sandbox.test"))
         await db.commit()

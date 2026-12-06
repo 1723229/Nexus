@@ -40,15 +40,15 @@ test("concurrent delivery and replay after sandbox recovery reuse the saved turn
       ).length,
     ];
   };
-  const missingAdapter = await page.request.post("/api/conversations", {
+  const clientOverride = await page.request.post("/api/conversations", {
     headers,
-    data: {},
+    data: { executor_id: "codex" },
   });
-  expect(missingAdapter.status()).toBe(422);
+  expect(clientOverride.status()).toBe(422);
   await expect(
     await page.request.post("/api/conversations", {
       headers,
-      data: { conversation_id: cid, tags: { acpserver: "claude-code" } },
+      data: { conversation_id: cid },
       timeout: 120_000,
     }),
   ).toBeOK();

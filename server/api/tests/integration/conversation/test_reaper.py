@@ -18,13 +18,11 @@ from src.modules.conversation.launch import session_dirs
 from src.modules.conversation.models import Conversation
 from src.modules.conversation.reaper import candidates, reclaim, reclaim_idle
 from src.modules.conversation.recovery import ensure_runtime
-from src.modules.conversation.reservation import reserve
 from src.modules.conversation.schemas import ConversationCreate
 from src.modules.gateway.instance import acquire
 from src.modules.gateway.keys import session_key
-from src.modules.model.models import ModelEndpoint
-from src.modules.model.sealing import seal
 from src.modules.sandbox.models import InstanceState, SandboxInstance
+from tests.model_routing import reserve_test_conversation, seed_selection
 
 pytestmark = pytest.mark.asyncio
 
@@ -61,12 +59,12 @@ async def driver(daemon: docker.DockerClient):
 
 
 def _request() -> ConversationCreate:
-    return ConversationCreate(tags={"acpserver": "claude-code"})
+    return ConversationCreate()
 
 
 async def _running(db: AsyncSession, user: int, *, idle_minutes: int = 30, status: str = "idle") -> str:
     """A conversation whose instance runs at an address nothing listens on and was last used some minutes ago."""
-    identifier = await reserve(db, user, _request(), max_live=50, max_per_user=50)
+    identifier = await reserve_test_conversation(db, user, _request(), max_live=50, max_per_user=50)
     await db.execute(
         update(SandboxInstance)
         .where(SandboxInstance.conversation_id == identifier)
@@ -130,7 +128,7 @@ async def test_only_a_conversation_doing_nothing_loses_its_sandbox(
 
 
 async def test_an_instance_that_is_not_running_is_not_picked(db_session: AsyncSession, test_user: dict, driver):
-    identifier = await reserve(db_session, test_user["id"], _request(), max_live=50, max_per_user=50)
+    identifier = await reserve_test_conversation(db_session, test_user["id"], _request(), max_live=50, max_per_user=50)
     await db_session.execute(
         update(SandboxInstance)
         .where(SandboxInstance.conversation_id == identifier)
@@ -150,7 +148,7 @@ async def test_the_longest_idle_comes_first(db_session: AsyncSession, test_user:
 
 
 async def test_a_sandbox_never_used_counts_from_when_it_was_made(db_session: AsyncSession, test_user: dict, driver):
-    identifier = await reserve(db_session, test_user["id"], _request(), max_live=50, max_per_user=50)
+    identifier = await reserve_test_conversation(db_session, test_user["id"], _request(), max_live=50, max_per_user=50)
     await db_session.execute(
         update(SandboxInstance)
         .where(SandboxInstance.conversation_id == identifier)
@@ -205,18 +203,7 @@ async def test_reclaiming_all_takes_the_unused_and_leaves_the_rest(db_session: A
 async def test_reclaiming_stops_the_real_container_and_keeps_the_directories(
     db_session: AsyncSession, test_user: dict, daemon: docker.DockerClient, driver, tmp_path
 ):
-    db_session.add(
-        ModelEndpoint(
-            agent_kind="claude-code",
-            name="placeholder",
-            base_url="http://127.0.0.1:9",
-            api_key_ciphertext=seal(MASTER, "not-a-real-key"),
-            created_by=test_user["id"],
-            default_model="placeholder-model",
-            is_default=True,
-        )
-    )
-    await db_session.commit()
+    await seed_selection(db_session, test_user["id"], MASTER)
     config = Provisioning(image=IMAGE, data_dir=str(tmp_path), master_key=MASTER, max_live=50, max_per_user=50)
     async with httpx.AsyncClient(timeout=30) as client:
         identifier = await create(db_session, test_user["id"], _request(), driver=driver, config=config, client=client)

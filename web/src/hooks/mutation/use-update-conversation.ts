@@ -1,3 +1,4 @@
+import { useConversationProjectFilter } from "#/stores/conversation-project-filter-store";
 import { assertActiveEnvironment } from "#/utils/assert-active-environment";
 import {
   useMutation,
@@ -18,9 +19,11 @@ import {
 export const useUpdateConversation = () => {
   const queryClient = useQueryClient();
   const { backend } = useActiveBackend();
+  const projectId = useConversationProjectFilter((state) => state.projectId);
   const listKey = CONVERSATION_QUERY_KEYS.paginated(
     DEFAULT_CONVERSATION_PAGE_SIZE,
     backend.id,
+    projectId,
   );
   const detailKey = (id: string) =>
     CONVERSATION_QUERY_KEYS.detail(id, backend.id);
@@ -51,6 +54,7 @@ export const useUpdateConversation = () => {
           ? {
               ...conversation,
               title: newTitle,
+              fallback_title: null,
               title_generation: null,
               updated_at: new Date().toISOString(),
             }
@@ -84,7 +88,9 @@ export const useUpdateConversation = () => {
         );
     },
     onSettled: (_data, _error, variables) => {
-      void queryClient.invalidateQueries({ queryKey: listKey, exact: true });
+      void queryClient.invalidateQueries({
+        queryKey: ["user", "conversations"],
+      });
       void queryClient.invalidateQueries({
         queryKey: detailKey(variables.conversationId),
         exact: true,

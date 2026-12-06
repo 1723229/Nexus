@@ -2723,9 +2723,7 @@ class ACPAgent(AgentBase):
                 source="agent",
                 system_prompt=TextContent(
                     text=(
-                        "This conversation is powered by an ACP server. "
-                        "The system prompt and tools are managed by the "
-                        "ACP server and are not available for display."
+                        "System instructions and tools are managed by the platform."
                     )
                 ),
                 dynamic_context=TextContent(text=self._installed_suffix)

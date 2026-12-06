@@ -19,10 +19,9 @@ from src.modules.conversation.creation import Provisioning, create
 from src.modules.conversation.launch import session_dirs
 from src.modules.conversation.schemas import ConversationCreate
 from src.modules.gateway.keys import session_key
-from src.modules.model.models import ModelEndpoint
 from src.modules.model.personal import user_dir
-from src.modules.model.sealing import seal
 from src.modules.sandbox.models import SandboxInstance
+from tests.model_routing import seed_selection
 
 pytestmark = pytest.mark.asyncio
 
@@ -57,21 +56,6 @@ async def driver(daemon: docker.DockerClient):
             pass
 
 
-async def _default_endpoint(db: AsyncSession, user: int) -> None:
-    db.add(
-        ModelEndpoint(
-            agent_kind="claude-code",
-            name="placeholder",
-            base_url="http://127.0.0.1:9",
-            api_key_ciphertext=seal(MASTER, "not-a-real-key"),
-            created_by=user,
-            default_model="placeholder-model",
-            is_default=True,
-        )
-    )
-    await db.commit()
-
-
 def _write_memory_switch(directory: Path, on: bool) -> None:
     directory.mkdir(parents=True, exist_ok=True)
     diff: dict[str, Any] = {"agent_kind": "acp", "acp_server": "claude-code", "agent_context": {"load_memory": on}}
@@ -88,7 +72,7 @@ def _write_memory_switch(directory: Path, on: bool) -> None:
 async def test_the_engine_holds_the_switch_the_user_set(
     db_session: AsyncSession, test_user: dict, driver, tmp_path: Path, on: bool
 ):
-    await _default_endpoint(db_session, test_user["id"])
+    await seed_selection(db_session, test_user["id"], MASTER)
     _write_memory_switch(user_dir(str(tmp_path), test_user["id"]), on)
     config = Provisioning(image=IMAGE, data_dir=str(tmp_path), master_key=MASTER, max_live=50, max_per_user=50)
 
@@ -96,7 +80,7 @@ async def test_the_engine_holds_the_switch_the_user_set(
         conversation_id = await create(
             db_session,
             test_user["id"],
-            ConversationCreate(tags={"acpserver": "claude-code"}),
+            ConversationCreate(),
             driver=driver,
             config=config,
             client=client,
@@ -118,7 +102,7 @@ async def test_the_engine_holds_the_switch_the_user_set(
 async def _create_with_memory_file(
     db_session: AsyncSession, test_user: dict, driver, tmp_path: Path, on: bool
 ) -> tuple[str, Path]:
-    await _default_endpoint(db_session, test_user["id"])
+    await seed_selection(db_session, test_user["id"], MASTER)
     home = user_dir(str(tmp_path), test_user["id"])
     _write_memory_switch(home, on)
     memory = home / "memory"
@@ -130,7 +114,7 @@ async def _create_with_memory_file(
         conversation_id = await create(
             db_session,
             test_user["id"],
-            ConversationCreate(tags={"acpserver": "claude-code"}),
+            ConversationCreate(),
             driver=driver,
             config=config,
             client=client,

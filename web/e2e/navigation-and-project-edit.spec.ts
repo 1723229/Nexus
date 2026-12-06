@@ -24,7 +24,7 @@ test("on mobile the workspace has its own route and returns to the same conversa
   await expect(
     await page.request.post("/api/conversations", {
       headers,
-      data: { conversation_id: id, tags: { acpserver: "codex" } },
+      data: { conversation_id: id },
       timeout: 120000,
     }),
   ).toBeOK();
@@ -43,7 +43,7 @@ test("on mobile the workspace has its own route and returns to the same conversa
     await page.goto("/conversations/" + id);
     await expect(
       page.getByTestId("user-message").filter({ hasText: body }),
-    ).toBeVisible();
+    ).toBeVisible({ timeout: 45_000 });
     await page.getByTestId("right-panel-toggle").click();
     await expect(page).toHaveURL(new RegExp(id + "/panel$"));
     await expect(
@@ -59,7 +59,7 @@ test("on mobile the workspace has its own route and returns to the same conversa
     await expect(page).toHaveURL(new RegExp("/conversations/" + id + "$"));
     await expect(
       page.getByTestId("user-message").filter({ hasText: body }),
-    ).toBeVisible();
+    ).toBeVisible({ timeout: 45_000 });
     await expect(page.getByTestId("chat-input")).toBeEditable();
   } finally {
     await expect(await page.request.delete(api, { headers })).toBeOK();

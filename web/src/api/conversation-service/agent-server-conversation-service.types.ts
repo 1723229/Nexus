@@ -158,6 +158,7 @@ export interface LaunchedAgentProfile {
 }
 
 export interface AppConversation {
+  fallback_title?: string | null;
   project_id?: number | null;
   can_write?: boolean;
   can_move?: boolean;

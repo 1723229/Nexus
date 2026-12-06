@@ -1,7 +1,7 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { HttpError } from "@nexus/client";
-import { Clock } from "lucide-react";
+import { Clock, Plus } from "lucide-react";
 import { BrandButton } from "#/components/features/settings/brand-button";
 import { CirclePlusCheckToggle } from "#/components/shared/buttons/circle-plus-check-toggle";
 import {
@@ -22,7 +22,10 @@ import {
   extensionModuleCardSurfaceClassName,
   extensionModuleEmptyStateClassName,
 } from "#/utils/extension-module-card-classes";
-import { settingsLikeMainScrollClassName } from "#/utils/settings-like-page-layout-classes";
+import {
+  workspacePageClassName,
+  workspacePageTitleClassName,
+} from "#/utils/settings-like-page-layout-classes";
 import { cn } from "#/utils/utils";
 
 export default function AutomationsList() {
@@ -58,14 +61,11 @@ export default function AutomationsList() {
   const shown = schedules.find((schedule) => schedule.id === opened) ?? null;
 
   return (
-    <main
-      data-testid="schedules-page"
-      className={cn(settingsLikeMainScrollClassName, "lg:pl-10")}
-    >
-      <div className="mx-auto flex w-full min-w-0 max-w-200 flex-col gap-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0 flex-1 basis-64 space-y-1">
-            <h1 className="text-xl font-medium leading-6 text-foreground">
+    <main data-testid="schedules-page" className={workspacePageClassName}>
+      <div className="@container flex min-w-0 flex-col gap-7">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="min-w-0 flex-1 basis-64 space-y-2">
+            <h1 className={workspacePageTitleClassName}>
               {t(I18nKey.SCHED$TITLE)}
             </h1>
             <div className="max-w-2xl text-sm text-tertiary-light">
@@ -74,8 +74,9 @@ export default function AutomationsList() {
           </div>
           <BrandButton
             type="button"
-            variant="secondary"
+            variant="primary"
             testId="schedule-add"
+            startContent={<Plus size={16} aria-hidden />}
             className="flex-shrink-0 whitespace-nowrap"
             onClick={() => setEditing("new")}
           >
@@ -115,12 +116,12 @@ export default function AutomationsList() {
                 <header className="flex items-start justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-2">
                     <Clock className="h-4 w-4 shrink-0" aria-hidden />
-                    <h3
-                      className="truncate text-sm font-semibold"
+                    <h2
+                      className="truncate text-base font-semibold"
                       title={schedule.name}
                     >
                       {schedule.name}
-                    </h3>
+                    </h2>
                   </div>
                   <div
                     onClick={(event) => event.stopPropagation()}

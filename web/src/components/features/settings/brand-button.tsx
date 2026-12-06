@@ -57,7 +57,7 @@ export const BrandButton = forwardRef<
       className={cn(
         formControlButtonClassName,
         variant === "primary" &&
-          "bg-primary text-on-accent hover:opacity-80 disabled:bg-interactive-hover disabled:text-muted disabled:opacity-100",
+          "bg-contrast text-contrast-foreground hover:opacity-85 disabled:bg-interactive-hover disabled:text-muted disabled:opacity-100",
         variant === "secondary" &&
           "border border-border-input bg-base-secondary text-contrast hover:bg-surface-raised dark:border-border",
         variant === "tertiary" &&

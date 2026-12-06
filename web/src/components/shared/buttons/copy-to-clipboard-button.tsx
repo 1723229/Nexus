@@ -8,6 +8,8 @@ interface CopyToClipboardButtonProps {
   isDisabled: boolean;
   onClick: () => void;
   mode: "copy" | "copied";
+  className?: string;
+  copyLabel?: string;
 }
 
 export function CopyToClipboardButton({
@@ -15,8 +17,14 @@ export function CopyToClipboardButton({
   isDisabled,
   onClick,
   mode,
+  className = "button-base p-1 cursor-pointer",
+  copyLabel,
 }: CopyToClipboardButtonProps) {
   const { t } = useTranslation("nexus");
+  const label =
+    mode === "copied"
+      ? t(I18nKey.BUTTON$COPIED)
+      : (copyLabel ?? t(I18nKey.BUTTON$COPY));
   return (
     <button
       hidden={isHidden}
@@ -24,10 +32,9 @@ export function CopyToClipboardButton({
       data-testid="copy-to-clipboard"
       type="button"
       onClick={onClick}
-      aria-label={t(
-        mode === "copy" ? I18nKey.BUTTON$COPY : I18nKey.BUTTON$COPIED,
-      )}
-      className="button-base p-1 cursor-pointer"
+      aria-label={label}
+      title={label}
+      className={className}
     >
       {mode === "copy" && <CopyIcon width={15} height={15} />}
       {mode === "copied" && <CheckmarkIcon width={15} height={15} />}

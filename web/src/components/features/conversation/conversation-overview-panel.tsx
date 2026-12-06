@@ -1,4 +1,6 @@
 import React, { useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import NexusConversationService from "#/api/nexus-conversation/nexus-conversation.api";
 import { Laptop } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useConversationOverviewStats } from "#/hooks/use-conversation-overview-stats";
@@ -43,7 +45,7 @@ function OverviewRow({ icon, label, value, testId }: OverviewRowProps) {
       <span className="min-w-0 flex-1 truncate text-sm text-foreground">
         {label}
       </span>
-      <span className="max-w-[45%] shrink-0 truncate text-right text-sm text-muted">
+      <span className="max-w-1/2 shrink-0 truncate text-right text-sm text-muted">
         {value}
       </span>
     </li>
@@ -71,6 +73,12 @@ export function ConversationOverviewPanel() {
   const stats = useConversationOverviewStats();
   const { conversationId } = useConversationId();
   const { state } = useConversationLocalStorageState(conversationId);
+  const [showResources, setShowResources] = useState(false);
+  const resources = useQuery({
+    queryKey: ["conversation-resources", conversationId],
+    queryFn: () => NexusConversationService.resources(conversationId),
+    enabled: showResources && !!conversationId,
+  });
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const menuAnchorRef = useRef<HTMLButtonElement>(null);
   useCloseOnEscape(isMenuOpen, () => setIsMenuOpen(false), menuAnchorRef);
@@ -144,6 +152,44 @@ export function ConversationOverviewPanel() {
           </ul>
         </React.Fragment>
       ))}
+      <details
+        className="px-4 py-2 text-xs"
+        data-testid="conversation-resource-snapshot"
+        onToggle={(e) => setShowResources(e.currentTarget.open)}
+      >
+        <summary>{t(I18nKey.RESOURCE$SKILLS_AND_MCP)}</summary>
+        {resources.isLoading && <p>{t(I18nKey.RESOURCE$LOADING_RESOURCES)}</p>}
+        {resources.isError && (
+          <p>{t(I18nKey.RESOURCE$COULD_NOT_LOAD_RESOURCES)}</p>
+        )}
+        {resources.data && (
+          <ul>
+            {resources.data.skills.map((s) => (
+              <li key={s.version_id}>
+                {t(I18nKey.RESOURCE$SKILL_NAME, { name: s.name })} ·{" "}
+                {t(I18nKey.RESOURCE$VERSION_ID, { id: s.version_id })}
+              </li>
+            ))}
+            {resources.data.mcp.map((s) => (
+              <li key={s.name}>
+                {t(I18nKey.RESOURCE$SERVER_NAME, { name: s.name })}{" "}
+                {s.version_id &&
+                  t(I18nKey.RESOURCE$VERSION_ID, { id: s.version_id })}
+              </li>
+            ))}
+            {resources.data.mcp_skipped.map((s) => (
+              <li key={s.name}>
+                {t(I18nKey.RESOURCE$SERVER_NAME, { name: s.name })} · {s.reason}
+              </li>
+            ))}
+            {!resources.data.skills.length &&
+              !resources.data.mcp.length &&
+              !resources.data.mcp_skipped.length && (
+                <li>{t(I18nKey.CONVERSATION$OVERVIEW_NONE)}</li>
+              )}
+          </ul>
+        )}
+      </details>
     </aside>
   );
 }

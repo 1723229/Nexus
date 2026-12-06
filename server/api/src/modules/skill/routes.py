@@ -7,15 +7,18 @@ neither sniff nor run.
 
 from typing import Annotated
 
-from fastapi import APIRouter, Path, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Response, status
 
 from ...infrastructure.auth.deps import CurrentPrincipalDep
 from ...infrastructure.auth.scope import carries_a_scope
 from ...infrastructure.dependencies import AsyncSessionDep
 from ..common.pagination import MAX_INTEGER_ID
+from ..gateway.throttle import costly
 from . import policy
+from .packages import PackageCreate, PackagePreview, PackageSource, unpack
 from .schemas import (
     DraftUpdate,
+    ForkSkill,
     SkillBindingCreate,
     SkillBindingRead,
     SkillBindingUpdate,
@@ -31,7 +34,7 @@ SkillIdDep = Annotated[int, Path(ge=1, le=MAX_INTEGER_ID, description="Skill ID"
 BindingIdDep = Annotated[int, Path(ge=1, le=MAX_INTEGER_ID, description="Binding ID")]
 VersionDep = Annotated[int, Path(ge=1, le=MAX_INTEGER_ID, description="Version number")]
 
-router = APIRouter(prefix="/api/skills-registry", tags=["Skills"])
+router = APIRouter(prefix="/api/skills", tags=["Skills"])
 service = SkillService()
 
 
@@ -45,12 +48,37 @@ async def list_skills(db: AsyncSessionDep, principal: CurrentPrincipalDep) -> li
     response_model=SkillRead,
     status_code=status.HTTP_201_CREATED,
     summary="Define a skill with its first draft",
-    responses={409: {"description": "That name is taken in the scope"}, 422: {"description": "Project scope is not open"}},
+    responses={409: {"description": "That name is taken in the scope"}, 422: {"description": "Invalid skill package or scope"}},
 )
 async def create_skill(payload: SkillCreate, db: AsyncSessionDep, principal: CurrentPrincipalDep) -> SkillRead:
     policy.require_unscoped(carries_a_scope(principal))
 
     return await service.create(payload, principal.user_id, principal.is_superuser, db)
+
+
+@router.post("/import-preview", response_model=PackagePreview, dependencies=[Depends(costly)])
+async def preview_package(body: PackageSource, principal: CurrentPrincipalDep) -> PackagePreview:
+    policy.require_unscoped(carries_a_scope(principal))
+    preview, _ = await unpack(body)
+    return preview
+
+
+@router.post("/import", response_model=SkillRead, status_code=201, dependencies=[Depends(costly)])
+async def import_package(body: PackageCreate, db: AsyncSessionDep, principal: CurrentPrincipalDep) -> SkillRead:
+    policy.require_unscoped(carries_a_scope(principal))
+    preview, files = await unpack(body)
+    if preview.digest != body.digest:
+        raise HTTPException(409, "The package has changed. Preview it again.")
+    payload = SkillCreate(name=body.name, scope=body.scope, content=preview.content, files=files)
+    return await service.create(
+        payload, principal.user_id, principal.is_superuser, db, source="upload", source_ref=preview.digest
+    )
+
+
+@router.post("/{skill_id}/fork", response_model=SkillRead, status_code=201)
+async def fork_skill(skill_id: SkillIdDep, body: ForkSkill, db: AsyncSessionDep, principal: CurrentPrincipalDep) -> SkillRead:
+    policy.require_unscoped(carries_a_scope(principal))
+    return await service.fork(skill_id, body, principal.user_id, principal.is_superuser, db)
 
 
 @router.get("/{skill_id}", response_model=SkillRead, summary="Read a skill")

@@ -1,30 +1,7 @@
+import type { ResourcePin } from "#/stores/resource-choices";
+import { useConversationProjectFilter } from "#/stores/conversation-project-filter-store";
 import { AgentServerClient } from "@nexus/client/clients";
 import { getAgentServerClientOptions } from "../agent-server-client-options";
-
-export type AgentKind = "claude-code" | "codex";
-
-export const AGENT_KINDS: AgentKind[] = ["claude-code", "codex"];
-
-const PREFERRED_AGENT_KEY = "nexus-preferred-agent";
-
-/** The agent the account used last, so a new conversation starts with it. */
-export function getPreferredAgent(): AgentKind {
-  try {
-    const stored = window.localStorage.getItem(PREFERRED_AGENT_KEY);
-    if (stored === "codex" || stored === "claude-code") return stored;
-  } catch {
-    // Storage may be unavailable; the default is fine.
-  }
-  return "claude-code";
-}
-
-export function setPreferredAgent(agent: AgentKind): void {
-  try {
-    window.localStorage.setItem(PREFERRED_AGENT_KEY, agent);
-  } catch {
-    // The choice only lasts for this page then.
-  }
-}
 
 export interface CreatedConversation {
   id: string;
@@ -41,32 +18,59 @@ const client = (timeout?: number) =>
 
 /** Starting a conversation starts its sandbox, which the call waits for. */
 class NexusConversationService {
+  static saveFallbackTitle(
+    id: string,
+    title: string,
+  ): Promise<CreatedConversation> {
+    return client().patch(`/api/conversations/${id}`, {
+      fallback_title: title,
+    });
+  }
+
+  static resources(id: string): Promise<{
+    skills: { name: string; version_id: number }[];
+    mcp: { name: string; version_id: number | null }[];
+    mcp_skipped: { name: string; reason: string }[];
+  }> {
+    return client().get(`/api/conversations/${id}/resources`);
+  }
+
   static move(
     id: string,
-    from: number | null,
-    to: number | null,
-  ): Promise<void> {
-    return client(CREATE_TIMEOUT_MS).post(`/api/conversations/${id}/project`, {
-      from_project_id: from,
-      project_id: to,
+    projectId: number | null,
+  ): Promise<CreatedConversation> {
+    return client().patch(`/api/conversations/${id}`, {
+      project_id: projectId,
     });
   }
 
   static create(input: {
-    agent: AgentKind;
     /** Chosen by the caller so progress can be tracked before the call returns. */
     conversationId?: string;
     projectId?: number | null;
+    fallbackTitle?: string;
     sandboxProfileId?: number | null;
+    skillSelections?: ResourcePin[];
+    mcpSelections?: ResourcePin[];
   }): Promise<CreatedConversation> {
+    const projectId =
+      input.projectId === undefined
+        ? useConversationProjectFilter.getState().projectId
+        : input.projectId;
     return client(CREATE_TIMEOUT_MS).post<CreatedConversation>(
       "/api/conversations",
       {
-        tags: { acpserver: input.agent },
         ...(input.conversationId
           ? { conversation_id: input.conversationId }
           : {}),
-        ...(input.projectId ? { project_id: input.projectId } : {}),
+        ...(projectId !== null ? { project_id: projectId } : {}),
+        ...(input.fallbackTitle ? { fallback_title: input.fallbackTitle } : {}),
+        ...(input.skillSelections?.length
+          ? { skill_selections: input.skillSelections }
+          : {}),
+        ...(input.mcpSelections?.length
+          ? { mcp_selections: input.mcpSelections }
+          : {}),
         ...(input.sandboxProfileId
           ? { sandbox_profile_id: input.sandboxProfileId }
           : {}),

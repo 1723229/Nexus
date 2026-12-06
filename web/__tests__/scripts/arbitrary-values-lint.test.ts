@@ -33,7 +33,6 @@ describe("Canvas arbitrary-value guard adoption", () => {
     "src/components/features/chat/user-message-body.tsx",
     "src/components/features/conversation/conversation-main/conversation-main.tsx",
     "src/components/features/chat/drag-over.tsx",
-    "src/components/features/onboarding/steps/say-hello-step.tsx",
     "src/components/features/chat/chat-markdown-path-code.tsx",
     "src/components/features/markdown/code.tsx",
     "src/components/features/markdown/markdown-table-scroll.tsx",

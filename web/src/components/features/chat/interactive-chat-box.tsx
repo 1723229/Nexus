@@ -7,9 +7,10 @@ import { useAgentState } from "#/hooks/use-agent-state";
 import { partitionImagesForUpload } from "#/components/features/chat/utils/chat-input.utils";
 
 interface InteractiveChatBoxProps {
+  home?: boolean;
+  pending?: boolean;
   onSubmit: (message: string, images: File[], files: File[]) => void;
   disabled?: boolean;
-  hasStartedConversation?: boolean;
   placeholder?: string;
   /** Whether the composer saves and restores a draft; see CustomChatInput. */
   persistDraft?: boolean;
@@ -17,8 +18,9 @@ interface InteractiveChatBoxProps {
 
 export function InteractiveChatBox({
   onSubmit,
+  home = false,
+  pending = false,
   disabled = false,
-  hasStartedConversation,
   placeholder,
   persistDraft = true,
 }: InteractiveChatBoxProps) {
@@ -46,9 +48,10 @@ export function InteractiveChatBox({
   return (
     <div data-testid="interactive-chat-box">
       <CustomChatInput
+        home={home}
+        pending={pending}
         disabled={isDisabled}
         isNewConversationPending={disabled}
-        hasStartedConversation={hasStartedConversation}
         placeholder={placeholder}
         persistDraft={persistDraft}
         onSubmit={handleSubmit}

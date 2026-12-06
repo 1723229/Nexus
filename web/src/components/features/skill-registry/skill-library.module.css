@@ -1,0 +1,158 @@
+/* Skill directory and reading layouts adapted from OpenDesign. */
+.icon {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--nx-border);
+  border-radius: 8px;
+  background:
+    radial-gradient(circle at 24% 18%, #ffffff8c, transparent 32%),
+    color-mix(in srgb, var(--skill-accent) 16%, var(--nx-surface));
+  color: color-mix(in srgb, var(--skill-accent) 88%, var(--nx-foreground));
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  box-shadow: 0 1px 2px #0000000c;
+}
+.largeIcon {
+  width: 72px;
+  height: 72px;
+  border-radius: 12px;
+  font-size: 18px;
+  background: var(--nx-color-base);
+}
+.hero .useButton {
+  min-height: 38px;
+  min-width: 76px;
+  padding-inline: 18px;
+  border: none;
+  background: var(--nx-foreground);
+  color: var(--nx-color-base);
+  font-size: 16px;
+  font-weight: 700;
+}
+.card .useButton {
+  min-height: 28px;
+  min-width: 80px;
+  padding: 0 11px;
+  font-size: 13px;
+  background: color-mix(in srgb, var(--nx-foreground) 8%, var(--nx-color-base));
+}
+.categories button[aria-pressed] {
+  min-height: 26px;
+  border-radius: 999px;
+  padding: 0 10px;
+  background: transparent;
+  color: var(--nx-text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+}
+.categories button[aria-pressed="true"] {
+  background: var(--nx-surface);
+  box-shadow: 0 1px 3px
+    color-mix(in srgb, var(--nx-foreground) 13%, transparent);
+  color: var(--nx-foreground);
+}
+.categories button:hover {
+  background: var(--nx-interactive-hover);
+}
+.card {
+  min-height: 76px;
+  background: color-mix(in srgb, var(--nx-surface) 70%, transparent);
+}
+.card:hover {
+  border-color: var(--nx-text-subtle);
+}
+.article {
+  min-height: 100%;
+  background: color-mix(in srgb, var(--nx-surface) 76%, transparent);
+}
+.readingPane {
+  background: var(--nx-color-base);
+}
+.markdown {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 1rem;
+  line-height: 1.75;
+}
+.markdown :is(h2, h3, h4, h5, h6) {
+  margin: 1.3em 0 0.55em;
+  font-weight: 650;
+  line-height: 1.25;
+}
+.markdown h2 {
+  font-size: 1.6em;
+}
+.markdown h3 {
+  font-size: 1.3em;
+}
+.markdown [data-testid="markdown-renderer"] > :first-child {
+  margin-top: 0;
+}
+.markdown p {
+  margin: 0.6em 0;
+}
+.markdown a {
+  text-decoration: underline;
+  color: var(--nx-link);
+}
+.markdown pre {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.markdown img {
+  max-width: 100%;
+}
+
+.readingPane .markdown {
+  font-size: clamp(16px, 1.45vw, 20px);
+  line-height: 1.9;
+}
+.readingPane .markdown h2 {
+  font-size: clamp(24px, 2.3vw, 32px);
+  margin-bottom: 28px;
+}
+.readingPane .markdown h3 {
+  font-size: clamp(20px, 1.8vw, 24px);
+  margin: clamp(28px, 4vw, 58px) 0 24px;
+}
+.readingPane .markdown :is(p, li, h2, h3) {
+  max-width: 980px;
+}
+
+.icon[data-accent="0"] {
+  --skill-accent: #7c3aed;
+}
+.icon[data-accent="1"] {
+  --skill-accent: #2563eb;
+}
+.icon[data-accent="2"] {
+  --skill-accent: #16a34a;
+}
+.icon[data-accent="3"] {
+  --skill-accent: #ea580c;
+}
+.icon[data-accent="4"] {
+  --skill-accent: #db2777;
+}
+.icon[data-accent="5"] {
+  --skill-accent: #0891b2;
+}
+.icon[data-accent="6"] {
+  --skill-accent: #f59e0b;
+}
+.icon[data-accent="7"] {
+  --skill-accent: #0f766e;
+}
+.icon[data-accent="8"] {
+  --skill-accent: #dc2626;
+}
+.icon[data-accent="9"] {
+  --skill-accent: #4f46e5;
+}
+.article h1 {
+  font-size: 28px;
+}

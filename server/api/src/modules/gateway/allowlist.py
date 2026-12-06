@@ -24,8 +24,6 @@ FORWARDED: tuple[tuple[str, str], ...] = (
     ("POST", f"{CONVERSATION}/run"),
     ("POST", f"{CONVERSATION}/pause"),
     ("POST", f"{CONVERSATION}/interrupt"),
-    ("POST", f"{CONVERSATION}/switch_acp_model"),
-    ("POST", f"{CONVERSATION}/switch_acp_effort"),
     ("POST", f"{CONVERSATION}/condense"),
     ("POST", f"{CONVERSATION}/bash/execute_bash_command"),
     ("POST", f"{CONVERSATION}/bash/start_bash_command"),

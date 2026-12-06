@@ -25,12 +25,18 @@ export function SettingsDesktopSidebar({
     <aside
       data-testid="settings-navbar-desktop"
       className={cn(
-        "hidden lg:flex lg:w-65 lg:shrink-0 lg:flex-col lg:gap-2",
-        "lg:sticky lg:top-8 lg:self-start lg:pl-8",
+        "hidden lg:flex lg:w-56 lg:shrink-0 lg:flex-col lg:gap-3",
+        "lg:sticky lg:top-8 lg:self-start lg:pl-6",
       )}
     >
-      <Typography.Text className="px-2 text-sm font-normal text-contrast">
-        {t(I18nKey.SETTINGS$TITLE)}
+      <Typography.Text className="px-2.5 text-base font-semibold tracking-tight text-contrast">
+        {t(
+          navigationItems.some(
+            (entry) => entry.type === "item" && entry.item.adminOnly,
+          )
+            ? I18nKey.ACCOUNT$MANAGE
+            : I18nKey.ACCOUNT$PERSONAL,
+        )}
       </Typography.Text>
       <SettingsNavigationLinks navigationItems={navigationItems} />
     </aside>
@@ -74,7 +80,13 @@ export function SettingsCompactNavigation({
 
   return (
     <CompactSectionNavigation
-      label={t(I18nKey.SETTINGS$TITLE)}
+      label={t(
+        navigationItems.some(
+          (entry) => entry.type === "item" && entry.item.adminOnly,
+        )
+          ? I18nKey.ACCOUNT$MANAGE
+          : I18nKey.ACCOUNT$PERSONAL,
+      )}
       currentLabel={
         currentItem?.type === "item"
           ? t(currentItem.item.text as I18nKey)

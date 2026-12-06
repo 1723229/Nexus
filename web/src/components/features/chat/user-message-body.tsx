@@ -7,11 +7,11 @@ import { ChatAnchor, ChatCode, ChatStrong } from "./chat-markdown-path-code";
 
 const USER_MESSAGE_MAX_LINES = 5;
 const USER_MESSAGE_LENGTH_THRESHOLD = 360;
-export const USER_MESSAGE_LINE_HEIGHT_PX = 24;
+export const USER_MESSAGE_LINE_HEIGHT_PX = 26;
 
 export const chatBubbleMarkdownComponents = {
   p: ({ children }: React.ComponentProps<"p">) => (
-    <p className="m-0 leading-6">{children}</p>
+    <p className="m-0 leading-6.5">{children}</p>
   ),
   code: ChatCode,
   a: ChatAnchor,
@@ -78,7 +78,7 @@ export function UserMessageBody({
       <div
         ref={contentRef}
         className={cn(
-          "text-sm leading-6 whitespace-normal message-word-break",
+          "text-base leading-6.5 whitespace-normal message-word-break",
           isCollapsed && "line-clamp-5",
         )}
       >

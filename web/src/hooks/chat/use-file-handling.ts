@@ -61,7 +61,9 @@ export const useFileHandling = (
   // File input change handler
   const handleFileInputChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
-      const files = Array.from(e.target.files || []);
+      const input = e.currentTarget;
+      const files = Array.from(input.files || []);
+      input.value = "";
       addFiles(files);
     },
     [addFiles],

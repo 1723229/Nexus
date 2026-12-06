@@ -1,3 +1,4 @@
+import { useConversationProjectFilter } from "#/stores/conversation-project-filter-store";
 import {
   CONVERSATION_QUERY_KEYS,
   DEFAULT_CONVERSATION_PAGE_SIZE,
@@ -15,6 +16,7 @@ export const usePaginatedConversations = (
   limit: number = DEFAULT_CONVERSATION_PAGE_SIZE,
 ) => {
   const { data: userIsAuthenticated } = useIsAuthed();
+  const projectId = useConversationProjectFilter((state) => state.projectId);
   const active = useActiveBackend();
   const { currentPath } = useNavigation();
   const hasBackend = !isNoBackend(active.backend);
@@ -24,11 +26,16 @@ export const usePaginatedConversations = (
     // maintains its own paginated cache. Switching backends naturally
     // produces a new query and a fresh fetch — without it the previous
     // backend's conversations stay visible for staleTime.
-    queryKey: CONVERSATION_QUERY_KEYS.paginated(limit, active.backend.id),
+    queryKey: CONVERSATION_QUERY_KEYS.paginated(
+      limit,
+      active.backend.id,
+      projectId,
+    ),
     queryFn: async ({ pageParam }) => {
       const result = await AgentServerConversationService.searchConversations(
         limit,
         pageParam,
+        projectId,
       );
 
       return result;

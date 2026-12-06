@@ -1,7 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
-import { expect, label, login, test as base } from "./fixtures";
+import {
+  expect,
+  label,
+  login,
+  runtimeExecutor,
+  selectPlatformExecutor,
+  test as base,
+} from "./fixtures";
 
 type Kind = "skill" | "mcp";
 type Scope = "global" | "user";
@@ -9,7 +16,7 @@ type Actor = { page: Page; headers: Record<string, string> };
 type Binding = { id: number; scope: Scope; enabled: boolean };
 type Entry = { id: number; name: string; bindings: Binding[] };
 
-const paths = { skill: "/api/skills-registry", mcp: "/api/mcp/servers" };
+const paths = { skill: "/api/skills", mcp: "/api/mcp/servers" };
 const routes = { skill: "/skills", mcp: "/mcp" };
 const mcpScript = readFileSync(
   new URL("./fixtures/invoice-mcp.py", import.meta.url),
@@ -86,7 +93,9 @@ async function editor(page: Page, kind: Kind, scope: Scope) {
   await page
     .getByTestId(kind === "skill" ? "skill-add" : "mcp-add-custom-server")
     .click();
-  if (scope === "global") {
+  if (scope === "global" && kind === "mcp") {
+    await page.getByTestId("mcp-scope").selectOption("global");
+  } else if (scope === "global") {
     await page.getByTestId(`${kind}-scope`).click();
     await page.getByRole("option", { name: label("MCP$SCOPE_GLOBAL") }).click();
   }
@@ -137,13 +146,33 @@ async function createFromEditor(
   return entry;
 }
 
+async function switchFor(page: Page, kind: Kind, id: number) {
+  if (kind === "mcp") return card(page, kind, id).getByRole("switch");
+  const control = page.getByTestId(`skill-toggle-${id}`);
+  if (!(await control.isVisible()))
+    await page.getByTestId(`skill-more-${id}`).click();
+  return control;
+}
+
+async function expectBinding(
+  page: Page,
+  kind: Kind,
+  id: number,
+  enabled: boolean,
+) {
+  await expect(await switchFor(page, kind, id)).toBeChecked({
+    checked: enabled,
+  });
+  if (kind === "skill") await page.keyboard.press("Escape");
+}
+
 async function toggle(actor: Actor, kind: Kind, entry: Entry, scope: Scope) {
   const binding = entry.bindings.find((b) => b.scope === scope)!;
   const path =
     kind === "skill"
-      ? `/api/skills-registry/bindings/${binding.id}`
-      : `/api/mcp/bindings/${binding.id}`;
-  const control = card(actor.page, kind, entry.id).getByRole("switch");
+      ? `/api/skills/bindings/${binding.id}`
+      : `/api/mcp/servers/bindings/${binding.id}`;
+  const control = await switchFor(actor.page, kind, entry.id);
   const selected = await control.getAttribute("aria-checked");
   const [saved] = await Promise.all([
     actor.page.waitForResponse(
@@ -160,6 +189,7 @@ async function toggle(actor: Actor, kind: Kind, entry: Entry, scope: Scope) {
     enabled: checked,
   });
   await expect(control).toHaveAttribute("aria-checked", String(checked));
+  if (kind === "skill") await actor.page.keyboard.press("Escape");
 }
 
 for (const kind of ["skill", "mcp"] as const) {
@@ -177,12 +207,11 @@ for (const kind of ["skill", "mcp"] as const) {
     await expect(card(p, kind, global.id)).toHaveCount(0);
     await toggle(user, kind, personal, "user");
     await p.reload();
-    await expect(
-      card(p, kind, personal.id).getByRole("switch"),
-    ).not.toBeChecked();
+    await expectBinding(p, kind, personal.id, false);
     await selectScope(p, "Global");
     await expect(card(p, kind, personal.id)).toHaveCount(0);
-    await expect(card(p, kind, global.id).getByRole("switch")).toHaveCount(0);
+    await expect(await switchFor(p, kind, global.id)).toBeEnabled();
+    if (kind === "skill") await p.keyboard.press("Escape");
     await card(p, kind, global.id).click();
     await expect(p.getByTestId(`${kind}-readonly-hint`)).toBeVisible();
     await expect(p.getByTestId(`${kind}-delete`)).toHaveCount(0);
@@ -201,7 +230,7 @@ for (const kind of ["skill", "mcp"] as const) {
     await p.getByTestId(`${kind}-cancel`).click();
     const globalBinding = global.bindings.find((b) => b.scope === "global")!;
     const bindings =
-      kind === "skill" ? "/api/skills-registry/bindings" : "/api/mcp/bindings";
+      kind === "skill" ? "/api/skills/bindings" : "/api/mcp/servers/bindings";
     expect(
       (
         await p.request.patch(`${bindings}/${globalBinding.id}`, {
@@ -220,31 +249,32 @@ for (const kind of ["skill", "mcp"] as const) {
     await admin.page.reload();
     await selectScope(admin.page, "All");
     await expect(card(admin.page, kind, personal.id)).toHaveCount(0);
-    await expect(
-      card(admin.page, kind, global.id).getByRole("switch"),
-    ).not.toBeChecked();
+    await expectBinding(admin.page, kind, global.id, false);
     await selectScope(admin.page, "Global");
-    await expect(
-      card(admin.page, kind, global.id).getByRole("switch"),
-    ).toBeChecked();
+    await expectBinding(admin.page, kind, global.id, true);
     await toggle(admin, kind, global, "global");
     await toggle(admin, kind, global, "global");
     await selectScope(admin.page, "Personal");
-    await expect(
-      card(admin.page, kind, global.id).getByRole("switch"),
-    ).not.toBeChecked();
+    await expectBinding(admin.page, kind, global.id, false);
     await test.step("unbind the extra personal scope without removing the global definition", async () => {
       const definition: Entry = await bound.json();
-      const personalBinding = definition.bindings.find(item => item.scope === "user");
+      const personalBinding = definition.bindings.find(
+        (item) => item.scope === "user",
+      );
       expect(personalBinding).toBeDefined();
-      const unbound = await admin.page.request.delete(`${bindings}/${personalBinding!.id}`, {headers: admin.headers});
+      const unbound = await admin.page.request.delete(
+        `${bindings}/${personalBinding!.id}`,
+        { headers: admin.headers },
+      );
       expect(unbound.status()).toBe(204);
       const saved = await admin.page.request.get(`${paths[kind]}/${global.id}`);
       await expect(saved).toBeOK();
-      expect((await saved.json() as Entry).bindings.map(item => item.scope)).toEqual(["global"]);
+      expect(
+        ((await saved.json()) as Entry).bindings.map((item) => item.scope),
+      ).toEqual(["global"]);
       await admin.page.reload();
-      await selectScope(admin.page,"Personal");
-      await expect(card(admin.page,kind,global.id)).toHaveCount(0);
+      await selectScope(admin.page, "Personal");
+      await expect(card(admin.page, kind, global.id)).toHaveCount(0);
     });
 
     await selectScope(p, "Personal");
@@ -260,7 +290,7 @@ for (const kind of ["skill", "mcp"] as const) {
     await expect(
       p.getByTestId(kind === "skill" ? "skill-editor" : "mcp-custom-editor"),
     ).toBeHidden();
-    await card(p, kind, personal.id).click();
+    if (kind === "mcp") await card(p, kind, personal.id).click();
     if (kind === "skill") {
       await p.getByTestId("skill-view-2").click();
       await expect(p.getByTestId("skill-version-content")).toContainText(
@@ -297,10 +327,6 @@ async function quoteFromNewChat(
   total: string,
 ) {
   const { page } = user;
-  await page.addInitScript(
-    (agent) => localStorage.setItem("nexus-preferred-agent", agent),
-    provider,
-  );
   await page.goto("/conversations");
   const prompt = `Prepare an invoice quote for a subtotal of 100.00. Read the ${name} skill's SKILL.md, then call the ${name} MCP invoice_total tool with subtotal "100.00". Return the skill's approval reference and the tool's exact tax-inclusive total to two decimal places.`;
   await page.getByTestId("chat-input").fill(prompt);
@@ -317,7 +343,14 @@ async function quoteFromNewChat(
   const created = await response.json();
   const url = `/api/conversations/${created.id}`;
   try {
-    expect(created.agent.acp_server).toBe(provider);
+    expect(runtimeExecutor(created.id)).toBe(provider);
+    const snapshot = await page.request.get(`${url}/resources`);
+    await expect(snapshot).toBeOK();
+    const loaded = await snapshot.json();
+    for (const kind of ["skills", "mcp"])
+      expect(loaded[kind]).toContainEqual(
+        expect.objectContaining({ name, version_id: expect.any(Number) }),
+      );
     const reply = page
       .getByTestId("agent-message")
       .filter({ hasText: reference })
@@ -398,14 +431,65 @@ for (const provider of ["codex", "claude-code"] as const) {
       "user",
       personalReference,
     );
-    await quoteFromNewChat(user, provider, name, personalReference, "113.00");
+    const policyPath = "/api/execution-policy";
+    const policy = await (await admin.page.request.get(policyPath)).json();
+    await selectPlatformExecutor(user.page, provider);
+    try {
+      await quoteFromNewChat(user, provider, name, personalReference, "113.00");
 
-    await user.page.goto("/skills");
-    await selectScope(user.page, "Personal");
-    await toggle(user, "skill", skill, "user");
-    await user.page.goto("/mcp");
-    await selectScope(user.page, "Personal");
-    await toggle(user, "mcp", mcp, "user");
-    await quoteFromNewChat(user, provider, name, globalReference, "107.00");
+      await user.page.goto("/skills");
+      await selectScope(user.page, "Personal");
+      await toggle(user, "skill", skill, "user");
+      await user.page.goto("/mcp");
+      await selectScope(user.page, "Personal");
+      await toggle(user, "mcp", mcp, "user");
+      const masked = await user.page.request.post("/api/conversations", {
+        headers: user.headers,
+        data: {},
+        timeout: 120_000,
+      });
+      await expect(masked).toBeOK();
+      const id = (await masked.json()).id;
+      try {
+        const snapshot = await user.page.request.get(
+          `/api/conversations/${id}/resources`,
+        );
+        await expect(snapshot).toBeOK();
+        const loaded = await snapshot.json();
+        for (const k of ["skills", "mcp"])
+          expect(loaded[k].some((v: { name: string }) => v.name === name)).toBe(
+            false,
+          );
+      } finally {
+        await expect(
+          await user.page.request.delete(`/api/conversations/${id}`, {
+            headers: user.headers,
+          }),
+        ).toBeOK();
+      }
+      await expect(
+        await user.page.request.delete(`${paths.skill}/${skill.id}`, {
+          headers: user.headers,
+        }),
+      ).toBeOK();
+      await expect(
+        await user.page.request.delete(`${paths.mcp}/${mcp.id}`, {
+          headers: user.headers,
+        }),
+      ).toBeOK();
+      await quoteFromNewChat(user, provider, name, globalReference, "107.00");
+    } finally {
+      const now = await (await admin.page.request.get(policyPath)).json();
+      await expect(
+        await admin.page.request.put(policyPath, {
+          headers: admin.headers,
+          data: {
+            executor_id: policy.executor_id,
+            route_id: policy.active_route_id,
+            expected_revision: now.revision,
+          },
+        }),
+      ).toBeOK();
+    }
   });
 }

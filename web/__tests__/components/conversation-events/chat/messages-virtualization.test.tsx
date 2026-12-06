@@ -231,7 +231,7 @@ describe("Messages virtualization", () => {
     expect(nodeAfter).not.toBe(nodeBefore);
   });
 
-  it("toggles one reasoning entry at a time inside a virtualized group", () => {
+  it("reveals grouped reasoning independently of tools in the virtual list", () => {
     // Two reasoning-bearing actions form one group at the top of a list long
     // enough to virtualize, so the group is inside the mounted window and its
     // row-scoped expansion context is in effect.
@@ -274,16 +274,14 @@ describe("Messages virtualization", () => {
     renderMessages(events);
 
     expect(screen.getByTestId("virtualized-message-list")).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId("event-group-toggle"));
-    const toggles = screen.getAllByTestId("collapsible-thinking-toggle");
-    expect(toggles).toHaveLength(2);
-
-    fireEvent.click(toggles[0]);
-
-    // Both entries used to key on the row alone, so opening one opened both.
-    const contents = screen.getAllByTestId("collapsible-thinking-content");
-    expect(contents).toHaveLength(1);
-    expect(contents[0]).toHaveTextContent("first reasoning");
+    fireEvent.click(screen.getByTestId("collapsible-thinking-toggle"));
+    const content = screen.getByTestId("collapsible-thinking-content");
+    expect(content).toHaveTextContent("first reasoning");
+    expect(content).toHaveTextContent("second reasoning");
+    expect(screen.getByTestId("event-group-toggle")).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
   });
 
   it("restores a row's expanded state after it scrolls out and back", () => {
@@ -1528,7 +1526,7 @@ describe("Messages virtualization", () => {
 
     const { unmount } = renderMessages(events, false);
     const plainText = groupHeader().textContent;
-    expect(plainText).toContain("EVENT_GROUP$RAN_COMMANDS");
+    expect(plainText).toContain("REPLY$ACTIVITY_COUNT");
     unmount();
 
     renderMessages(events);
@@ -1671,11 +1669,7 @@ describe("Messages virtualization", () => {
     expect(userRow?.className).not.toContain("[&>article]:mt-2");
   });
 
-  it("trims agent text after a standalone tool card that is not a group", () => {
-    // A failed ACP call, a failed hook, and a markdown create card each render
-    // a single tool row that carries `[&+article]:mt-2` on main, so a reply
-    // after one must still trim. The row before the reply decides, and it is
-    // not a group, so the list has to recognize these standalone tool rows too.
+  it("trims agent text after a grouped ACP error or a standalone failed hook", () => {
     const failedAcpCall = (id: string): AgentEvent => ({
       id,
       timestamp: new Date().toISOString(),
@@ -1723,7 +1717,7 @@ describe("Messages virtualization", () => {
     });
 
     const cases: Array<{ before: AgentEvent; key: string }> = [
-      { before: failedAcpCall("acp"), key: "single-call:call_acp" },
+      { before: failedAcpCall("acp"), key: "group-call:call_acp" },
       { before: failedHook("hook"), key: "single-hook" },
     ];
 

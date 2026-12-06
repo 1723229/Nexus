@@ -47,11 +47,13 @@ class Conversation(Base, TimestampMixin, SoftDeleteMixin):
     sandbox_profile_id: Mapped[int | None] = mapped_column(ForeignKey("sandbox_profile.id"), default=None, index=True)
 
     title: Mapped[str | None] = mapped_column(String(200), default=None)
+    fallback_title: Mapped[str | None] = mapped_column(String(200), default=None)
     tags: Mapped[dict] = mapped_column(JSONB, default_factory=dict)
-    agent_kind: Mapped[str] = mapped_column(String(20), default=AgentKind.CLAUDE_CODE.value)
+    agent_kind: Mapped[str] = mapped_column(String(64), default=AgentKind.CLAUDE_CODE.value)
     model: Mapped[str | None] = mapped_column(String(200), default=None)
     execution_status: Mapped[str] = mapped_column(String(30), default=ExecutionStatus.IDLE.value)
 
+    execution_snapshot: Mapped[dict] = mapped_column(JSONB, default_factory=dict)
     metrics: Mapped[dict] = mapped_column(JSONB, default_factory=dict)
     injected: Mapped[dict] = mapped_column(JSONB, default_factory=dict)
 
@@ -62,7 +64,6 @@ class Conversation(Base, TimestampMixin, SoftDeleteMixin):
     __table_args__ = (
         Index("ix_conversation_owner_updated", "owner_id", text("updated_at DESC")),
         Index("ix_conversation_project_updated", "project_id", text("updated_at DESC")),
-        CheckConstraint("agent_kind IN ('claude-code', 'codex')", name="agent_kind"),
         CheckConstraint(
             "execution_status IN ('idle', 'running', 'waiting_for_confirmation', 'paused', 'finished', 'error')",
             name="execution_status",

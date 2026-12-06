@@ -16,7 +16,9 @@ import { useEventStore, type OHEvent } from "#/stores/use-event-store";
  */
 const editIndexes = new WeakMap<object, Map<string, string>>();
 
-function editIndex(events: readonly OHEvent[]): Map<string, string> {
+export function getMessageEdits(
+  events: readonly OHEvent[],
+): ReadonlyMap<string, string> {
   const cached = editIndexes.get(events);
   if (cached) return cached;
   const index = new Map<string, string>();
@@ -34,7 +36,7 @@ export function useMessageEdit(
   eventId: string | undefined,
 ): string | undefined {
   return useEventStore((state) =>
-    eventId ? editIndex(state.events).get(eventId) : undefined,
+    eventId ? getMessageEdits(state.events).get(eventId) : undefined,
   );
 }
 

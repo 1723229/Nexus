@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { adaptSystemMessage } from "#/utils/system-message-adapter";
 import { EventState } from "#/stores/use-event-store";
 
-const v1Event: EventState["events"] = [
+const v1Event = [
   {
     id: "v1-id",
     timestamp: "2025-12-30T12:00:00Z",
@@ -22,13 +22,32 @@ const v1Event: EventState["events"] = [
       },
     ],
   },
-];
+] satisfies EventState["events"];
 
 describe("adaptSystemMessage", () => {
   it("should correctly adapt the v1 system_prompt event structure", () => {
     const result = adaptSystemMessage(v1Event);
     expect(result).not.toBeNull();
     expect(result?.content).toBe("v1 prompt");
+  });
+
+  it("omits managed credential names while retaining the rest of the conversation context", () => {
+    const [event] = v1Event;
+    const result = adaptSystemMessage([
+      {
+        ...event,
+        system_prompt: {
+          type: "text" as const,
+          text: "System instructions and tools are managed by the platform.",
+        },
+        dynamic_context: {
+          type: "text" as const,
+          text: "<CUSTOM_SECRETS>\n* **$CODEX_CONFIG**\n</CUSTOM_SECRETS>\n<SKILLS>Research</SKILLS>",
+        },
+      },
+    ]);
+    expect(result?.content).toContain("Research");
+    expect(result?.content).not.toMatch(/CODEX|CUSTOM_SECRETS/);
   });
 
   it("should return null when no system message is present in events", () => {

@@ -27,14 +27,15 @@ export function ConversationName() {
   const queryClient = useQueryClient();
   const move = useMutation({
     mutationFn: (to: number | null) =>
-      NexusConversationService.move(
-        conversationId,
-        conversation?.project_id ?? null,
-        to,
-      ),
+      NexusConversationService.move(conversationId, to),
     onSuccess: async () => {
       setMoving(false);
-      await queryClient.invalidateQueries();
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["user", "conversations"] }),
+        queryClient.invalidateQueries({
+          queryKey: ["user", "conversation", conversationId],
+        }),
+      ]);
     },
     onError: (e: Error) => displayErrorToast(e.message),
   });
@@ -302,7 +303,7 @@ export function ConversationName() {
         <ConfirmDeleteModal
           onConfirm={handleConfirmDelete}
           onCancel={() => setConfirmDeleteModalVisible(false)}
-          conversationTitle={conversation?.title || ""}
+          conversationTitle={displayTitle}
         />
       )}
 

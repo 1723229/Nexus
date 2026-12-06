@@ -8,9 +8,12 @@ from crudauth import AuthContext, Principal, Transport
 from crudauth.exceptions import RateLimitException, UnauthorizedException
 from crudauth.ratelimit import RateLimiterBackend
 from crudauth.utils import get_client_ip
+from sqlalchemy import func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import Request
 
 from ...infrastructure.auth.scope import SCOPE_OWNER_IS_SUPERUSER
+from ..user.models import User
 from .limits import (
     REFUSALS_RECORDED_PER_WINDOW,
     WINDOWS,
@@ -20,6 +23,7 @@ from .limits import (
     time_left,
     window_stamped,
 )
+from .models import APIKey
 from .service import APIKeyService
 
 API_KEY_HEADER = "X-API-Key"
@@ -123,6 +127,26 @@ class APIKeyTransport(Transport):
         )
 
         return replace(principal, is_superuser=False)
+
+    async def socket_grant_active(self, principal: Principal, db: AsyncSession) -> bool:
+        """Revalidate a handshake without spending another API request or reusing its auth cache."""
+        scopes = await db.scalar(
+            select(APIKey.permissions)
+            .join(User, User.id == APIKey.user_id)
+            .where(
+                APIKey.id == principal.metadata.get("api_key_id"),
+                APIKey.user_id == principal.user_id,
+                APIKey.is_active.is_(True),
+                User.is_deleted.is_(False),
+                APIKey.owner_token_version == User.token_version,
+                or_(APIKey.expires_at.is_(None), APIKey.expires_at > func.now()),
+            )
+        )
+        return (
+            isinstance(scopes, list)
+            and all(isinstance(scope, str) for scope in scopes)
+            and set(scopes) == set(principal.scopes)
+        )
 
     async def _refusal(self, api_key_id: int | None, limits: dict[str, int], ctx: AuthContext) -> Refusal | None:
         """Count this request against each window the key carries, naming one it fills.

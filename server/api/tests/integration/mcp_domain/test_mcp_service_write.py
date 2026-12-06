@@ -16,8 +16,6 @@ from src.modules.mcp.models import McpBinding, McpServer
 from src.modules.mcp.sealing import MASK, unseal_secrets
 from src.modules.mcp.server_schemas import McpBindingCreate, McpBindingUpdate, McpServerCreate, McpServerUpdate
 from src.modules.mcp.service import McpService
-from src.modules.project.exceptions import NotAProjectMaintainerError
-from src.modules.project.models import Project, ProjectMember
 
 MASTER = "a-master-key-for-the-tests-0123456789"
 service = McpService()
@@ -44,17 +42,6 @@ def _remote(**change: object) -> McpServerCreate:
     }
 
     return McpServerCreate(**{**base, **change})
-
-
-async def a_project(db: AsyncSession, owner: int, name: str, members: dict[int, str]) -> int:
-    project = Project(name=name, created_by=owner)
-    db.add(project)
-    await db.commit()
-    for user, role in members.items():
-        db.add(ProjectMember(project_id=project.id, user_id=user, role=role))
-    await db.commit()
-
-    return int(project.id)
 
 
 async def test_a_description_and_a_command_change_and_the_rest_stays(db_session: AsyncSession, test_user: dict) -> None:
@@ -223,18 +210,6 @@ async def test_somebody_else_cannot_delete_a_definition_they_can_see(
     assert row is not None and not row.is_deleted
 
 
-async def test_a_second_binding_puts_the_server_in_force_in_another_scope(db_session: AsyncSession, test_user: dict) -> None:
-    made = await service.create(_stdio(), test_user["id"], False, db_session, MASTER)
-
-    project = await a_project(db_session, test_user["id"], "p-bind-1", {test_user["id"]: "maintainer"})
-    bound = await service.bind(
-        made.id, McpBindingCreate(scope="project", project_id=project), test_user["id"], False, db_session, MASTER
-    )
-
-    assert sorted(b.scope for b in bound.bindings) == ["project", "user"]
-    assert {b.name for b in bound.bindings} == {"files"}
-
-
 async def test_a_global_binding_needs_an_administrator_and_nothing_is_written(
     db_session: AsyncSession, test_user: dict
 ) -> None:
@@ -244,32 +219,6 @@ async def test_a_global_binding_needs_an_administrator_and_nothing_is_written(
         await service.bind(made.id, McpBindingCreate(scope="global"), test_user["id"], False, db_session, MASTER)
 
     assert len((await db_session.execute(select(McpBinding))).scalars().all()) == 1
-
-
-async def test_a_plain_member_cannot_bind_into_the_project(
-    db_session: AsyncSession, test_user: dict, test_user_2: dict
-) -> None:
-    project = await a_project(
-        db_session, test_user["id"], "p-bind-2", {test_user["id"]: "maintainer", test_user_2["id"]: "member"}
-    )
-    made = await service.create(_stdio(), test_user_2["id"], False, db_session, MASTER)
-
-    with pytest.raises(NotAProjectMaintainerError):
-        await service.bind(
-            made.id, McpBindingCreate(scope="project", project_id=project), test_user_2["id"], False, db_session, MASTER
-        )
-
-
-async def test_a_maintainer_cannot_bind_somebody_elses_definition_into_the_project(
-    db_session: AsyncSession, test_user: dict, test_user_2: dict
-) -> None:
-    project = await a_project(db_session, test_user["id"], "p-bind-3", {test_user["id"]: "maintainer"})
-    others = await service.create(_stdio(scope="global"), test_user_2["id"], True, db_session, MASTER)
-
-    with pytest.raises(NotAllowedToChangeMcpServerError):
-        await service.bind(
-            others.id, McpBindingCreate(scope="project", project_id=project), test_user["id"], False, db_session, MASTER
-        )
 
 
 async def test_binding_twice_in_one_scope_is_refused(db_session: AsyncSession, test_user: dict) -> None:
@@ -317,21 +266,3 @@ async def test_a_global_binding_is_switched_only_by_an_administrator(
         await service.switch(binding_id, McpBindingUpdate(enabled=False), test_user_2["id"], False, db_session)
     with pytest.raises(GlobalMcpAdminOnlyError):
         await service.unbind(binding_id, test_user_2["id"], False, db_session)
-
-
-async def test_a_maintainer_removes_any_binding_in_the_project_and_the_definition_stays(
-    db_session: AsyncSession, test_user: dict, test_user_2: dict
-) -> None:
-    project = await a_project(
-        db_session, test_user["id"], "p-bind-4", {test_user["id"]: "maintainer", test_user_2["id"]: "member"}
-    )
-    definition = await service.create(_stdio(), test_user_2["id"], False, db_session, MASTER)
-    db_session.add(McpBinding(mcp_server_id=definition.id, scope="project", name="files", project_id=project))
-    await db_session.commit()
-    project_binding = (await db_session.execute(select(McpBinding).where(McpBinding.scope == "project"))).scalar_one()
-
-    await service.unbind(project_binding.id, test_user["id"], False, db_session)
-
-    assert (await db_session.execute(select(McpBinding).where(McpBinding.scope == "project"))).scalars().all() == []
-    row = await db_session.get(McpServer, definition.id)
-    assert row is not None and not row.is_deleted

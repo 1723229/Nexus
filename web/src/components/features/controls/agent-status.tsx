@@ -27,6 +27,10 @@ export interface AgentStatusProps {
   isPausing?: boolean;
   /** Keep only the status control; the label stays for screen readers. */
   compact?: boolean;
+  /** The running control is already available as the composer's primary button. */
+  stopInComposer?: boolean;
+  /** Confirmation status and actions are displayed in the reply. */
+  confirmationInChat?: boolean;
 }
 
 export function AgentStatus({
@@ -36,6 +40,8 @@ export function AgentStatus({
   disabled = false,
   isPausing = false,
   compact = false,
+  stopInComposer = false,
+  confirmationInChat = false,
 }: AgentStatusProps) {
   const { t } = useTranslation("nexus");
   const progressInChat = useChatProgress();
@@ -67,7 +73,9 @@ export function AgentStatus({
     webSocketStatus === "CLOSED";
 
   const shouldShownAgentStop =
-    !shouldShownAgentError && curAgentState === AgentState.RUNNING;
+    !stopInComposer &&
+    !shouldShownAgentError &&
+    curAgentState === AgentState.RUNNING;
 
   const shouldShownAgentResume =
     !shouldShownAgentError &&
@@ -121,7 +129,14 @@ export function AgentStatus({
     };
   }, [isTransientCheckStatus]);
 
-  if (isTransientCheckStatus && !shouldRenderDoneStatus) {
+  if (
+    ((stopInComposer ||
+      (confirmationInChat &&
+        curAgentState === AgentState.AWAITING_USER_CONFIRMATION)) &&
+      webSocketStatus === "OPEN" &&
+      !isLoading) ||
+    (isTransientCheckStatus && !shouldRenderDoneStatus)
+  ) {
     return null;
   }
 
@@ -137,6 +152,7 @@ export function AgentStatus({
       <span
         className={cn(
           "text-2xs text-muted font-normal leading-5 min-w-0 max-w-full truncate",
+          isTransientCheckStatus && "@max-[360px]:sr-only",
           compactStatus && "sr-only",
         )}
         title={t(statusCode)}
@@ -148,6 +164,7 @@ export function AgentStatus({
         className={cn(
           "box-border content-stretch flex flex-row gap-0.75 items-center justify-center overflow-clip px-0.5 py-1 relative rounded-pill shrink-0 size-6 transition-all duration-200 active:scale-95 bg-transparent text-muted hover:bg-contrast/10 hover:text-contrast",
           isInteractive ? "cursor-pointer" : "cursor-default",
+          isInteractive && "[@media(pointer:coarse)]:size-11",
           isLoading && "text-warning",
           !isLoading && shouldShownAgentError && "text-status-error",
           !isLoading && isTransientCheckStatus && "text-status-success",

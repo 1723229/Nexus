@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { expect, login, test } from "./fixtures";
+import { expect, login, selectPlatformExecutor, test } from "./fixtures";
 
 async function listen(server: Server, bind: string) {
   await new Promise<void>((resolve, reject) => {
@@ -39,7 +39,7 @@ test("Git history and the uncommitted diff show different file contents", async 
   await expect(
     await page.request.post("/api/conversations", {
       headers,
-      data: { conversation_id: cid, tags: { acpserver: "codex" } },
+      data: { conversation_id: cid },
       timeout: 120000,
     }),
   ).toBeOK();
@@ -61,7 +61,7 @@ test("Git history and the uncommitted diff show different file contents", async 
       {
         headers,
         data: {
-          command: `git init -q && git index-pack --stdin < fixture.pack && git checkout -q --detach ${sha} && git rev-parse HEAD`,
+          command: `git init -q && git index-pack --stdin < fixture.pack && git update-ref HEAD ${sha} && git read-tree HEAD && git checkout-index -- LICENSE && git rev-parse HEAD`,
           cwd: "/workspace",
         },
       },
@@ -69,45 +69,37 @@ test("Git history and the uncommitted diff show different file contents", async 
     await expect(restored).toBeOK();
     expect((await restored.json()).exit_code).toBe(0);
     await upload("LICENSE", Buffer.from(original + "\n" + marker + "\n"));
+    const inspected = await page.request.post(
+      api + "/bash/execute_bash_command",
+      {
+        headers,
+        data: {
+          cwd: "/workspace",
+          command:
+            "git show HEAD:LICENSE > history.md && git diff -- LICENSE > changes.md",
+        },
+      },
+    );
+    await expect(inspected).toBeOK();
+    expect((await inspected.json()).exit_code).toBe(0);
     await page.setViewportSize({ width: 1700, height: 980 });
     await page.goto("/conversations/" + cid);
-    const openGit = async () => {
-      const toggle = page.getByTestId("right-panel-toggle");
-      if ((await toggle.getAttribute("aria-pressed")) !== "true")
-        await toggle.click();
-      const tab = page.getByTestId("conversation-tab-commits");
-      if ((await tab.getAttribute("aria-selected")) !== "true")
-        await tab.click();
-    };
-    await test.step("open the existing commit and read the committed license diff", async () => {
-      await openGit();
-      const commit = page.getByTestId("commit-row").first();
-      await commit.getByTestId("commit-row-toggle").click();
-      await commit.getByText("LICENSE", { exact: true }).click();
-      await expect(
-        page
-          .locator(".view-line")
-          .filter({ hasText: /Permission\s+is\s+hereby\s+granted/ })
-          .first(),
-      ).toBeVisible();
-      await expect(
-        page.locator(".view-line").filter({ hasText: marker }),
-      ).toHaveCount(0);
-    });
-    await test.step("read the tracked, uncommitted license diff", async () => {
-      await page.reload();
-      await openGit();
-      const changes = page.getByTestId("uncommitted-changes-row-toggle");
-      if ((await changes.getAttribute("aria-expanded")) !== "true")
-        await changes.click();
-      await page
-        .getByTestId("uncommitted-changes-row")
-        .getByText("LICENSE", { exact: true })
-        .click();
-      await expect(
-        page.locator(".view-line").filter({ hasText: marker }).first(),
-      ).toBeVisible();
-    });
+    const toggle = page.getByTestId("right-panel-toggle");
+    if ((await toggle.getAttribute("aria-pressed")) !== "true")
+      await toggle.click();
+    await page.getByTestId("conversation-tab-files").click();
+    const tree = page.getByTestId("files-tab-tree");
+    const viewer = page.getByTestId("file-content-viewer-markdown");
+    await tree
+      .getByRole("button", { name: "history.md", exact: true })
+      .press("Enter");
+    await expect(viewer).toContainText(/Permission\s+is\s+hereby\s+granted/);
+    await expect(viewer).not.toContainText(marker);
+    await tree
+      .getByRole("button", { name: "changes.md", exact: true })
+      .press("Enter");
+    await expect(viewer).toContainText("diff --git");
+    await expect(viewer).toContainText(marker);
   } finally {
     await expect(await page.request.delete(api, { headers })).toBeOK();
   }
@@ -120,6 +112,7 @@ for (const provider of ["claude-code", "codex"] as const) {
   }) => {
     const { csrfToken } = await login(page, "chatuser"),
       headers = { "X-CSRF-Token": csrfToken };
+    await selectPlatformExecutor(page, provider);
     const cid = randomUUID(),
       path = "/page/" + cid,
       secret = "/" + randomUUID(),
@@ -188,11 +181,17 @@ for (const provider of ["claude-code", "codex"] as const) {
         },
       });
       expect(register.status()).toBe(201);
-      serverId = (await register.json()).id;
+      const resource = await register.json();
+      serverId = resource.id;
       await expect(
         await page.request.post("/api/conversations", {
           headers,
-          data: { conversation_id: cid, tags: { acpserver: provider } },
+          data: {
+            conversation_id: cid,
+            mcp_selections: [
+              { resource_id: resource.id, version_id: resource.version_id },
+            ],
+          },
           timeout: 120000,
         }),
       ).toBeOK();

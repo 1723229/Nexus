@@ -1,7 +1,9 @@
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks
 from fastcrud import PaginatedListResponse, compute_offset, paginated_response
+from sqlalchemy import select
 
 from ...infrastructure.auth.authorization import load_permissions, require_permissions
 from ...infrastructure.auth.deps import (
@@ -12,11 +14,16 @@ from ...infrastructure.auth.deps import (
     FreshSessionPrincipalDep,
 )
 from ...infrastructure.auth.scope import carries_a_scope
+from ...infrastructure.auth.setup import auth
 from ...infrastructure.dependencies import AsyncSessionDep
+from ..common.exceptions import PermissionDeniedError
 from ..common.pagination import ItemsPerPageDep, PageDep
+from .crud import crud_users
 from .dependencies import UserServiceDep
-from .exceptions import EmailAlreadyRegisteredError
+from .exceptions import EmailAlreadyRegisteredError, UserNotFoundError
+from .models import User
 from .schemas import (
+    AccountAccess,
     UserCreate,
     UserProfileRead,
     UserRead,
@@ -105,11 +112,26 @@ async def create_user(
 async def get_users(
     db: AsyncSessionDep,
     user_service: UserServiceDep,
+    principal: CurrentPrincipalDep,
     page: PageDep = 1,
     items_per_page: ItemsPerPageDep = 10,
+    include_inactive: bool = False,
 ) -> dict[str, Any]:
     """Get paginated list of users."""
-    users_data = await user_service.get_paginated(skip=compute_offset(page, items_per_page), limit=items_per_page, db=db)
+    if include_inactive:
+        if carries_a_scope(principal) or not principal.is_superuser:
+            raise PermissionDeniedError("Platform administrator required")
+        users_data = await crud_users.get_multi(
+            db=db,
+            offset=compute_offset(page, items_per_page),
+            limit=items_per_page,
+            schema_to_select=UserRead,
+            sort_columns="id",
+            sort_orders="desc",
+            hashed_password__ne="DELETED_INVALID_HASH",
+        )
+    else:
+        users_data = await user_service.get_paginated(skip=compute_offset(page, items_per_page), limit=items_per_page, db=db)
 
     return paginated_response(crud_data=users_data, page=page, items_per_page=items_per_page)
 
@@ -138,6 +160,41 @@ async def get_current_user_profile(
 ) -> dict[str, Any]:
     """Get current authenticated user's profile."""
     return current_user
+
+
+@router.post("/provision", status_code=201, response_model=UserRead)
+async def provision_account(
+    user: UserCreate, _: CurrentSuperUserDep, db: AsyncSessionDep, user_service: UserServiceDep
+) -> dict[str, Any]:
+    return await user_service.create(user, db, temporary_password=True)
+
+
+@router.patch("/{username}/access", response_model=UserRead)
+async def update_account_access(username: str, values: AccountAccess, actor: CurrentSuperUserDep, db: AsyncSessionDep) -> User:
+    # Lock caller and subject in a stable order so two administrators cannot demote one another concurrently.
+    users = (
+        await db.scalars(
+            select(User).where(User.username.in_([username, actor["username"]])).order_by(User.id).with_for_update()
+        )
+    ).all()
+    target = next((user for user in users if user.username == username), None)
+    if target is None or target.hashed_password == "DELETED_INVALID_HASH":
+        raise UserNotFoundError("Account not found")
+    if not any(user.id == actor["id"] and user.is_superuser and not user.is_deleted for user in users):
+        raise PermissionDeniedError("Platform administrator required")
+    if target.id == actor["id"] and (not values.enabled or not values.is_superuser):
+        raise PermissionDeniedError("Another administrator must change your own access")
+    if target.oauth_provider:
+        raise PermissionDeniedError("This account is managed by its identity provider")
+    if target.is_superuser != values.is_superuser or target.is_deleted == values.enabled:
+        target.token_version += 1
+        target.is_superuser = values.is_superuser
+        target.is_deleted = not values.enabled
+        target.deleted_at = None if values.enabled else datetime.now(UTC)
+        await auth.sessions.revoke_all(target.id)
+        await db.commit()
+        await db.refresh(target)
+    return target
 
 
 @router.get(

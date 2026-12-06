@@ -9,8 +9,6 @@ from src.modules.mcp.models import McpBinding, McpServer
 from src.modules.mcp.sealing import MASK, unseal_secrets
 from src.modules.mcp.server_schemas import McpServerCreate
 from src.modules.mcp.service import McpService
-from src.modules.project.exceptions import NotAProjectMaintainerError
-from src.modules.project.models import Project, ProjectMember
 
 MASTER = "a-master-key-for-the-tests-0123456789"
 service = McpService()
@@ -116,37 +114,6 @@ async def test_an_ordinary_account_cannot_create_a_global_server_and_nothing_is_
 ) -> None:
     with pytest.raises(GlobalMcpAdminOnlyError):
         await service.create(_stdio(scope="global"), test_user["id"], False, db_session, MASTER)
-
-    assert (await db_session.execute(select(McpServer))).scalars().all() == []
-
-
-async def test_a_maintainer_creates_a_project_server(db_session: AsyncSession, test_user: dict) -> None:
-    project = Project(name="p-mcp", created_by=test_user["id"])
-    db_session.add(project)
-    await db_session.commit()
-    db_session.add(ProjectMember(project_id=project.id, user_id=test_user["id"], role="maintainer"))
-    await db_session.commit()
-
-    made = await service.create(_stdio(scope="project", project_id=project.id), test_user["id"], False, db_session, MASTER)
-
-    assert (made.bindings[0].scope, made.bindings[0].project_id, made.bindings[0].user_id) == (
-        "project",
-        project.id,
-        None,
-    )
-
-
-async def test_a_plain_member_cannot_create_a_project_server_and_nothing_is_written(
-    db_session: AsyncSession, test_user: dict, test_user_2: dict
-) -> None:
-    project = Project(name="p-mcp-2", created_by=test_user["id"])
-    db_session.add(project)
-    await db_session.commit()
-    db_session.add(ProjectMember(project_id=project.id, user_id=test_user_2["id"], role="member"))
-    await db_session.commit()
-
-    with pytest.raises(NotAProjectMaintainerError):
-        await service.create(_stdio(scope="project", project_id=project.id), test_user_2["id"], False, db_session, MASTER)
 
     assert (await db_session.execute(select(McpServer))).scalars().all() == []
 

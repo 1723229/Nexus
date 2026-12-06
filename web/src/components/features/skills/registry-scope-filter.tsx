@@ -13,8 +13,10 @@ export type ScopeFilter = (typeof options)[number]["scope"];
 export function RegistryScopeFilter({
   value,
   onChange,
+  disabled = false,
 }: {
   value: ScopeFilter;
+  disabled?: boolean;
   onChange: (value: ScopeFilter) => void;
 }) {
   const { t } = useTranslation("nexus");
@@ -23,19 +25,20 @@ export function RegistryScopeFilter({
     <div
       role="group"
       aria-label={t(I18nKey.MCP$SCOPE_LABEL)}
-      className="flex w-fit max-w-full flex-wrap gap-1 rounded-lg border border-border bg-surface-raised p-1"
+      className="flex w-fit max-w-full flex-wrap gap-2"
     >
       {options.map(({ scope, label }) => (
         <button
           key={scope}
           type="button"
+          disabled={disabled}
           aria-pressed={value === scope}
           onClick={() => onChange(scope)}
           className={cn(
-            "min-h-8 rounded-md px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-primary",
+            "min-h-8 rounded-full border border-transparent px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-60",
             value === scope
-              ? "bg-primary text-on-accent"
-              : "text-contrast hover:bg-interactive-hover",
+              ? "border-border-subtle bg-background text-contrast shadow-sm"
+              : "text-muted hover:bg-surface-raised",
           )}
         >
           {t(label)}

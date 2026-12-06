@@ -1,8 +1,13 @@
+import styles from "#/components/features/chat/composer.module.css";
+import { useConversationProjectFilter } from "#/stores/conversation-project-filter-store";
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigation } from "#/context/navigation-context";
 import { I18nKey } from "#/i18n/declaration";
-import { Typography } from "#/ui/typography";
+import {
+  homePromptDraftKey,
+  useResourceChoices,
+} from "#/stores/resource-choices";
 import { InteractiveChatBox } from "#/components/features/chat/interactive-chat-box";
 import { uploadFilesToConversation } from "#/api/conversation-file-upload.api";
 import AgentServerConversationService from "#/api/conversation-service/agent-server-conversation-service.api";
@@ -11,33 +16,14 @@ import { useConversationStore } from "#/stores/conversation-store";
 import { useCreateConversation } from "#/hooks/mutation/use-create-conversation";
 import { useModelStatus } from "#/hooks/query/use-model-status";
 import { useSandboxProfiles } from "#/hooks/query/use-sandbox-profiles";
-import NexusConversationService, {
-  AGENT_KINDS,
-  getPreferredAgent,
-  type AgentKind,
-} from "#/api/nexus-conversation/nexus-conversation.api";
+import NexusConversationService from "#/api/nexus-conversation/nexus-conversation.api";
 import { useConversationLaunchStore } from "#/stores/conversation-launch-store";
 import { randomUUID } from "#/utils/random-uuid";
+import { titleFromFirstMessage } from "#/utils/conversation-title";
 import {
   isRetryableLaunchError,
   launchErrorMessage,
 } from "#/utils/launch-error";
-
-interface KindStatus {
-  agent_kind: string;
-  source: string;
-}
-
-/** The agent is not a choice: the one used last if it has a key, else the first that has one. */
-function pickAgent(status: KindStatus[] | undefined): AgentKind {
-  const preferred = getPreferredAgent();
-  const ready = (kind: AgentKind) =>
-    (status ?? []).some(
-      (item) => item.agent_kind === kind && item.source !== "none",
-    );
-  if (ready(preferred)) return preferred;
-  return AGENT_KINDS.find(ready) ?? preferred;
-}
 
 /** Takes the first message and starts a conversation with it, like the original home composer. */
 export function NewChat() {
@@ -59,6 +45,9 @@ export function NewChat() {
     const composer = useConversationStore.getState();
     composer.addFiles(draft.files);
     composer.addImages(draft.images);
+    useResourceChoices.setState({
+      choices: draft.choices ?? [],
+    });
   }, [draft]);
   const { data: listed } = useSandboxProfiles();
   const profiles = (listed ?? []).filter(
@@ -67,10 +56,8 @@ export function NewChat() {
   const { mutateAsync, isPending } = useCreateConversation({
     disableToast: true,
   });
-  const agent = pickAgent(status);
   const submitting = React.useRef(false);
-  const noKey =
-    !!status && !status.some((item: KindStatus) => item.source !== "none");
+  const noKey = status?.source === "none";
 
   const handleSubmit = async (
     message: string,
@@ -86,13 +73,42 @@ export function NewChat() {
     )
       return;
     submitting.current = true;
+    const projectId = useConversationProjectFilter.getState().projectId;
+    const { choices, accountId } = useResourceChoices.getState();
+    useResourceChoices.getState().clear();
+    try {
+      if (accountId != null)
+        sessionStorage.removeItem(homePromptDraftKey(accountId));
+    } catch {
+      // The in-memory launch still owns the prompt when storage is unavailable.
+    }
     // Like the original home composer: go to the conversation at once and show
     // the first message while the sandbox starts, instead of waiting here.
     const launches = useConversationLaunchStore.getState();
-    const launchId = launches.begin(trimmed);
+    const fallbackTitle = titleFromFirstMessage(
+      trimmed,
+      files[0]?.name ?? images[0]?.name,
+    );
+    const launchId = launches.begin(
+      trimmed,
+      fallbackTitle,
+      [...files, ...images].map((file) => file.name),
+    );
     navigate(`/conversations/${launchId}`);
     let createdId =
-      draft?.profileId === profileId ? draft.createdId : undefined;
+      draft?.profileId === profileId &&
+      draft.projectId === projectId &&
+      choices.length === draft.choices?.length &&
+      choices.every((item) =>
+        draft.choices?.some(
+          (previous) =>
+            previous.kind === item.kind &&
+            previous.resource_id === item.resource_id &&
+            previous.version_id === item.version_id,
+        ),
+      )
+        ? draft.createdId
+        : undefined;
     let pendingSend =
       createdId &&
       draft?.pendingSend?.prompt === trimmed &&
@@ -104,8 +120,21 @@ export function NewChat() {
         : undefined;
     try {
       const urls = await Promise.all(images.map(convertImageToBase64));
-      createdId ??= (await mutateAsync({ agent, sandboxProfileId: profileId }))
-        .conversation_id;
+      const pins = (kind: "skill" | "mcp") =>
+        choices
+          .filter((item) => item.kind === kind)
+          .map(({ resource_id, version_id }) => ({ resource_id, version_id }));
+      if (!useConversationLaunchStore.getState().launches[launchId]) return;
+      createdId ??= (
+        await mutateAsync({
+          projectId,
+          fallbackTitle,
+          sandboxProfileId: profileId,
+          skillSelections: pins("skill"),
+          mcpSelections: pins("mcp"),
+        })
+      ).conversation_id;
+      if (!useConversationLaunchStore.getState().launches[launchId]) return;
       let text = pendingSend?.text ?? trimmed;
       if (files.length && !pendingSend) {
         const [conversation] =
@@ -113,6 +142,7 @@ export function NewChat() {
             createdId,
           ]);
         if (!conversation) throw new Error(t(I18nKey.NEWCHAT$FAILED));
+        if (!useConversationLaunchStore.getState().launches[launchId]) return;
         const result = await uploadFilesToConversation(
           createdId,
           files,
@@ -133,6 +163,7 @@ export function NewChat() {
           .join("\n\n");
       }
       pendingSend ??= { id: randomUUID(), prompt: trimmed, text };
+      if (!useConversationLaunchStore.getState().launches[launchId]) return;
       await NexusConversationService.send(
         createdId,
         text,
@@ -146,24 +177,29 @@ export function NewChat() {
       useConversationLaunchStore.getState().update(launchId, {
         error: launchErrorMessage(error, t(I18nKey.NEWCHAT$FAILED)),
         retryable: isRetryableLaunchError(error),
-        retry: { images, files, profileId, createdId, pendingSend },
+        retry: {
+          images,
+          files,
+          profileId,
+          projectId,
+          choices,
+          createdId,
+          pendingSend,
+        },
       });
     }
   };
 
   return (
-    <div
-      data-testid="new-chat"
-      className="flex w-full flex-col items-center pt-[max(4rem,28vh)] pb-10"
-    >
-      <div className="flex w-full max-w-200 flex-col gap-4 md:px-4">
-        <div className="flex w-full flex-col items-center gap-2 py-2">
-          <Typography.H1 className="w-full text-center leading-normal">
-            {t(I18nKey.NEWCHAT$TITLE)}
-          </Typography.H1>
-        </div>
+    <div data-testid="new-chat" className={styles.home}>
+      <div className={styles.homeColumn}>
+        <header className={styles.homeHeading}>
+          <h1>{t(I18nKey.NEWCHAT$TITLE)}</h1>
+          <p>{t(I18nKey.NEWCHAT$SUBTITLE)}</p>
+        </header>
         <div className="w-full">
           <InteractiveChatBox
+            home
             onSubmit={handleSubmit}
             disabled={isPending || noKey}
             placeholder={t(I18nKey.SUGGESTIONS$WHAT_TO_BUILD)}

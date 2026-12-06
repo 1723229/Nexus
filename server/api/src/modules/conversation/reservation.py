@@ -13,10 +13,10 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..project.models import ProjectMemberRole
-from ..project.policy import RANK, lock_projects, reachable, role_of
+from ..model.routing import Selection
+from ..project.policy import lock_projects, requiring
 from ..sandbox.models import ACTIVE_STATES, InstanceState, SandboxInstance
-from .exceptions import ConversationIdTakenError, ReadOnlyConversationError, SandboxLimitReachedError
+from .exceptions import ConversationIdTakenError, SandboxLimitReachedError
 from .models import Conversation
 from .schemas import ConversationCreate
 
@@ -47,13 +47,14 @@ async def reserve(
     *,
     max_live: int,
     max_per_user: int,
+    selection: Selection,
     profile_id: int | None = None,
 ) -> str:
     """Write the conversation and its ``creating`` instance, and answer the conversation's id.
 
     Raises:
         ProjectNotFoundError: The project is gone, or private and the caller is not in it.
-        ReadOnlyConversationError: The caller sees the project but may not write in it.
+        ProjectMembersOnlyError: The caller is not a project member.
         ConversationIdTakenError: The id the caller chose is already a conversation.
         SandboxLimitReachedError: The host or the caller already runs as many sandboxes as allowed.
     """
@@ -61,10 +62,7 @@ async def reserve(
 
     if payload.project_id is not None:
         await lock_projects(db, {payload.project_id})
-        await reachable(db, payload.project_id, user_id)
-        held = await role_of(db, payload.project_id, user_id, lock=True)
-        if held is None or RANK[held] < RANK[ProjectMemberRole.MEMBER.value]:
-            raise ReadOnlyConversationError()
+        await requiring(db, payload.project_id, user_id, "viewer", lock_role=True)
 
     try:
         # A caller-supplied id conflict takes precedence over quota.
@@ -81,8 +79,11 @@ async def reserve(
             id=conversation_id,
             owner_id=user_id,
             project_id=payload.project_id,
+            fallback_title=payload.fallback_title,
             tags=dict(payload.tags),
-            agent_kind=payload.agent_kind,
+            agent_kind=selection.executor.id,
+            model=selection.route.model,
+            execution_snapshot=selection.snapshot(),
             sandbox_profile_id=profile_id,
         )
     )

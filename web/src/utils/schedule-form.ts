@@ -1,6 +1,5 @@
 import type {
   Schedule,
-  ScheduleAgentKind,
   ScheduleInput,
   SchedulePatch,
   ScheduleOverlap,
@@ -11,7 +10,6 @@ export interface ScheduleFormValues {
   cron: string;
   timezone: string;
   prompt: string;
-  agent_kind: ScheduleAgentKind;
   overlap_policy: ScheduleOverlap;
 }
 
@@ -34,7 +32,6 @@ export function emptyScheduleForm(
     cron: "0 9 * * *",
     timezone,
     prompt: "",
-    agent_kind: "claude-code",
     overlap_policy: "skip",
   };
 }
@@ -45,7 +42,6 @@ export function formFromSchedule(schedule: Schedule): ScheduleFormValues {
     cron: schedule.cron,
     timezone: schedule.timezone,
     prompt: schedule.prompt,
-    agent_kind: schedule.agent_kind,
     overlap_policy: schedule.overlap_policy,
   };
 }
@@ -70,7 +66,6 @@ export function buildScheduleInput(values: ScheduleFormValues): ScheduleInput {
     cron: values.cron.trim().split(/\s+/).join(" "),
     timezone: values.timezone.trim() || "UTC",
     prompt: values.prompt,
-    agent_kind: values.agent_kind,
     overlap_policy: values.overlap_policy,
   };
 }
@@ -86,8 +81,6 @@ export function buildSchedulePatch(
   if (next.cron !== schedule.cron) patch.cron = next.cron;
   if (next.timezone !== schedule.timezone) patch.timezone = next.timezone;
   if (next.prompt !== schedule.prompt) patch.prompt = next.prompt;
-  if (next.agent_kind !== schedule.agent_kind)
-    patch.agent_kind = next.agent_kind;
   if (next.overlap_policy !== schedule.overlap_policy)
     patch.overlap_policy = next.overlap_policy;
   return patch;

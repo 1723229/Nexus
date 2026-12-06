@@ -1,5 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { expect, login, sandboxContainerId, test } from "./fixtures";
+import {
+  capturePlatformEvidence,
+  expect,
+  login,
+  selectPlatformExecutor,
+  sandboxContainerId,
+  test,
+} from "./fixtures";
 
 type EventRecord = {
   kind: string;
@@ -18,12 +25,13 @@ for (const provider of ["codex", "claude-code"] as const) {
     page,
   }) => {
     const { csrfToken } = await login(page, "chatuser");
+    await selectPlatformExecutor(page, provider);
     const headers = { "X-CSRF-Token": csrfToken };
     const id = randomUUID();
     const api = `/api/conversations/${id}`;
     const created = await page.request.post("/api/conversations", {
       headers,
-      data: { conversation_id: id, tags: { acpserver: provider } },
+      data: { conversation_id: id },
       timeout: 120000,
     });
     await expect(created).toBeOK();
@@ -91,6 +99,11 @@ for (const provider of ["codex", "claude-code"] as const) {
       const question = `New independent request. Reply with only ${replacement}. No tools.`;
       const oldIds = await test.step("interrupt a live terminal action", () =>
         interrupt(old));
+      await expect(page.getByTestId("play-button")).toBeVisible();
+      await capturePlatformEvidence(page, `${provider}-interrupted-tool`, {
+        executor: provider,
+        executionStatus: "paused",
+      });
       await send(question);
       await expect(
         page
@@ -105,6 +118,10 @@ for (const provider of ["codex", "claude-code"] as const) {
       await expect
         .poll(async () => (await state()).execution_status, { timeout: 120000 })
         .toBe("finished");
+      await capturePlatformEvidence(page, `${provider}-resumed-tool`, {
+        executor: provider,
+        executionStatus: "finished",
+      });
       const log = await events();
       const boundary = log.findIndex(
         (e) =>
@@ -124,61 +141,26 @@ for (const provider of ["codex", "claude-code"] as const) {
         ),
       ).toBe(false);
 
-      await test.step("select a different advertised model and thinking effort and read them from the engine", async () => {
-        const trigger = page.getByTestId("chat-input-llm-model");
-        await trigger.click();
-        const options = page.locator(
-          '[data-testid^="chat-input-acp-model-option-"]',
-        );
-        // The runtime publishes its model list after the first ACP turn.
-        // The open menu reads that snapshot on the 30-second metrics refresh.
-        await expect(options.first()).toBeVisible({ timeout: 35_000 });
-        const ids = await options.evaluateAll((els) =>
-          els.map((e) =>
-            (e as HTMLElement).dataset.testid!.replace(
-              "chat-input-acp-model-option-",
-              "",
-            ),
-          ),
-        );
-        const before = await state();
-        const choices = ids.filter((item) => item !== before.current_model_id);
-        const model =
-          provider === "codex"
-            ? (choices.find((item) => item.startsWith("gpt")) ?? choices[0])
-            : (choices.find((item) => item === "sonnet") ?? choices[0]);
-        expect(model).toBeTruthy();
-        await action(
-          "chat-input-acp-model-option-" + model,
-          "/switch_acp_model",
-        );
-        await expect
-          .poll(async () => (await state()).current_model_id)
-          .toBe(model);
-        await trigger.click();
-        const efforts = page.locator(
-          '[data-testid^="chat-input-acp-effort-option-"]',
-        );
-        await expect(efforts.first()).toBeVisible();
-        const current = (await state()).current_effort;
-        const effort = (
-          await efforts.evaluateAll((nodes) =>
-            nodes.map((n) =>
-              (n as HTMLElement).dataset.testid!.replace(
-                "chat-input-acp-effort-option-",
-                "",
-              ),
-            ),
-          )
-        ).find((item) => item !== current);
-        expect(effort).toBeTruthy();
-        await action(
-          "chat-input-acp-effort-option-" + effort,
-          "/switch_acp_effort",
-        );
-        await expect
-          .poll(async () => (await state()).current_effort)
-          .toBe(effort);
+      await test.step("ordinary chat keeps the configured model and cannot override its execution policy", async () => {
+        const original = await created.json();
+        expect(original.model).toBeTruthy();
+        for (const endpoint of ["switch_acp_model", "switch_acp_effort"]) {
+          expect(
+            (
+              await page.request.post(`${api}/${endpoint}`, {
+                headers,
+                data: { model: "other", effort: "high" },
+              })
+            ).status(),
+          ).toBe(404);
+        }
+        const batch = await page.request.post("/api/conversations/batch", {
+          headers,
+          data: { ids: [id] },
+        });
+        const [checked] = await batch.json();
+        expect(checked.model).toBe(original.model);
+        expect(checked).not.toHaveProperty("agent");
       });
       await test.step("stop the runtime in the status menu, then reopen the same persisted conversation", async () => {
         // Read only this test's container from the isolated deployment's Docker daemon.
@@ -202,6 +184,10 @@ for (const provider of ["codex", "claude-code"] as const) {
         expect((await events()).length).toBeGreaterThanOrEqual(log.length);
         expect(containerId()).toMatch(/^[a-f0-9]+$/);
         expect(containerId()).not.toBe(previousContainer);
+        await capturePlatformEvidence(page, `${provider}-restored-runtime-history`, {
+          executor: provider,
+          sandboxRecreated: true,
+        });
       });
     } finally {
       await expect(await page.request.delete(api, { headers })).toBeOK();

@@ -87,6 +87,17 @@ it("reads code and image descriptions and omits thought-only messages", () => {
   expect(speechSegments("![图表](figure.png)", 300, 32000)).toEqual(["图表"]);
   expect(speechSegments("<think>hidden</think>", 300, 32000)).toEqual([]);
 });
+it.each([
+  ["Alpha beta gamma.", 10, 40, ["Alpha beta", "gamma."]],
+  ["第一句话。第二句话。", 8, 100, ["第一句话。", "第二句话。"]],
+  ['"甲" "乙" "丙"', 30, 10, ['"甲"', '"乙"', '"丙"']],
+  ["one. two words", 9, 40, ["one.", "two words"]],
+])(
+  "preserves sentence or word boundaries for %s",
+  (text, chars, bytes, expected) => {
+    expect(speechSegments(text, chars, bytes)).toEqual(expected);
+  },
+);
 it("reflects a pause and resume from the native player", async () => {
   mount();
   const [a] = await screen.findAllByTestId("read-aloud");
@@ -105,7 +116,25 @@ it("reflects a pause and resume from the native player", async () => {
   expect(a).toHaveAttribute("aria-label", playingLabel);
   expect(synthesizeSpeech).toHaveBeenCalledOnce();
 });
-it("plays segments in order, pauses and resumes without synthesizing twice", async () => {
+it("synthesizes multiple sentences as one continuous audio when they fit", async () => {
+  mount();
+  const [a] = await screen.findAllByTestId("read-aloud");
+  fireEvent.click(a);
+  await waitFor(() => expect(Player.last.play).toHaveBeenCalledOnce());
+  expect(synthesizeSpeech).toHaveBeenCalledExactlyOnceWith(
+    "甲。乙。",
+    expect.any(AbortSignal),
+  );
+  await act(async () => Player.last.onended?.());
+  expect(synthesizeSpeech).toHaveBeenCalledOnce();
+  expect(screen.queryByTestId("stop-read-aloud")).toBeNull();
+});
+
+it("plays requests split by the provider limit in order and resumes without synthesizing twice", async () => {
+  vi.mocked(getVoiceCapabilities).mockResolvedValue({
+    ...caps,
+    tts_max_chars: 2,
+  });
   mount();
   const [a] = await screen.findAllByTestId("read-aloud");
   fireEvent.click(a);
@@ -138,11 +167,7 @@ it("stops active playback when the server disables TTS", async () => {
       },
     );
   });
-  await waitFor(() =>
-    screen
-      .getAllByTestId("read-aloud")
-      .forEach((button) => expect(button).toBeDisabled()),
-  );
+  await waitFor(() => expect(screen.queryByTestId("read-aloud")).toBeNull());
   expect(Player.last.pause).toHaveBeenCalledOnce();
   expect(URL.revokeObjectURL).toHaveBeenCalledOnce();
   expect(vi.mocked(synthesizeSpeech).mock.calls[0][1].aborted).toBe(true);

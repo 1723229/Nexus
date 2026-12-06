@@ -31,7 +31,7 @@ async def test_spending_it_on_one_route_spends_it_for_the_others_that_cost_the_s
     for _ in range(BUDGET):
         await owner.post("/api/mcp/test", json={"server": SERVER})
 
-    created = await owner.post("/api/conversations", json={"tags": {"acpserver": "claude-code"}})
+    created = await owner.post("/api/conversations", json={})
 
     assert created.status_code == 429
 
@@ -41,7 +41,7 @@ async def test_reading_is_never_counted_against_it(live):
     for _ in range(BUDGET + 2):
         await owner.post("/api/mcp/test", json={"server": SERVER})
 
-    for path in ("/api/conversations/search?limit=5", "/api/mcp/servers", "/api/model-endpoints/status"):
+    for path in ("/api/conversations?limit=5", "/api/mcp/servers", "/api/model-routes/effective"):
         assert [(await owner.get(path)).status_code for _ in range(BUDGET + 5)] == [200] * (BUDGET + 5), path
 
 
@@ -56,9 +56,12 @@ async def test_another_account_has_a_budget_of_its_own(live):
     assert answered.status_code == 422
 
 
-async def test_a_profile_validation_of_the_engines_own_route_is_counted_too(live):
+async def test_a_model_route_probe_is_counted_too(live):
     owner = await live.signed_in("owner")
-    answers = [(await owner.post("/api/profiles/none/validate", json={})).status_code for _ in range(BUDGET + 2)]
+    answers = [
+        (await owner.post("/api/model-routes/12345/probe", json={"expected_revision": 1})).status_code
+        for _ in range(BUDGET + 2)
+    ]
 
     assert answers[-1] == 429
-    assert 429 not in answers[:BUDGET]
+    assert answers[:BUDGET] == [404] * BUDGET

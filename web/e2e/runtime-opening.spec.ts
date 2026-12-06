@@ -12,7 +12,7 @@ test("reopening an idle conversation says its sandbox is returning, then shows t
   try {
     const made = await page.request.post("/api/conversations", {
       headers,
-      data: { conversation_id: id, tags: { acpserver: "claude-code" } },
+      data: { conversation_id: id },
       timeout: 120_000,
     });
     await expect(made).toBeOK();

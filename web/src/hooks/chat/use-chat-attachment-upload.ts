@@ -1,21 +1,28 @@
-import { useCallback } from "react";
-
-export type ChatAttachmentUploadOptions = {
-  fromPaste?: boolean;
-};
+import { useCallback, useEffect, useRef } from "react";
 import { isFileImage } from "#/utils/is-file-image";
 import { displayErrorToast } from "#/utils/custom-toast-handlers";
 import { validateFiles } from "#/utils/file-validation";
 import { processFiles, processImages } from "#/utils/file-processing";
 import { useConversationStore } from "#/stores/conversation-store";
 
+export type ChatAttachmentUploadOptions = {
+  fromPaste?: boolean;
+};
+
 /**
  * Shared attachment pipeline for home and conversation chat inputs.
  */
 export function useChatAttachmentUpload() {
+  const mounted = useRef(true);
+  const pending = useRef<File[]>([]);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      pending.current = [];
+    };
+  }, []);
   const {
-    images,
-    files,
     addImages,
     addFiles,
     addFileLoading,
@@ -26,8 +33,13 @@ export function useChatAttachmentUpload() {
   } = useConversationStore();
 
   const handleUpload = useCallback(
-    async (selectedFiles: File[], _options?: ChatAttachmentUploadOptions) => {
-      const validation = validateFiles(selectedFiles, [...images, ...files]);
+    async (selectedFiles: File[], options?: ChatAttachmentUploadOptions) => {
+      const { images, files } = useConversationStore.getState();
+      const validation = validateFiles(selectedFiles, [
+        ...images,
+        ...files,
+        ...pending.current,
+      ]);
 
       if (!validation.isValid) {
         displayErrorToast(`Error: ${validation.errorMessage}`);
@@ -36,8 +48,9 @@ export function useChatAttachmentUpload() {
 
       const validFiles = selectedFiles.filter((f) => !isFileImage(f));
       const validImages = selectedFiles.filter((f) => isFileImage(f));
+      pending.current.push(...selectedFiles);
 
-      if (validImages.length > 0) {
+      if (options?.fromPaste && validImages.length > 0) {
         markImagesAsPasted(validImages.map((image) => image.name));
       }
 
@@ -49,6 +62,7 @@ export function useChatAttachmentUpload() {
           processFiles(validFiles),
           processImages(validImages),
         ]);
+        if (!mounted.current) return;
 
         if (fileResults.successful.length > 0) {
           addFiles(fileResults.successful);
@@ -78,16 +92,19 @@ export function useChatAttachmentUpload() {
           );
         });
       } catch {
+        if (!mounted.current) return;
         validFiles.forEach((file) => removeFileLoading(file.name));
         validImages.forEach((image) => removeImageLoading(image.name));
         displayErrorToast(
           "An unexpected error occurred while processing files",
         );
+      } finally {
+        pending.current = pending.current.filter(
+          (file) => !selectedFiles.includes(file),
+        );
       }
     },
     [
-      images,
-      files,
       addImages,
       addFiles,
       addFileLoading,

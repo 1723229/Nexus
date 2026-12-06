@@ -10,7 +10,7 @@ export function ConversationWorkspaceDialog({
   onSelect,
   onClose,
 }: {
-  current?: number | null;
+  current: number | null;
   pending: boolean;
   onSelect: (project: number | null) => void;
   onClose: () => void;
@@ -18,13 +18,10 @@ export function ConversationWorkspaceDialog({
   const { t } = useTranslation("nexus");
   const projects = useRegistryProjects();
   const [value, setValue] = React.useState<number | null>(current ?? null);
+  const joined = projects.data?.filter((p) => p.my_role !== null);
   return (
     <ConfirmationModal
-      text={t(
-        current === undefined
-          ? I18nKey.PROJ$CHOOSE_WORKSPACE
-          : I18nKey.PROJ$MOVE_NOTICE,
-      )}
+      text={t(I18nKey.PROJ$MOVE_CHAT)}
       isConfirming={pending}
       confirmDisabled={
         value === current || projects.isLoading || projects.isError
@@ -42,13 +39,16 @@ export function ConversationWorkspaceDialog({
         className="rounded-lg border border-border bg-base-secondary p-2 text-contrast"
       >
         <option value="">{t(I18nKey.PROJ$PERSONAL_WORKSPACE)}</option>
-        {projects.data
-          ?.filter((p) => p.my_role === "member" || p.my_role === "maintainer")
-          .map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
+        {current !== null && !joined?.some((p) => p.id === current) && (
+          <option value={current} disabled>
+            #{current}
+          </option>
+        )}
+        {joined?.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.name}
+          </option>
+        ))}
       </select>
       {projects.isError && <p role="alert">{t(I18nKey.ERROR$GENERIC)}</p>}
     </ConfirmationModal>

@@ -37,7 +37,7 @@ beforeEach(() => {
   setActiveSelection({ backendId: "boundary" });
   // Only the HTTP server is substituted; frontend services and SDK clients run unchanged.
   server.use(
-    http.all(`${host}/*`, ({ request }) => {
+    http.all(`${host}/*`, async ({ request }) => {
       const url = new URL(request.url);
       paths.push(url.pathname + url.search);
       expect(request.headers.get("X-Session-API-Key")).toBe(
@@ -54,7 +54,9 @@ beforeEach(() => {
         });
       if (url.pathname === "/api/file/home")
         return HttpResponse.json({ home: "/home/agent" });
-      if (url.pathname === "/api/conversations")
+      if (url.pathname === "/api/conversations/batch") {
+        expect(request.method).toBe("POST");
+        expect(await request.json()).toEqual({ ids: [cid] });
         return HttpResponse.json([
           {
             id: cid,
@@ -64,6 +66,7 @@ beforeEach(() => {
             workspace: { working_dir: "/workspace" },
           },
         ]);
+      }
       if (url.pathname.endsWith("/file/download"))
         return HttpResponse.text("plan contents");
       if (url.pathname.endsWith("/bash/execute_bash_command"))

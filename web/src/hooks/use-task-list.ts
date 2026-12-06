@@ -14,7 +14,7 @@ export interface TaskListItem {
   notes?: string;
 }
 
-function getCodexTaskSnapshot(
+export function getCodexTaskSnapshot(
   event: ReturnType<typeof useEventStore.getState>["events"][number],
 ): TaskListItem[] | null {
   if (
@@ -57,7 +57,7 @@ function getCodexTaskSnapshot(
   }));
 }
 
-function getTaskListFromEvent(
+export function getAcpTaskSnapshot(
   event: ReturnType<typeof useEventStore.getState>["events"][number],
 ): TaskListItem[] | null {
   if (
@@ -77,6 +77,14 @@ function getTaskListFromEvent(
       )[item.status],
     }));
   }
+  return null;
+}
+
+function getTaskListFromEvent(
+  event: ReturnType<typeof useEventStore.getState>["events"][number],
+): TaskListItem[] | null {
+  const acpTasks = getAcpTaskSnapshot(event);
+  if (acpTasks) return acpTasks;
   if (
     isObservationEvent(event) &&
     event.observation.kind === "TaskTrackerObservation"

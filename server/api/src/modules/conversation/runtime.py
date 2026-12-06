@@ -10,7 +10,7 @@ from ..gateway.access import authorize
 from ..sandbox.driver import SandboxDriver
 from ..sandbox.models import ACTIVE_STATES, InstanceState, SandboxInstance
 from .creation import Provisioning
-from .exceptions import ConversationNotFoundError, ReadOnlyConversationError
+from .exceptions import ConversationNotFoundError
 from .reaper import finish_stop
 
 _driver: DockerSandboxDriver | None = None
@@ -34,12 +34,12 @@ def provisioning() -> Provisioning:
     )
 
 
-async def stop_runtime(db: AsyncSession, conversation_id: str, user_id: int, driver: SandboxDriver) -> None:
-    access = await authorize(db, conversation_id, user_id, lock=True)
+async def stop_runtime(
+    db: AsyncSession, conversation_id: str, user_id: int, driver: SandboxDriver, *, scoped: bool = False
+) -> None:
+    access = await authorize(db, conversation_id, user_id, scoped=scoped, lock=True)
     if access is None:
         raise ConversationNotFoundError()
-    if not access.can_write:
-        raise ReadOnlyConversationError()
     instance = await db.scalar(
         select(SandboxInstance)
         .where(SandboxInstance.conversation_id == conversation_id, SandboxInstance.state.in_(ACTIVE_STATES))

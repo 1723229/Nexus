@@ -1,20 +1,19 @@
 """The conversation list, batch read and update, decided on a real Postgres."""
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 from sqlalchemy import update
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.modules.conversation.cursor import InvalidCursorError
-from src.modules.conversation.exceptions import ConversationNotFoundError, ReadOnlyConversationError
+from src.modules.conversation.exceptions import ConversationNotFoundError
 from src.modules.conversation.models import Conversation
-from src.modules.conversation.move import move
-from src.modules.conversation.schemas import ConversationMove, ConversationUpdate
+from src.modules.conversation.schemas import ConversationUpdate
 from src.modules.conversation.service import ConversationService
-from src.modules.gateway.access import authorize
 from src.modules.project.models import Project, ProjectMember
 
 pytestmark = pytest.mark.asyncio
@@ -89,15 +88,14 @@ async def test_a_page_id_the_list_did_not_make_is_refused(db_session: AsyncSessi
         await SERVICE.list_page(test_user["id"], db_session, page_id="not-a-cursor")
 
 
-async def test_the_list_holds_what_the_caller_made_and_what_their_projects_hold(
-    db_session: AsyncSession, test_user: dict, test_user_2: dict
-):
+async def test_the_list_holds_only_what_the_caller_made(db_session: AsyncSession, test_user: dict, test_user_2: dict):
     me, other = test_user["id"], test_user_2["id"]
     shared = await a_project(db_session, other, "shared")
     elsewhere = await a_project(db_session, other, "elsewhere")
     await accepted(db_session, ProjectMember(project_id=shared, user_id=me, role="viewer"))
 
     mine = await a_conversation(db_session, me, BASE)
+    owned_project = await a_conversation(db_session, me, BASE, project=shared)
     theirs = await a_conversation(db_session, other, BASE)
     in_my_project = await a_conversation(db_session, other, BASE, project=shared)
     in_another = await a_conversation(db_session, other, BASE, project=elsewhere)
@@ -107,26 +105,41 @@ async def test_the_list_holds_what_the_caller_made_and_what_their_projects_hold(
 
     seen = set(await listed_ids(db_session, me))
 
-    assert seen == {mine, in_my_project}
-    assert not seen & {theirs, in_another, gone}
+    assert seen == {mine, owned_project}
+    assert [item.id for item in (await SERVICE.list_page(me, db_session, project_id=shared)).items] == [owned_project]
+    assert not seen & {theirs, in_my_project, in_another, gone}
 
 
-async def test_a_list_item_names_the_adapter_and_the_model(db_session: AsyncSession, test_user: dict):
+async def test_project_filter_precedes_the_page_limit_and_cursor(db_session, test_user, test_user_2):
+    owner, colleague = test_user["id"], test_user_2["id"]
+    project = await a_project(db_session, owner)
+    first = await a_conversation(db_session, owner, BASE + timedelta(minutes=2), project=project)
+    last = await a_conversation(db_session, owner, BASE, project=project)
+    await a_conversation(db_session, owner, BASE + timedelta(minutes=3))
+    await a_conversation(db_session, colleague, BASE + timedelta(minutes=1), project=project)
+    page = await SERVICE.list_page(owner, db_session, project_id=project, limit=1)
+    assert [item.id for item in page.items] == [first] and page.next_page_id
+    page = await SERVICE.list_page(owner, db_session, project_id=project, limit=1, page_id=page.next_page_id)
+    assert [item.id for item in page.items] == [last] and page.next_page_id is None
+
+
+async def test_a_list_item_omits_internal_agent_configuration(db_session: AsyncSession, test_user: dict):
     owner = test_user["id"]
-    await a_conversation(db_session, owner, BASE, agent_kind="codex", model="a-model", title="Hello", tags={"pinned": "true"})
+    await a_conversation(
+        db_session,
+        owner,
+        BASE,
+        agent_kind="codex",
+        model="a-model",
+        title="Hello",
+        tags={"pinned": "true", "agentprofileid": "old-id", "acpserver": "codex"},
+    )
 
     item = (await SERVICE.list_page(owner, db_session)).items[0]
 
-    assert (item.agent.kind, item.agent.acp_server, item.agent.acp_model) == ("ACPAgent", "codex", "a-model")
+    assert item.model == "a-model"
+    assert "agent" not in item.model_dump() and "codex" not in item.model_dump_json()
     assert (item.title, item.tags, item.execution_status) == ("Hello", {"pinned": "true"}, "idle")
-
-
-async def test_an_unknown_model_is_null_and_never_a_made_up_name(db_session: AsyncSession, test_user: dict):
-    await a_conversation(db_session, test_user["id"], BASE)
-
-    item = (await SERVICE.list_page(test_user["id"], db_session)).items[0]
-
-    assert item.agent.acp_model is None
 
 
 async def test_the_batch_read_keeps_the_order_asked_and_answers_null_for_what_the_caller_may_not_see(
@@ -164,7 +177,7 @@ async def test_tags_are_replaced_whole_and_a_title_change_leaves_them_alone(db_s
     identifier = await a_conversation(db_session, owner, BASE, tags={"pinned": "true", "acpserver": "claude-code"})
 
     renamed = await SERVICE.update(identifier, owner, ConversationUpdate(title="T"), db_session)
-    assert renamed.tags == {"pinned": "true", "acpserver": "claude-code"}
+    assert renamed.tags == {"pinned": "true"}
 
     replaced = await SERVICE.update(identifier, owner, ConversationUpdate(tags={"archived": "true"}), db_session)
 
@@ -181,6 +194,55 @@ async def test_an_update_that_names_nothing_leaves_the_row_as_it_was(db_session:
     assert (unchanged.title, unchanged.updated_at) == ("Same", BASE)
 
 
+async def test_first_message_title_is_saved_once_without_reordering_history(db_session, test_user):
+    owner = test_user["id"]
+    older = await a_conversation(db_session, owner, BASE)
+    newer = await a_conversation(db_session, owner, BASE + timedelta(hours=1), fallback_title="新问题")
+
+    first = await SERVICE.update(older, owner, ConversationUpdate(fallback_title="  原始问题  "), db_session)
+    repeat = await SERVICE.update(older, owner, ConversationUpdate(fallback_title="后续提问"), db_session)
+
+    assert (first.title, first.fallback_title, first.updated_at) == ("原始问题", "原始问题", BASE)
+    assert (repeat.title, repeat.fallback_title, repeat.updated_at) == ("原始问题", "原始问题", BASE)
+    assert await listed_ids(db_session, owner) == [newer, older]
+
+
+async def test_first_message_title_and_concurrent_rename_do_not_overwrite_the_rename(
+    test_db_engine, db_session, test_user, test_user_2
+):
+    owner = test_user["id"]
+    conversation_id = await a_conversation(db_session, owner, BASE)
+    sessions = async_sessionmaker(test_db_engine, expire_on_commit=False)
+
+    async def write(payload: ConversationUpdate):
+        async with sessions() as db:
+            return await SERVICE.update(conversation_id, owner, payload, db)
+
+    await asyncio.gather(
+        write(ConversationUpdate(title="手动标题")),
+        write(ConversationUpdate(fallback_title="临时标题")),
+    )
+    async with sessions() as db:
+        (row,) = await SERVICE.batch_get([uuid.UUID(conversation_id)], owner, db)
+        assert row is not None and (row.title, row.fallback_title) == ("手动标题", None)
+        with pytest.raises(ConversationNotFoundError):
+            await SERVICE.update(conversation_id, test_user_2["id"], ConversationUpdate(fallback_title="其他用户"), db)
+
+
+async def test_concurrent_first_message_titles_keep_a_single_winner(test_db_engine, db_session, test_user):
+    owner = test_user["id"]
+    conversation_id = await a_conversation(db_session, owner, BASE)
+    sessions = async_sessionmaker(test_db_engine, expire_on_commit=False)
+
+    async def write(title: str):
+        async with sessions() as db:
+            return await SERVICE.update(conversation_id, owner, ConversationUpdate(fallback_title=title), db)
+
+    first, second = await asyncio.gather(write("文件名"), write("首条提问"))
+    assert first.title == first.fallback_title == second.title == second.fallback_title
+    assert first.title in {"文件名", "首条提问"}
+
+
 async def test_a_stranger_is_told_the_conversation_does_not_exist(db_session: AsyncSession, test_user: dict, test_user_2: dict):
     identifier = await a_conversation(db_session, test_user["id"], BASE, title="Mine")
 
@@ -191,52 +253,13 @@ async def test_a_stranger_is_told_the_conversation_does_not_exist(db_session: As
     assert row is not None and row.title == "Mine"
 
 
-async def test_a_viewer_may_read_but_not_rename(db_session: AsyncSession, test_user: dict, test_user_2: dict):
-    project = await a_project(db_session, test_user["id"])
-    await accepted(db_session, ProjectMember(project_id=project, user_id=test_user_2["id"], role="viewer"))
-    identifier = await a_conversation(db_session, test_user["id"], BASE, project=project, title="Mine")
-    assert identifier in await listed_ids(db_session, test_user_2["id"])
-    [seen] = await SERVICE.batch_get([uuid.UUID(identifier)], test_user_2["id"], db_session)
-    assert seen is not None and not seen.can_write and not seen.can_move
-
-    with pytest.raises(ReadOnlyConversationError):
-        await SERVICE.update(identifier, test_user_2["id"], ConversationUpdate(title="Taken"), db_session)
-
-    row = await db_session.get(Conversation, identifier, populate_existing=True)
-    assert row is not None and (row.title, row.updated_at) == ("Mine", BASE)
-
-
-async def test_moving_a_private_conversation_revokes_its_schedule_tools(db_session, test_user, test_user_2, tmp_path):
-    owner, viewer = test_user["id"], test_user_2["id"]
+@pytest.mark.parametrize("role", ["member", "viewer", "maintainer"])
+async def test_project_roles_do_not_grant_conversation_access(db_session, test_user, test_user_2, role):
+    owner, colleague = test_user["id"], test_user_2["id"]
     project = await a_project(db_session, owner)
-    await accepted(db_session, ProjectMember(project_id=project, user_id=owner, role="maintainer"))
-    await accepted(db_session, ProjectMember(project_id=project, user_id=viewer, role="viewer"))
-    cid = await a_conversation(db_session, owner, BASE, injected={"schedule_tools": True})
-    assert await authorize(db_session, cid, owner, scoped=True) is None
-    destination = ConversationMove(from_project_id=None, project_id=project)
-
-    def stopped():
-        pytest.fail("Moving a stopped workspace must not start Docker")
-
-    await move(db_session, cid, owner, destination, stopped, str(tmp_path))
-    await move(db_session, cid, owner, destination, stopped, str(tmp_path))
-    [visible] = await SERVICE.batch_get([uuid.UUID(cid)], viewer, db_session)
-    assert visible is not None and visible.project_id == project and not visible.can_write
-    row = await db_session.get(Conversation, cid)
-    assert row is not None and row.injected["schedule_tools"] is False
-    personal = ConversationMove(from_project_id=project, project_id=None)
+    await accepted(db_session, ProjectMember(project_id=project, user_id=colleague, role=role))
+    cid = await a_conversation(db_session, owner, BASE, project=project)
+    assert not await listed_ids(db_session, colleague)
+    assert await SERVICE.batch_get([uuid.UUID(cid)], colleague, db_session) == [None]
     with pytest.raises(ConversationNotFoundError):
-        await move(db_session, cid, viewer, personal, stopped, str(tmp_path))
-    await move(db_session, cid, owner, personal, stopped, str(tmp_path))
-    assert await SERVICE.batch_get([uuid.UUID(cid)], viewer, db_session) == [None]
-    assert not (await db_session.get(Conversation, cid)).injected["schedule_tools"]
-
-
-async def test_a_project_member_who_can_write_may_rename(db_session: AsyncSession, test_user: dict, test_user_2: dict):
-    project = await a_project(db_session, test_user["id"])
-    await accepted(db_session, ProjectMember(project_id=project, user_id=test_user_2["id"], role="member"))
-    identifier = await a_conversation(db_session, test_user["id"], BASE, project=project)
-
-    changed = await SERVICE.update(identifier, test_user_2["id"], ConversationUpdate(title="Team name"), db_session)
-
-    assert changed.title == "Team name"
+        await SERVICE.update(cid, colleague, ConversationUpdate(title="Taken"), db_session)

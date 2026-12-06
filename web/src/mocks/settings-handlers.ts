@@ -1,7 +1,6 @@
-import { http, delay, HttpResponse } from "msw";
-import type { SaveProfileRequest } from "#/api/profiles-service/profiles-service.api";
+import { http, HttpResponse } from "msw";
 import { DEFAULT_SETTINGS } from "#/services/settings";
-import { Settings, SettingsValue } from "#/types/settings";
+import { Settings } from "#/types/settings";
 import {
   OPENAI_SUBSCRIPTION_DEVICE_POLL_PATH,
   OPENAI_SUBSCRIPTION_DEVICE_START_PATH,
@@ -10,32 +9,6 @@ import {
   OPENAI_SUBSCRIPTION_STATUS_PATH,
   OPENAI_SUBSCRIPTION_VENDOR,
 } from "#/constants/llm-subscription";
-
-/** Simple recursive merge — objects merge, scalars overwrite. */
-function deepMerge(
-  base: Record<string, unknown>,
-  patch: Record<string, unknown>,
-): Record<string, unknown> {
-  const result = { ...base };
-  for (const [key, value] of Object.entries(patch)) {
-    if (
-      value != null &&
-      typeof value === "object" &&
-      !Array.isArray(value) &&
-      typeof result[key] === "object" &&
-      result[key] != null &&
-      !Array.isArray(result[key])
-    ) {
-      result[key] = deepMerge(
-        result[key] as Record<string, unknown>,
-        value as Record<string, unknown>,
-      );
-    } else {
-      result[key] = value;
-    }
-  }
-  return result;
-}
 
 const DEFAULT_AGENT_SETTINGS = DEFAULT_SETTINGS.agent_settings ?? {};
 const llmDefaults = (DEFAULT_AGENT_SETTINGS as Record<string, unknown>).llm as
@@ -547,112 +520,23 @@ export const MOCK_DEFAULT_USER_SETTINGS: Settings = {
   },
 };
 
-const MOCK_USER_PREFERENCES: {
-  settings: Settings | null;
-} = {
-  settings: structuredClone(MOCK_DEFAULT_USER_SETTINGS),
-};
-
-interface MockLlmProfile {
-  name: string;
-  config: Record<string, SettingsValue>;
-  api_key_set: boolean;
-}
-
-const MOCK_LLM_PROFILES: {
-  profiles: Map<string, MockLlmProfile>;
-  activeProfile: string | null;
-} = {
-  profiles: new Map(),
-  activeProfile: null,
-};
-
+let memoryEnabled = false;
+let appPreferences: Record<string, unknown> = {};
 let mockOpenAISubscriptionConnected = false;
 
-const getProfileNameParam = (value: unknown): string =>
-  decodeURIComponent(
-    Array.isArray(value) ? String(value[0] ?? "") : String(value ?? ""),
-  );
-
-const profileToListItem = (profile: MockLlmProfile) => ({
-  name: profile.name,
-  model: typeof profile.config.model === "string" ? profile.config.model : null,
-  base_url:
-    typeof profile.config.base_url === "string"
-      ? profile.config.base_url
-      : null,
-  api_key_set: profile.api_key_set,
-});
-
-const applyProfileToMockSettings = (profile: MockLlmProfile) => {
-  const current =
-    MOCK_USER_PREFERENCES.settings ||
-    structuredClone(MOCK_DEFAULT_USER_SETTINGS);
-
-  MOCK_USER_PREFERENCES.settings = {
-    ...current,
-    agent_settings: {
-      ...(current.agent_settings ?? {}),
-      llm: structuredClone(profile.config),
-    },
-    llm_api_key_set: profile.api_key_set,
-  };
-};
-
-const buildProfileDetail = (
-  profile: MockLlmProfile,
-  exposeSecrets: string | null,
-) => {
-  const config = structuredClone(profile.config);
-
-  if (profile.api_key_set && "api_key" in config) {
-    if (exposeSecrets === "encrypted") {
-      config.api_key = `gAAAAA_mock_encrypted_${profile.name}`;
-    } else if (exposeSecrets === "plaintext") {
-      // Keep the mock plaintext value.
-    } else {
-      config.api_key = null;
-    }
-  }
-
-  return {
-    name: profile.name,
-    config,
-    api_key_set: profile.api_key_set,
-  };
-};
-
-const saveMockProfile = (name: string, request: SaveProfileRequest) => {
-  const llm = structuredClone(
-    (request.llm ?? {}) as Record<string, SettingsValue>,
-  );
-
-  if (typeof llm.model !== "string" || llm.model.trim().length === 0) {
-    return null;
-  }
-
-  const profile: MockLlmProfile = {
-    name,
-    config: llm,
-    api_key_set:
-      typeof llm.api_key === "string" && llm.api_key.trim().length > 0,
-  };
-
-  MOCK_LLM_PROFILES.profiles.set(name, profile);
-
-  if (MOCK_LLM_PROFILES.activeProfile === name) {
-    applyProfileToMockSettings(profile);
-  }
-
-  return profile;
-};
-
 export const resetTestHandlersMockSettings = () => {
-  MOCK_USER_PREFERENCES.settings = structuredClone(MOCK_DEFAULT_USER_SETTINGS);
-  MOCK_LLM_PROFILES.profiles.clear();
-  MOCK_LLM_PROFILES.activeProfile = null;
+  memoryEnabled = false;
+  appPreferences = {};
   mockOpenAISubscriptionConnected = false;
 };
+
+function preferences() {
+  return {
+    agent_settings: { agent_context: { load_memory: memoryEnabled } },
+    conversation_settings: {},
+    misc_settings: { app_preferences: appPreferences },
+  };
+}
 
 // Mock model data used by provider/model endpoints
 const MOCK_MODELS = [
@@ -824,133 +708,6 @@ export const SETTINGS_HANDLERS = [
     HttpResponse.json(["llm", "none"]),
   ),
 
-  http.get("*/api/profiles", async () =>
-    HttpResponse.json({
-      profiles: Array.from(MOCK_LLM_PROFILES.profiles.values()).map(
-        profileToListItem,
-      ),
-      active_profile: MOCK_LLM_PROFILES.activeProfile,
-    }),
-  ),
-
-  http.get("*/api/profiles/:name", async ({ params, request }) => {
-    const name = getProfileNameParam(params.name);
-    const profile = MOCK_LLM_PROFILES.profiles.get(name);
-
-    if (!profile) {
-      return HttpResponse.json(
-        { detail: `Profile '${name}' not found` },
-        { status: 404 },
-      );
-    }
-
-    return HttpResponse.json(
-      buildProfileDetail(profile, request.headers.get("X-Expose-Secrets")),
-    );
-  }),
-
-  http.post("*/api/profiles/:name", async ({ params, request }) => {
-    const name = getProfileNameParam(params.name);
-    const body = (await request.json()) as SaveProfileRequest | null;
-
-    if (!body) {
-      return HttpResponse.json({ detail: "Empty body" }, { status: 400 });
-    }
-
-    const profile = saveMockProfile(name, body);
-    if (!profile) {
-      return HttpResponse.json(
-        { detail: "Profile requires llm.model" },
-        { status: 400 },
-      );
-    }
-
-    return HttpResponse.json(
-      { name: profile.name, message: `Profile '${profile.name}' saved` },
-      { status: 201 },
-    );
-  }),
-
-  http.delete("*/api/profiles/:name", async ({ params }) => {
-    const name = getProfileNameParam(params.name);
-    MOCK_LLM_PROFILES.profiles.delete(name);
-
-    if (MOCK_LLM_PROFILES.activeProfile === name) {
-      MOCK_LLM_PROFILES.activeProfile = null;
-    }
-
-    return HttpResponse.json({
-      name,
-      message: `Profile '${name}' deleted`,
-    });
-  }),
-
-  http.post("*/api/profiles/:name/rename", async ({ params, request }) => {
-    const name = getProfileNameParam(params.name);
-    const body = (await request.json()) as { new_name?: string } | null;
-    const newName = body?.new_name?.trim() ?? "";
-    const profile = MOCK_LLM_PROFILES.profiles.get(name);
-
-    if (!profile) {
-      return HttpResponse.json(
-        { detail: `Profile '${name}' not found` },
-        { status: 404 },
-      );
-    }
-
-    if (!newName) {
-      return HttpResponse.json(
-        { detail: "new_name is required" },
-        { status: 400 },
-      );
-    }
-
-    if (newName !== name && MOCK_LLM_PROFILES.profiles.has(newName)) {
-      return HttpResponse.json(
-        { detail: `Profile '${newName}' already exists` },
-        { status: 409 },
-      );
-    }
-
-    MOCK_LLM_PROFILES.profiles.delete(name);
-    const renamedProfile = { ...profile, name: newName };
-    MOCK_LLM_PROFILES.profiles.set(newName, renamedProfile);
-
-    if (MOCK_LLM_PROFILES.activeProfile === name) {
-      MOCK_LLM_PROFILES.activeProfile = newName;
-      applyProfileToMockSettings(renamedProfile);
-    }
-
-    return HttpResponse.json({
-      name: newName,
-      message: `Profile '${name}' renamed to '${newName}'`,
-    });
-  }),
-
-  http.post("*/api/profiles/:name/activate", async ({ params }) => {
-    const name = getProfileNameParam(params.name);
-    const profile = MOCK_LLM_PROFILES.profiles.get(name);
-
-    if (!profile) {
-      return HttpResponse.json(
-        { detail: `Profile '${name}' not found` },
-        { status: 404 },
-      );
-    }
-
-    MOCK_LLM_PROFILES.activeProfile = name;
-    applyProfileToMockSettings(profile);
-
-    return HttpResponse.json({
-      name,
-      message: `Profile '${name}' activated and applied to current settings`,
-      llm_applied: true,
-    });
-  }),
-
-  // Built-in integration connection lookups of a cloud instance; the default
-  // user has linked neither Slack nor a Jira Cloud workspace (Jira answers
-  // 404 for "no link").
   http.get("*/slack/status", () => HttpResponse.json({ connected: false })),
 
   http.get(
@@ -958,276 +715,81 @@ export const SETTINGS_HANDLERS = [
     () => new HttpResponse(null, { status: 404 }),
   ),
 
-  http.get("*/api/settings/conversation-schema", async () => {
-    await delay();
-    return HttpResponse.json(MOCK_CONVERSATION_SETTINGS_SCHEMA);
-  }),
-
-  http.get("*/api/v1/settings/conversation-schema", async () => {
-    await delay();
-    return HttpResponse.json(MOCK_CONVERSATION_SETTINGS_SCHEMA);
-  }),
-
-  http.get("*/api/v1/settings", async () => {
-    await delay();
-    const { settings } = MOCK_USER_PREFERENCES;
-
-    if (!settings) return HttpResponse.json(null, { status: 404 });
-
-    return HttpResponse.json(settings);
-  }),
-
-  // New settings API endpoints (GET /api/settings with X-Expose-Secrets header support)
-  http.get("*/api/settings", async ({ request }) => {
-    // Exclude sub-paths like /api/settings/agent-schema (handled by separate handlers)
-    const url = new URL(request.url);
-    const pathParts = url.pathname.split("/").filter(Boolean);
-    if (pathParts.length > 2) return undefined;
-
-    await delay();
-    const { settings } = MOCK_USER_PREFERENCES;
-
-    const DEFAULT_APP_PREFERENCES = {
-      language: null,
-      user_consents_to_analytics: null,
-      enable_sound_notifications: null,
-      git_user_name: null,
-      git_user_email: null,
-      title_llm_profile: null,
-      disabled_skills: [],
-    };
-
-    if (!settings) {
-      return HttpResponse.json({
-        agent_settings: {},
-        conversation_settings: {},
-        llm_api_key_is_set: false,
-        misc_settings: { app_preferences: DEFAULT_APP_PREFERENCES },
-      });
-    }
-
-    const exposeSecrets = request.headers.get("X-Expose-Secrets");
-
-    // Build agent_settings, handling secrets based on header
-    const agentSettings = structuredClone(
-      settings.agent_settings ?? {},
-    ) as Record<string, unknown>;
-    const llm = agentSettings.llm as Record<string, unknown> | undefined;
-    if (llm?.api_key) {
-      if (exposeSecrets === "encrypted") {
-        // Return a mock "encrypted" value
-        llm.api_key = `gAAAAA_mock_encrypted_${String(llm.api_key).slice(0, 8)}`;
-      } else if (exposeSecrets === "plaintext") {
-        // Keep as-is (plaintext)
-      } else {
-        // Redact
-        llm.api_key = "**********";
-      }
-    }
-
-    const llmApiKeySet =
-      !!settings.llm_api_key_set ||
-      (!!(settings.agent_settings as Record<string, unknown> | undefined)
-        ?.llm &&
-        !!(
-          (settings.agent_settings as Record<string, unknown>).llm as Record<
-            string,
-            unknown
-          >
-        )?.api_key);
-
-    // Reuse the persisted misc_settings.app_preferences for repeat fetches,
-    // but always fall back to the default-empty block so the GUI sees a
-    // deterministic shape on first read.
-    const storedMisc = (settings as Record<string, unknown>).misc_settings as
-      { app_preferences?: Record<string, unknown> } | undefined;
-    const appPreferences = {
-      ...DEFAULT_APP_PREFERENCES,
-      ...(storedMisc?.app_preferences ?? {}),
-    };
-
-    return HttpResponse.json({
-      agent_settings: agentSettings,
-      conversation_settings: settings.conversation_settings ?? {},
-      llm_api_key_is_set: llmApiKeySet,
-      misc_settings: { app_preferences: appPreferences },
-    });
-  }),
-
-  // PATCH /api/settings - incremental updates
+  http.get("*/api/settings/conversation-schema", () =>
+    HttpResponse.json({ model_name: "Preferences", sections: [] }),
+  ),
+  http.get("*/api/settings/agent-schema", () =>
+    HttpResponse.json({
+      model_name: "Preferences",
+      sections: MOCK_AGENT_SETTINGS_SCHEMA.sections
+        .filter((section) => section.key === "agent_context")
+        .map((section) => ({
+          ...section,
+          fields: section.fields.filter(
+            (field) => field.key === "agent_context.load_memory",
+          ),
+        })),
+    }),
+  ),
+  http.get("*/api/settings", ({ request }) =>
+    new URL(request.url).pathname === "/api/settings"
+      ? HttpResponse.json(preferences())
+      : undefined,
+  ),
   http.patch("*/api/settings", async ({ request }) => {
-    await delay();
+    if (new URL(request.url).pathname !== "/api/settings") return undefined;
     const body = (await request.json()) as {
-      agent_settings_diff?: Record<string, unknown>;
-      conversation_settings_diff?: Record<string, SettingsValue>;
-      misc_settings_diff?: {
-        app_preferences?: Record<string, unknown>;
-      };
+      agent_settings_diff?: { agent_context?: { load_memory?: boolean } };
+      misc_settings_diff?: { app_preferences?: Record<string, unknown> };
     } | null;
-
-    if (!body) {
-      return HttpResponse.json({ error: "Empty body" }, { status: 400 });
-    }
-
+    const invalid = () =>
+      HttpResponse.json({ detail: "Unsupported preference." }, { status: 422 });
     if (
-      !body.agent_settings_diff &&
-      !body.conversation_settings_diff &&
-      !body.misc_settings_diff
-    ) {
-      return HttpResponse.json(
-        {
-          error:
-            "At least one of agent_settings_diff, conversation_settings_diff, or misc_settings_diff must be provided",
-        },
-        { status: 400 },
-      );
-    }
-
-    const current =
-      MOCK_USER_PREFERENCES.settings ||
-      structuredClone(MOCK_DEFAULT_USER_SETTINGS);
-    const nextSettings: Settings = { ...current };
-
-    if (body.agent_settings_diff) {
-      const merged = deepMerge(
-        (current.agent_settings ?? {}) as Record<string, unknown>,
-        body.agent_settings_diff,
-      );
-      nextSettings.agent_settings = merged as Settings["agent_settings"];
-
-      // Sync llm_api_key_set
-      const llm = merged.llm as Record<string, unknown> | undefined;
-      if (
-        llm?.api_key &&
-        typeof llm.api_key === "string" &&
-        llm.api_key.trim().length > 0
-      ) {
-        nextSettings.llm_api_key_set = true;
-      }
-    }
-
-    if (body.conversation_settings_diff) {
-      nextSettings.conversation_settings = {
-        ...(current.conversation_settings ?? {}),
-        ...body.conversation_settings_diff,
-      };
-    }
-
-    if (body.misc_settings_diff) {
-      const existingMisc = (current as Record<string, unknown>)
-        .misc_settings as
-        { app_preferences?: Record<string, unknown> } | undefined;
-      // Deep-merge: nested `app_preferences` overlays field-by-field;
-      // `disabled_skills` lists are replaced wholesale. This mirrors the
-      // SDK's `_deep_merge` behaviour for the two-level shape currently
-      // stored in `misc_settings`.
-      const nextMisc: { app_preferences?: Record<string, unknown> } = {
-        ...(existingMisc ?? {}),
-      };
-      if (body.misc_settings_diff.app_preferences) {
-        nextMisc.app_preferences = {
-          ...(existingMisc?.app_preferences ?? {}),
-          ...body.misc_settings_diff.app_preferences,
-        };
-      }
-      (nextSettings as Record<string, unknown>).misc_settings = nextMisc;
-    }
-
-    MOCK_USER_PREFERENCES.settings = nextSettings;
-
-    // Return the updated settings (without secrets exposed)
-    return HttpResponse.json({
-      agent_settings: nextSettings.agent_settings ?? {},
-      conversation_settings: nextSettings.conversation_settings ?? {},
-      llm_api_key_is_set: nextSettings.llm_api_key_set ?? false,
-      misc_settings: ((nextSettings as Record<string, unknown>)
-        .misc_settings as
-        { app_preferences?: Record<string, unknown> } | undefined) ?? {
-        app_preferences: {},
-      },
-    });
-  }),
-
-  http.post("*/api/mcp/test", async () => {
-    await delay();
-    return HttpResponse.json({ ok: true, tools: ["mock_tool"] });
-  }),
-
-  http.get("*/api/settings/agent-schema", async () => {
-    await delay();
-    return HttpResponse.json(MOCK_AGENT_SETTINGS_SCHEMA);
-  }),
-
-  http.get("*/api/v1/settings/agent-schema", async () => {
-    await delay();
-    return HttpResponse.json(MOCK_AGENT_SETTINGS_SCHEMA);
-  }),
-
-  http.post("*/api/v1/settings", async ({ request }) => {
-    await delay();
-    const body = (await request.json()) as Record<string, unknown> | null;
-
-    if (body) {
-      const current =
-        MOCK_USER_PREFERENCES.settings ||
-        structuredClone(MOCK_DEFAULT_USER_SETTINGS);
-
-      if ("agent_settings" in body || "conversation_settings" in body) {
-        return HttpResponse.json(
-          {
-            error: "Use *_diff nested settings payloads",
-            keys: ["agent_settings", "conversation_settings"].filter(
-              (key) => key in body,
-            ),
-          },
-          { status: 422 },
-        );
-      }
-
-      const nextSettings: Settings = { ...current };
-
-      const agentSettingsPatch = body.agent_settings_diff as
-        Record<string, unknown> | undefined;
-      if (agentSettingsPatch) {
-        const merged = deepMerge(
-          (current.agent_settings ?? {}) as Record<string, unknown>,
-          agentSettingsPatch,
-        );
-        nextSettings.agent_settings = merged as Settings["agent_settings"];
-      }
-
-      const conversationSettingsPatch = body.conversation_settings_diff as
-        Record<string, SettingsValue> | undefined;
-      if (conversationSettingsPatch) {
-        nextSettings.conversation_settings = {
-          ...(current.conversation_settings ?? {}),
-          ...conversationSettingsPatch,
-        };
-      }
-
-      // Apply top-level fields (excluding nested settings)
-      for (const [key, value] of Object.entries(body)) {
-        if (
-          key !== "agent_settings_diff" &&
-          key !== "conversation_settings_diff" &&
-          key !== "agent_settings_schema" &&
-          key !== "conversation_settings_schema"
-        ) {
-          (nextSettings as Record<string, unknown>)[key] = value;
-        }
-      }
-
-      MOCK_USER_PREFERENCES.settings = nextSettings;
-      return HttpResponse.json(null, { status: 200 });
-    }
-
-    return HttpResponse.json(null, { status: 400 });
-  }),
-
-  // POST /api/mcp/test – MCP server connectivity check before install.
-  // Returns ok:true so the install modal can proceed to save and close.
-  http.post("*/api/mcp/test", async () => {
-    await delay();
-    return HttpResponse.json({ ok: true, tools: [] });
+      !body ||
+      !Object.keys(body).length ||
+      Object.keys(body).some(
+        (key) => !["agent_settings_diff", "misc_settings_diff"].includes(key),
+      )
+    )
+      return invalid();
+    const agent = body.agent_settings_diff,
+      misc = body.misc_settings_diff;
+    if (
+      agent !== undefined &&
+      (!agent ||
+        Object.keys(agent).length !== 1 ||
+        typeof agent.agent_context?.load_memory !== "boolean" ||
+        Object.keys(agent.agent_context).length !== 1)
+    )
+      return invalid();
+    if (
+      misc !== undefined &&
+      (!misc ||
+        Object.keys(misc).some((key) => key !== "app_preferences") ||
+        (misc.app_preferences !== undefined &&
+          (!misc.app_preferences ||
+            Array.isArray(misc.app_preferences) ||
+            typeof misc.app_preferences !== "object")))
+    )
+      return invalid();
+    const updates = misc?.app_preferences ?? {};
+    if (
+      Object.keys(updates).some(
+        (key) =>
+          ![
+            "language",
+            "user_consents_to_analytics",
+            "enable_sound_notifications",
+            "git_user_name",
+            "git_user_email",
+            "workspace_file_discovery",
+            "home_pinned_automations",
+          ].includes(key),
+      )
+    )
+      return invalid();
+    memoryEnabled = agent?.agent_context?.load_memory ?? memoryEnabled;
+    appPreferences = { ...appPreferences, ...updates };
+    return HttpResponse.json(preferences());
   }),
 ];

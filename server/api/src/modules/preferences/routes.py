@@ -1,35 +1,82 @@
-"""The engine's settings, profile and provider-connection routes, served to the signed-in account only.
+"""Account preferences exposed by the platform."""
 
-Not mounted, on purpose: the MCP routes of settings (the API keeps MCP servers in its own tables, and a
-server started from a request would run in this process) and the ACP model discovery (it starts the adapter
-in this process). The first are answered 404 here, ahead of the engine's own.
-"""
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends
-from nexus.agent_server.agent_profiles_router import agent_profiles_router
-from nexus.agent_server.meta_profiles_router import meta_profiles_router
-from nexus.agent_server.profiles_router import profiles_router
-from nexus.agent_server.provider_connections_router import provider_connections_router
-from nexus.agent_server.settings_router import settings_router
-from starlette.responses import Response
+from fastapi import APIRouter, Depends, HTTPException
+from nexus.agent_server.dependencies import get_settings_store
+from nexus.agent_server.persistence import FileSettingsStore, PersistedSettings
+from nexus.sdk.settings import export_agent_settings_schema
+from pydantic import ConfigDict, Field
 
 from ...infrastructure.auth.dependencies import get_current_principal
-from ...infrastructure.auth.deps import CurrentPrincipalDep
-from .guards import refuse_mcp_config_writes, throttle_profile_validation
+from ..common.schemas import EncodableText
 
-router = APIRouter(
-    prefix="/api",
-    tags=["Preferences"],
-    dependencies=[
-        Depends(get_current_principal),
-        Depends(refuse_mcp_config_writes),
-        Depends(throttle_profile_validation),
-    ],
-)
+router = APIRouter(prefix="/api/settings", tags=["Preferences"], dependencies=[Depends(get_current_principal)])
+Store = Annotated[FileSettingsStore, Depends(get_settings_store)]
 
 
-@router.get("/settings/experimental")
-async def platform_features() -> list[dict]:
+class Preferences(EncodableText):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Memory(Preferences):
+    load_memory: bool
+
+
+class AgentPreferences(Preferences):
+    agent_context: Memory
+
+
+class Misc(Preferences):
+    app_preferences: dict[str, Any] = Field(default_factory=dict)
+
+
+class Changes(Preferences):
+    agent_settings_diff: AgentPreferences | None = None
+    misc_settings_diff: Misc | None = None
+
+
+APP_FIELDS = {
+    "language",
+    "user_consents_to_analytics",
+    "enable_sound_notifications",
+    "git_user_name",
+    "git_user_email",
+    "workspace_file_discovery",
+    "home_pinned_automations",
+}
+
+
+def public_settings(settings):
+    context = settings.agent_settings.agent_context
+    prefs = settings.misc_settings.get("app_preferences", {})
+    return {
+        "agent_settings": {"agent_context": {"load_memory": bool(context and context.load_memory)}},
+        "conversation_settings": {},
+        "misc_settings": {"app_preferences": {k: prefs[k] for k in APP_FIELDS if k in prefs}},
+    }
+
+
+@router.get("")
+def read_preferences(store: Store):
+    return public_settings(store.load_existing() or PersistedSettings())
+
+
+@router.patch("")
+def change_preferences(payload: Changes, store: Store):
+    changes = payload.model_dump(exclude_none=True)
+    if not changes or (payload.misc_settings_diff and set(payload.misc_settings_diff.app_preferences) - APP_FIELDS):
+        raise HTTPException(422, "Unsupported preference.")
+
+    def apply(current):
+        current.update(changes)
+        return current
+
+    return public_settings(store.update(apply))
+
+
+@router.get("/experimental")
+def platform_features():
     return [
         {
             "key": "conversation_mentions",
@@ -40,16 +87,19 @@ async def platform_features() -> list[dict]:
     ]
 
 
-@router.api_route("/settings/mcp/{settings_key}", methods=["POST", "PATCH", "DELETE"], include_in_schema=False)
-async def mcp_servers_are_not_kept_here(settings_key: str, principal: CurrentPrincipalDep) -> Response:
-    return Response(status_code=404, content=b'{"detail":"Not Found"}', media_type="application/json")
+@router.get("/agent-schema")
+def memory_schema():
+    schema = export_agent_settings_schema()
+    sections = [
+        section.model_copy(
+            update={"fields": [f for f in section.fields if f.key == "agent_context.load_memory"], "variant": None}
+        )
+        for section in schema.sections
+        if section.key == "agent_context"
+    ]
+    return {"model_name": "Preferences", "sections": sections}
 
 
-for engine_router in (
-    settings_router,
-    profiles_router,
-    agent_profiles_router,
-    meta_profiles_router,
-    provider_connections_router,
-):
-    router.include_router(engine_router)
+@router.get("/conversation-schema")
+def conversation_schema():
+    return {"model_name": "Preferences", "sections": []}

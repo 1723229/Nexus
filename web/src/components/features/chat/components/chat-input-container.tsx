@@ -1,3 +1,4 @@
+import styles from "#/components/features/chat/composer.module.css";
 import React from "react";
 import { DragOver } from "../drag-over";
 import { UploadedFiles } from "../uploaded-files";
@@ -5,17 +6,17 @@ import { ChatInputRow } from "./chat-input-row";
 import { ChatInputActions } from "./chat-input-actions";
 import { SlashCommandMenu } from "./slash-command-menu";
 import { ConversationMentionMenu } from "./conversation-mention-menu";
-import { cn } from "#/utils/utils";
 import { SlashCommandItem } from "#/hooks/chat/use-slash-command";
 import { ConversationMentionItem } from "#/hooks/chat/use-conversation-mention-picker";
 import { insertTextAtCaret } from "../utils/chat-input.utils";
 
 interface ChatInputContainerProps {
+  leading?: React.ReactNode;
+  pending?: boolean;
   chatContainerRef: React.RefObject<HTMLDivElement | null>;
   isDragOver: boolean;
   disabled: boolean;
   canSubmit: boolean;
-  hasStartedConversation?: boolean;
   isNewConversationPending?: boolean;
   showButton: boolean;
   buttonClassName: string;
@@ -42,11 +43,12 @@ interface ChatInputContainerProps {
 }
 
 export function ChatInputContainer({
+  leading,
+  pending = false,
   chatContainerRef,
   isDragOver,
   disabled,
   canSubmit,
-  hasStartedConversation,
   isNewConversationPending = false,
   showButton,
   buttonClassName,
@@ -74,9 +76,8 @@ export function ChatInputContainer({
   return (
     <div
       ref={chatContainerRef}
-      className={cn(
-        "bg-surface box-border content-stretch flex flex-col items-start justify-center p-4 relative rounded-composer w-full",
-      )}
+      data-testid="composer-surface"
+      className={styles.surface}
       onDragOver={(e) => onDragOver(e, disabled)}
       onDragLeave={(e) => onDragLeave(e, disabled)}
       onDrop={(e) => onDrop(e, disabled)}
@@ -85,6 +86,7 @@ export function ChatInputContainer({
       {isDragOver && <DragOver />}
 
       <UploadedFiles />
+      {leading}
 
       {/* Wrapper so the slash menu anchors just above the input row,
           not above the entire (possibly resized) container */}
@@ -117,10 +119,11 @@ export function ChatInputContainer({
       </div>
 
       <ChatInputActions
+        pending={pending}
         disabled={disabled}
         canSubmit={canSubmit}
-        hasStartedConversation={hasStartedConversation}
         onAddFileClick={() => handleFileIconClick(disabled)}
+        resourceInputRef={leading ? chatInputRef : undefined}
         showButton={showButton}
         buttonClassName={buttonClassName}
         handleSubmit={handleSubmit}

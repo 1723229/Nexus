@@ -19,6 +19,10 @@ export interface SkillVersion {
   description: string | null;
   content_hash: string;
   source: string;
+  category?: string | null;
+  triggers?: string[];
+  parent_version_id?: number | null;
+  source_ref?: string | null;
   note: string | null;
   created_by: number;
   created_at: string;
@@ -33,7 +37,7 @@ export interface SkillVersionContent extends SkillVersion {
 export interface SkillBinding {
   id: number;
   skill_id: number;
-  scope: SkillScope | "project";
+  scope: SkillScope;
   name: string;
   enabled: boolean;
 }
@@ -58,6 +62,8 @@ export interface SkillCreateInput {
   name: string;
   scope: SkillScope;
   description?: string;
+  category?: string;
+  triggers?: string[];
   content: string;
   files: SkillFileUpload[];
 }
@@ -65,12 +71,23 @@ export interface SkillCreateInput {
 /** Omitted fields keep what the draft has; `files`, when sent, replaces the whole file set. */
 export interface DraftPatch {
   description?: string;
+  category?: string;
+  triggers?: string[];
   content?: string;
   note?: string;
   files?: SkillFileUpload[];
 }
 
-const BASE = "/api/skills-registry";
+export type PackageSource =
+  { files: SkillFileUpload[] } | { zip_base64: string } | { url: string };
+export interface PackagePreview {
+  name: string;
+  digest: string;
+  content: string;
+  files: SkillFileInfo[];
+}
+
+const BASE = "/api/skills";
 
 const client = () => new AgentServerClient(getAgentServerClientOptions());
 
@@ -82,6 +99,31 @@ class SkillRegistryService {
 
   static create(input: SkillCreateInput): Promise<Skill> {
     return client().post<Skill>(BASE, input);
+  }
+
+  static preview(source: PackageSource): Promise<PackagePreview> {
+    return client().post(`${BASE}/import-preview`, source);
+  }
+
+  static importPackage(
+    source: PackageSource,
+    digest: string,
+    name: string,
+    scope: SkillScope,
+  ): Promise<Skill> {
+    return client().post(`${BASE}/import`, { ...source, digest, name, scope });
+  }
+
+  static fork(id: number, version: number, name: string): Promise<Skill> {
+    return client().post(`${BASE}/${id}/fork`, { name, version });
+  }
+
+  static bindPersonal(id: number, enabled: boolean): Promise<Skill> {
+    return client().post(`${BASE}/${id}/bindings`, { scope: "user", enabled });
+  }
+
+  static inherit(bindingId: number): Promise<void> {
+    return client().delete(`${BASE}/bindings/${bindingId}`);
   }
 
   static rename(id: number, name: string): Promise<Skill> {
@@ -100,6 +142,25 @@ class SkillRegistryService {
     return client().get<SkillVersionContent>(
       `${BASE}/${id}/versions/${version}`,
     );
+  }
+
+  static filePath(version: SkillVersion, path: string): string {
+    return `${BASE}/${version.skill_id}/versions/${version.version}/files/${path.split("/").map(encodeURIComponent).join("/")}`;
+  }
+
+  static fileUrl(version: SkillVersion, path: string): string {
+    return getAgentServerClientOptions().host + this.filePath(version, path);
+  }
+
+  static file(
+    version: SkillVersion,
+    path: string,
+    signal?: AbortSignal,
+  ): Promise<Blob> {
+    return client().get(this.filePath(version, path), {
+      responseType: "blob",
+      signal,
+    });
   }
 
   static startDraft(id: number): Promise<SkillVersion> {

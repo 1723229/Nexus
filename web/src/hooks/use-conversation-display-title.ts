@@ -1,3 +1,4 @@
+import { useConversationProjectFilter } from "#/stores/conversation-project-filter-store";
 import {
   useCallback,
   useMemo,
@@ -16,7 +17,8 @@ import type {
   AppConversation,
   AppConversationPage,
 } from "#/api/conversation-service/agent-server-conversation-service.types";
-import { isPlaceholderConversationTitle } from "#/utils/conversation-title";
+import { useConversationLaunchStore } from "#/stores/conversation-launch-store";
+import { useHistoryConversationTitle } from "./use-history-conversation-title";
 import { useActiveBackend } from "#/contexts/active-backend-context";
 import { I18nKey } from "#/i18n/declaration";
 import { useOptionalConversationId } from "./use-conversation-id";
@@ -43,12 +45,18 @@ export function useConversationDisplayTitleState() {
   const queryClient = useQueryClient();
   const { t } = useTranslation("nexus");
   const { backend } = useActiveBackend();
+  const projectId = useConversationProjectFilter((state) => state.projectId);
   const { conversationId } = useOptionalConversationId();
+  const historyTitle = useHistoryConversationTitle(conversationId);
+  const launchTitle = useConversationLaunchStore((state) =>
+    conversationId ? state.launches[conversationId]?.title : undefined,
+  );
   // Observe existing requests so the header and sidebar change titles together.
   const list = useCachedQuery<InfiniteData<AppConversationPage>>(
     CONVERSATION_QUERY_KEYS.paginated(
       DEFAULT_CONVERSATION_PAGE_SIZE,
       backend.id,
+      projectId,
     ),
   );
   const listedById = useMemo(
@@ -93,31 +101,29 @@ export function useConversationDisplayTitleState() {
       const candidates = [
         { conversation: active, fetchedAt: cachedDetail?.dataUpdatedAt ?? 0 },
         { conversation: listed, fetchedAt: list?.dataUpdatedAt ?? 0 },
-      ].filter(
-        ({ conversation }) =>
-          !isPlaceholderConversationTitle(conversation?.title, realId ?? ""),
-      );
+      ].filter(({ conversation }) => !!conversation?.title?.trim());
       candidates.sort(
         (a, b) =>
+          Number(!!a.conversation?.fallback_title) -
+            Number(!!b.conversation?.fallback_title) ||
           Date.parse(b.conversation!.updated_at) -
-            Date.parse(a.conversation!.updated_at) || b.fetchedAt - a.fetchedAt,
+            Date.parse(a.conversation!.updated_at) ||
+          b.fetchedAt - a.fetchedAt,
       );
-      const serverTitle =
-        candidates[0]?.conversation?.title ||
-        (!isPlaceholderConversationTitle(fallback, realId ?? "")
-          ? fallback
-          : undefined);
-      const generation = candidates[0]?.conversation?.title_generation;
+      const selected = candidates[0]?.conversation;
+      const generation = selected
+        ? selected.title_generation
+        : (active?.title_generation ?? listed?.title_generation);
       const pending = !!(
         generation?.status === "pending" &&
         Date.now() < Date.parse(generation.deadline_at)
       );
-      const title = pending
-        ? t(I18nKey.SIDEBAR$NEW_CHAT)
-        : generation?.title?.trim() ||
-          serverTitle?.trim() ||
-          fallback?.trim() ||
-          t(I18nKey.SIDEBAR$NEW_CHAT);
+      const title =
+        selected?.title?.trim() ||
+        generation?.title?.trim() ||
+        fallback?.trim() ||
+        (realId === conversationId ? historyTitle || launchTitle : undefined) ||
+        t(I18nKey.CONVERSATION$UNTITLED);
       return { title, pending };
     },
     [
@@ -128,6 +134,9 @@ export function useConversationDisplayTitleState() {
       list?.dataUpdatedAt,
       detail?.data,
       detail?.dataUpdatedAt,
+      conversationId,
+      historyTitle,
+      launchTitle,
       t,
     ],
   );

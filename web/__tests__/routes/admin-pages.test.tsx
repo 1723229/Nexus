@@ -23,6 +23,7 @@ import {
 import { clearCsrfToken } from "@nexus/client";
 import { ActiveBackendProvider } from "#/contexts/active-backend-context";
 import AdminModels from "#/routes/admin-models";
+import Executors from "#/routes/executors";
 import AdminSandbox from "#/routes/admin-sandbox";
 import {
   __resetActiveStoreForTests,
@@ -69,17 +70,14 @@ const profile = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-const endpoint = (over: Record<string, unknown> = {}) => ({
+const endpoint = () => ({
   id: 1,
-  agent_kind: "claude-code",
   name: "main",
   base_url: "https://models.example.com",
-  api_key_masked: "sk-a••••1234",
-  default_model: "big",
-  models: ["big", "small"],
-  enabled: true,
-  is_default: true,
-  ...over,
+  protocol: "anthropic-messages",
+  has_api_key: true,
+  scope: "global",
+  revision: 1,
 });
 
 beforeAll(async () => {
@@ -124,12 +122,40 @@ beforeAll(async () => {
         send(202, profile({ build_status: "building" }));
       } else if (path.startsWith("/api/sandbox-profiles/")) {
         send(method === "DELETE" ? 204 : 200, profile());
-      } else if (path === "/api/model-endpoints" && method === "GET") {
+      } else if (path === "/api/model-providers") {
         send(200, endpoints);
-      } else if (path === "/api/model-endpoints" && method === "POST") {
-        send(201, endpoint({ id: 5 }));
-      } else if (path.startsWith("/api/model-endpoints/")) {
-        send(method === "DELETE" ? 204 : 200, endpoint());
+      } else if (path === "/api/executors") {
+        send(
+          200,
+          ["claude-code", "codex"].map((id) => ({
+            id,
+            name: id,
+            installed: true,
+            protocols: ["anthropic-messages"],
+            cli_version: "1.0",
+            adapter_version: "2.0",
+            image_digest: "sha256:abc",
+          })),
+        );
+      } else if (path === "/api/execution-policy") {
+        send(200, { executor_id: "codex", active_route_id: 2, revision: 2 });
+      } else if (path === "/api/model-routes/effective") {
+        send(200, { source: "global", model: "big" });
+      } else if (path === "/api/model-routes") {
+        send(200, {
+          policy_revision: 2,
+          protocols: ["anthropic-messages"],
+          items: [
+            {
+              id: 2,
+              model: "big",
+              provider_id: 1,
+              active: true,
+              verified: true,
+              revision: 1,
+            },
+          ],
+        });
       } else {
         send(404, { detail: "unexpected" });
       }
@@ -174,8 +200,9 @@ function renderAt(path: string) {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
-        <Route path="/settings/admin-models" element={<AdminModels />} />
-        <Route path="/settings/admin-sandbox" element={<AdminSandbox />} />
+        <Route path="/manage/models" element={<AdminModels />} />
+        <Route path="/manage/executors" element={<Executors />} />
+        <Route path="/manage/sandbox" element={<AdminSandbox />} />
       </Routes>
     </MemoryRouter>,
     {
@@ -198,18 +225,7 @@ const writes = () =>
   );
 
 it.each([
-  [
-    "/settings/admin-models",
-    "/api/model-endpoints",
-    "endpoints-page",
-    "endpoint-item",
-  ],
-  [
-    "/settings/admin-sandbox",
-    "/api/sandbox-profiles",
-    "sandbox-page",
-    "sandbox-item",
-  ],
+  ["/manage/sandbox", "/api/sandbox-profiles", "sandbox-page", "sandbox-item"],
 ])(
   "distinguishes loading from a failed read and retries on %s",
   async (route, api, pageId, itemId) => {
@@ -234,7 +250,7 @@ describe("the sandbox profiles page", () => {
       profile(),
       profile({ id: 2, name: "broken", build_status: "failed" }),
     ];
-    renderAt("/settings/admin-sandbox");
+    renderAt("/manage/sandbox");
 
     const items = await screen.findAllByTestId("sandbox-item");
     expect(items).toHaveLength(2);
@@ -244,14 +260,14 @@ describe("the sandbox profiles page", () => {
 
   it("tells an account that is not an administrator, and asks the API for nothing more", async () => {
     admin = false;
-    renderAt("/settings/admin-sandbox");
+    renderAt("/manage/sandbox");
 
     expect(await screen.findByTestId("sandbox-admin-only")).toBeInTheDocument();
     expect(writes()).toEqual([]);
   });
 
   it("builds a profile and makes a built one the default", async () => {
-    renderAt("/settings/admin-sandbox");
+    renderAt("/manage/sandbox");
 
     fireEvent.click(await screen.findByTestId("sandbox-build"));
     await waitFor(() =>
@@ -269,7 +285,7 @@ describe("the sandbox profiles page", () => {
 
   it("does not offer to build a profile that is being built", async () => {
     profiles = [profile({ build_status: "building" })];
-    renderAt("/settings/admin-sandbox");
+    renderAt("/manage/sandbox");
 
     const button = await screen.findByTestId("sandbox-build");
     expect(button).toBeDisabled();
@@ -277,7 +293,7 @@ describe("the sandbox profiles page", () => {
 
   it("shows the build log", async () => {
     profiles = [profile({ build_status: "failed", build_log: "RUN exit 3" })];
-    renderAt("/settings/admin-sandbox");
+    renderAt("/manage/sandbox");
 
     fireEvent.click(await screen.findByTestId("sandbox-log-open"));
 
@@ -288,7 +304,7 @@ describe("the sandbox profiles page", () => {
 
   it("adds a profile with a build file and an environment variable", async () => {
     profiles = [];
-    renderAt("/settings/admin-sandbox");
+    renderAt("/manage/sandbox");
 
     await waitFor(() =>
       expect(screen.getByTestId("sandbox-add")).toBeEnabled(),
@@ -325,7 +341,7 @@ describe("the sandbox profiles page", () => {
 
   it("refuses a bad environment line before asking the API", async () => {
     profiles = [];
-    renderAt("/settings/admin-sandbox");
+    renderAt("/manage/sandbox");
 
     await waitFor(() =>
       expect(screen.getByTestId("sandbox-add")).toBeEnabled(),
@@ -347,7 +363,7 @@ describe("the sandbox profiles page", () => {
   });
 
   it("edits only what changed", async () => {
-    renderAt("/settings/admin-sandbox");
+    renderAt("/manage/sandbox");
 
     fireEvent.click(await screen.findByTestId("sandbox-edit"));
     const editor = await screen.findByTestId("sandbox-profile-editor");
@@ -364,7 +380,7 @@ describe("the sandbox profiles page", () => {
 
   it("deletes after a confirmation, and keeps the profile when the API refuses", async () => {
     refuse = { status: 409, detail: "Conversations were started from it." };
-    renderAt("/settings/admin-sandbox");
+    renderAt("/manage/sandbox");
 
     fireEvent.click(await screen.findByTestId("sandbox-delete"));
     fireEvent.click(await screen.findByTestId("confirm-button"));
@@ -379,96 +395,66 @@ describe("the sandbox profiles page", () => {
   });
 });
 
-describe("the model endpoints page", () => {
-  it("lists each endpoint with its masked key and never a real one", async () => {
-    endpoints = [
-      endpoint(),
-      endpoint({ id: 2, name: "spare", is_default: false, enabled: false }),
-    ];
-    renderAt("/settings/admin-models");
-
-    const items = await screen.findAllByTestId("endpoint-item");
-    expect(items).toHaveLength(2);
-    expect(items[0]).toHaveTextContent("sk-a••••1234");
-    expect(screen.getByTestId("endpoint-default-badge")).toBeInTheDocument();
-    expect(screen.getByTestId("endpoint-disabled-badge")).toBeInTheDocument();
-  });
-
-  it("tells an account that is not an administrator", async () => {
-    admin = false;
-    renderAt("/settings/admin-models");
-
-    expect(
-      await screen.findByTestId("endpoints-admin-only"),
-    ).toBeInTheDocument();
-    expect(writes()).toEqual([]);
-  });
-
-  it("adds an endpoint with its key, and needs one", async () => {
+describe("shared models", () => {
+  it("offers allowed provider presets and fills a draft without saving its configuration", async () => {
     endpoints = [];
-    renderAt("/settings/admin-models");
-
-    fireEvent.click(await screen.findByTestId("endpoint-add"));
-    const editor = await screen.findByTestId("model-endpoint-editor");
-    fireEvent.change(within(editor).getByTestId("endpoint-name"), {
-      target: { value: "main" },
-    });
-    fireEvent.click(within(editor).getByTestId("endpoint-save"));
-    expect(
-      await within(editor).findByText("MEP$ERROR_KEY"),
-    ).toBeInTheDocument();
+    renderAt("/manage/models");
+    fireEvent.click(await screen.findByRole("button", { name: "Anthropic" }));
+    expect(screen.queryByRole("button", { name: "OpenAI" })).toBeNull();
+    expect(screen.getByLabelText("MODEL$PROVIDER_NAME")).toHaveValue(
+      "Anthropic",
+    );
+    expect(screen.getByLabelText("MODEL$ENDPOINT")).toHaveValue(
+      "https://api.anthropic.com",
+    );
+    expect(screen.getByLabelText("MODEL$KEY")).toHaveValue("");
     expect(writes()).toEqual([]);
-
-    fireEvent.change(within(editor).getByTestId("endpoint-key"), {
-      target: { value: "sk-new" },
-    });
-    fireEvent.change(within(editor).getByTestId("endpoint-models"), {
-      target: { value: "a, b ,," },
-    });
-    fireEvent.click(within(editor).getByTestId("endpoint-save"));
-
-    await waitFor(() => {
-      const post = writes().find((w) => w.method === "POST");
-      expect(post && JSON.parse(post.body)).toMatchObject({
-        agent_kind: "claude-code",
-        name: "main",
-        api_key: "sk-new",
-        models: ["a", "b"],
-        enabled: true,
-      });
-    });
   });
-
-  it("keeps the stored key unless a new one is typed", async () => {
-    renderAt("/settings/admin-models");
-
-    fireEvent.click(await screen.findByTestId("endpoint-edit"));
-    const editor = await screen.findByTestId("model-endpoint-editor");
-    fireEvent.change(within(editor).getByTestId("endpoint-default-model"), {
-      target: { value: "huge" },
-    });
-    fireEvent.click(within(editor).getByTestId("endpoint-save"));
-
-    await waitFor(() => {
-      const patch = writes().find((w) => w.method === "PATCH");
-      expect(patch && JSON.parse(patch.body)).toEqual({
-        default_model: "huge",
-      });
-    });
+  it("shows the active provider first and switches detail without changing the route", async () => {
+    endpoints = [{ ...endpoint(), id: 3, name: "second" }, endpoint()];
+    renderAt("/manage/models");
+    const group = await screen.findByRole("group", { name: "MODEL$PROVIDERS" });
+    expect(within(group).getByRole("button", { name: "main" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    fireEvent.click(within(group).getByRole("button", { name: "second" }));
+    expect(screen.getByRole("heading", { name: "second" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "main" })).toBeNull();
+    expect(writes()).toEqual([]);
   });
-
-  it("switches an endpoint off and makes another the default", async () => {
-    endpoints = [
-      endpoint(),
-      endpoint({ id: 2, name: "other", is_default: false }),
-    ];
-    renderAt("/settings/admin-models");
-
-    const items = await screen.findAllByTestId("endpoint-item");
-    fireEvent.click(within(items[1]).getByTestId("endpoint-make-default"));
-    await waitFor(() => {
-      const patch = writes().find((w) => w.method === "PATCH");
-      expect(patch && JSON.parse(patch.body)).toEqual({ is_default: true });
-    });
+  it("opens the active executor and lets an administrator inspect another without activating it", async () => {
+    renderAt("/manage/executors");
+    const current = within(await screen.findByTestId("executor-codex"));
+    const other = within(screen.getByTestId("executor-claude-code"));
+    expect(current.getByRole("combobox")).toBeVisible();
+    expect(other.queryByRole("combobox")).toBeNull();
+    fireEvent.click(other.getByRole("button", { expanded: false }));
+    expect(other.getByRole("combobox")).toBeVisible();
+    expect(current.queryByRole("combobox")).toBeNull();
+    expect(writes()).toEqual([]);
+  });
+  it("reads only global provider configuration in management", async () => {
+    renderAt("/manage/models");
+    expect(await screen.findByText("main")).toBeInTheDocument();
+    expect(
+      seen.some((entry) => entry.url === "/api/model-providers?scope=global"),
+    ).toBe(true);
+    expect(seen.some((entry) => entry.url.includes("scope=personal"))).toBe(
+      false,
+    );
+  });
+  it("does not query shared resources for members", async () => {
+    admin = false;
+    renderAt("/manage/models");
+    await waitFor(() =>
+      expect(seen.some((entry) => entry.url.includes("check-auth"))).toBe(true),
+    );
+    expect(
+      screen.queryByTestId("global-model-settings"),
+    ).not.toBeInTheDocument();
+    expect(seen.some((entry) => entry.url.includes("model-providers"))).toBe(
+      false,
+    );
   });
 });

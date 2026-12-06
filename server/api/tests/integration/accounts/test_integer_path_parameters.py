@@ -4,6 +4,8 @@ The ids come from the app, so a project sweeps whatever routes its features
 contributed rather than naming them.
 """
 
+from urllib.parse import urlencode
+
 import pytest
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
@@ -33,6 +35,11 @@ def _requests_for(application: FastAPI, row_id: int) -> dict[str, tuple[str, str
             url = route.path
             for other in row_ids:
                 url = url.replace(f"{{{other}}}", str(row_id if other == name else HOLDABLE))
+
+            # Supply required query arguments so request validation reaches the ID lookup.
+            query = urlencode({field.alias: "1" for field in route.dependant.query_params if field.field_info.is_required()})
+            if query:
+                url = f"{url}?{query}"
 
             requests[f"{methods} {route.path} {name}"] = (methods[0], url)
 

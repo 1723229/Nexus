@@ -13,12 +13,10 @@ from starlette.responses import Response
 
 from src.modules.conversation.exceptions import SandboxStartFailedError
 from src.modules.gateway import routes
-from src.modules.gateway.access import Access
 from src.modules.gateway.instance import Target
 from src.modules.gateway.proxy import forward
 
-WRITER = Access("member", True)
-VIEWER = Access("viewer", False)
+WRITER = object()
 TARGET = Target("http://engine", 5, 10)
 
 
@@ -29,6 +27,7 @@ def gateway(monkeypatch):
         get_driver=MagicMock(),
         local_session=MagicMock(),
         get_client=MagicMock(),
+        pin_available=AsyncMock(return_value=True),
         authorize=AsyncMock(return_value=WRITER),
         acquire=AsyncMock(side_effect=[None, TARGET]),
         _unavailable=AsyncMock(return_value=Response(status_code=503)),
@@ -75,18 +74,17 @@ async def test_failed_restore_does_not_forward(gateway):
     gateway.forward.assert_not_awaited()
 
 
-@pytest.mark.parametrize(("access", "status"), [(VIEWER, 403), (None, 404)])
-async def test_denied_user_cannot_wake_sandbox(gateway, access, status):
-    gateway.authorize.return_value = access
-    assert (await gateway.request()).status_code == status
+async def test_denied_user_cannot_wake_sandbox(gateway):
+    gateway.authorize.return_value = None
+    assert (await gateway.request()).status_code == 404
     gateway.ensure_runtime.assert_not_awaited()
     gateway.forward.assert_not_awaited()
     gateway.acquire.assert_not_awaited()
 
 
 async def test_access_revoked_while_starting_does_not_forward(gateway):
-    gateway.authorize.side_effect = [WRITER, VIEWER]
-    assert (await gateway.request()).status_code == 403
+    gateway.authorize.side_effect = [WRITER, None]
+    assert (await gateway.request()).status_code == 404
     gateway.ensure_runtime.assert_awaited_once()
     gateway.forward.assert_not_awaited()
 

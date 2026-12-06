@@ -33,7 +33,10 @@ export function ErrorMessageBanner({
   classification,
 }: ErrorMessageBannerProps) {
   const { t, i18n } = useTranslation("nexus");
-  const headerKey = getAcpErrorHeaderKey(code);
+  const headerKey =
+    classification?.kind === "auth"
+      ? I18nKey.ERROR$ACP_AUTH_REQUIRED_TITLE
+      : getAcpErrorHeaderKey(code);
   const [isExpanded, setIsExpanded] = React.useState(false);
   const [isMultiLine, setIsMultiLine] = React.useState(false);
   const [isCopied, setIsCopied] = React.useState(false);

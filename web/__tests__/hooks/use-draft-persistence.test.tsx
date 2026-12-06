@@ -1,10 +1,11 @@
+import {
+  bindHomeComposerAccount,
+  homePromptDraftKey,
+} from "#/stores/resource-choices";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { useRef } from "react";
 import { renderHook, render, fireEvent, act } from "@testing-library/react";
-import {
-  HOME_PROMPT_DRAFT_KEY,
-  useDraftPersistence,
-} from "#/hooks/chat/use-draft-persistence";
+import { useDraftPersistence } from "#/hooks/chat/use-draft-persistence";
 import * as conversationLocalStorage from "#/utils/conversation-local-storage";
 import * as chatInputUtils from "#/components/features/chat/utils/chat-input.utils";
 
@@ -38,6 +39,7 @@ describe("useDraftPersistence", () => {
   };
 
   beforeEach(() => {
+    bindHomeComposerAccount(17);
     vi.clearAllMocks();
     vi.useFakeTimers();
     localStorage.clear();
@@ -490,7 +492,7 @@ describe("useDraftPersistence", () => {
     });
 
     it("clears the current conversation after leaving the home page", () => {
-      sessionStorage.setItem(HOME_PROMPT_DRAFT_KEY, "home prompt");
+      sessionStorage.setItem(homePromptDraftKey(17), "home prompt");
       const chatInputRef = createMockChatInputRef();
       const { result, rerender } = renderHook(
         ({ conversationId }: { conversationId: string | undefined }) =>
@@ -506,7 +508,9 @@ describe("useDraftPersistence", () => {
       act(() => result.current.clearDraft());
 
       expect(mockSetDraftMessage).toHaveBeenCalledWith(null);
-      expect(sessionStorage.getItem(HOME_PROMPT_DRAFT_KEY)).toBe("home prompt");
+      expect(sessionStorage.getItem(homePromptDraftKey(17))).toBe(
+        "home prompt",
+      );
     });
   });
 
@@ -581,7 +585,7 @@ describe("useDraftPersistence", () => {
 
   describe("home-page session draft", () => {
     it("restores and preserves a saved home prompt", () => {
-      sessionStorage.setItem(HOME_PROMPT_DRAFT_KEY, "  saved home prompt  ");
+      sessionStorage.setItem(homePromptDraftKey(17), "  saved home prompt  ");
       const chatInputRef = createMockChatInputRef();
 
       const { result, unmount } = renderHook(() =>
@@ -595,13 +599,13 @@ describe("useDraftPersistence", () => {
       expect(result.current.isRestored).toBe(true);
 
       unmount();
-      expect(sessionStorage.getItem(HOME_PROMPT_DRAFT_KEY)).toBe(
+      expect(sessionStorage.getItem(homePromptDraftKey(17))).toBe(
         "  saved home prompt  ",
       );
     });
 
     it("does not overwrite existing home input with a stored prompt", () => {
-      sessionStorage.setItem(HOME_PROMPT_DRAFT_KEY, "stored prompt");
+      sessionStorage.setItem(homePromptDraftKey(17), "stored prompt");
       const chatInputRef = createMockChatInputRef("current prompt");
 
       const { unmount } = renderHook(() =>
@@ -610,11 +614,11 @@ describe("useDraftPersistence", () => {
 
       expect(chatInputRef.current.textContent).toBe("current prompt");
       unmount();
-      expect(sessionStorage.getItem(HOME_PROMPT_DRAFT_KEY)).toBeNull();
+      expect(sessionStorage.getItem(homePromptDraftKey(17))).toBeNull();
     });
 
     it("restores safely when the browser has no Selection object", () => {
-      sessionStorage.setItem(HOME_PROMPT_DRAFT_KEY, "saved prompt");
+      sessionStorage.setItem(homePromptDraftKey(17), "saved prompt");
       vi.spyOn(window, "getSelection").mockReturnValue(null);
       const chatInputRef = createMockChatInputRef();
 
@@ -625,13 +629,13 @@ describe("useDraftPersistence", () => {
       expect(chatInputRef.current.textContent).toBe("saved prompt");
       expect(result.current.isRestored).toBe(true);
       unmount();
-      expect(sessionStorage.getItem(HOME_PROMPT_DRAFT_KEY)).toBe(
+      expect(sessionStorage.getItem(homePromptDraftKey(17))).toBe(
         "saved prompt",
       );
     });
 
     it("restores over whitespace-only home input and places the caret at the end", () => {
-      sessionStorage.setItem(HOME_PROMPT_DRAFT_KEY, "saved prompt");
+      sessionStorage.setItem(homePromptDraftKey(17), "saved prompt");
       const chatInputRef = createMockChatInputRef("   ");
       document.body.appendChild(chatInputRef.current);
 
@@ -667,17 +671,17 @@ describe("useDraftPersistence", () => {
       );
 
       act(() => result.current.saveDraft());
-      expect(sessionStorage.getItem(HOME_PROMPT_DRAFT_KEY)).toBe(
+      expect(sessionStorage.getItem(homePromptDraftKey(17))).toBe(
         "new home prompt",
       );
 
       chatInputRef.current.textContent = "   ";
       act(() => result.current.saveDraft());
-      expect(sessionStorage.getItem(HOME_PROMPT_DRAFT_KEY)).toBeNull();
+      expect(sessionStorage.getItem(homePromptDraftKey(17))).toBeNull();
     });
 
     it("does nothing when saving without a mounted input", () => {
-      sessionStorage.setItem(HOME_PROMPT_DRAFT_KEY, "existing prompt");
+      sessionStorage.setItem(homePromptDraftKey(17), "existing prompt");
       const chatInputRef = { current: null };
       const { result } = renderHook(() =>
         useDraftPersistence(undefined, chatInputRef),
@@ -685,7 +689,7 @@ describe("useDraftPersistence", () => {
 
       act(() => result.current.saveDraft());
 
-      expect(sessionStorage.getItem(HOME_PROMPT_DRAFT_KEY)).toBe(
+      expect(sessionStorage.getItem(homePromptDraftKey(17))).toBe(
         "existing prompt",
       );
       expect(result.current.isRestored).toBe(false);
@@ -710,7 +714,7 @@ describe("useDraftPersistence", () => {
     });
 
     it("flushes the latest tracked prompt once storage recovers", () => {
-      sessionStorage.setItem(HOME_PROMPT_DRAFT_KEY, "older home prompt");
+      sessionStorage.setItem(homePromptDraftKey(17), "older home prompt");
       const chatInputRef: { current: HTMLDivElement | null } =
         createMockChatInputRef();
       const { result, unmount } = renderHook(() =>
@@ -724,20 +728,20 @@ describe("useDraftPersistence", () => {
       act(() => result.current.saveDraft());
       vi.restoreAllMocks();
 
-      expect(sessionStorage.getItem(HOME_PROMPT_DRAFT_KEY)).toBe(
+      expect(sessionStorage.getItem(homePromptDraftKey(17))).toBe(
         "older home prompt",
       );
 
       chatInputRef.current = null;
       unmount();
 
-      expect(sessionStorage.getItem(HOME_PROMPT_DRAFT_KEY)).toBe(
+      expect(sessionStorage.getItem(homePromptDraftKey(17))).toBe(
         "newer home prompt",
       );
     });
 
     it("clears the persisted home prompt", () => {
-      sessionStorage.setItem(HOME_PROMPT_DRAFT_KEY, "home prompt");
+      sessionStorage.setItem(homePromptDraftKey(17), "home prompt");
       const chatInputRef = createMockChatInputRef("home prompt");
       const { result } = renderHook(() =>
         useDraftPersistence(undefined, chatInputRef),
@@ -745,7 +749,7 @@ describe("useDraftPersistence", () => {
 
       act(() => result.current.clearDraft());
 
-      expect(sessionStorage.getItem(HOME_PROMPT_DRAFT_KEY)).toBeNull();
+      expect(sessionStorage.getItem(homePromptDraftKey(17))).toBeNull();
     });
 
     it("does not resurrect a prompt deliberately removed before unmount", () => {
@@ -754,15 +758,15 @@ describe("useDraftPersistence", () => {
         useDraftPersistence(undefined, chatInputRef),
       );
       act(() => result.current.saveDraft());
-      sessionStorage.removeItem(HOME_PROMPT_DRAFT_KEY);
+      sessionStorage.removeItem(homePromptDraftKey(17));
 
       unmount();
 
-      expect(sessionStorage.getItem(HOME_PROMPT_DRAFT_KEY)).toBeNull();
+      expect(sessionStorage.getItem(homePromptDraftKey(17))).toBeNull();
     });
 
     it("removes an empty tracked prompt during unmount cleanup", () => {
-      sessionStorage.setItem(HOME_PROMPT_DRAFT_KEY, "stale prompt");
+      sessionStorage.setItem(homePromptDraftKey(17), "stale prompt");
       const chatInputRef = createMockChatInputRef(" ");
       const { result, unmount } = renderHook(() =>
         useDraftPersistence(undefined, chatInputRef),
@@ -772,7 +776,7 @@ describe("useDraftPersistence", () => {
 
       unmount();
 
-      expect(sessionStorage.getItem(HOME_PROMPT_DRAFT_KEY)).toBeNull();
+      expect(sessionStorage.getItem(homePromptDraftKey(17))).toBeNull();
     });
 
     it("tolerates storage failure during unmount cleanup", () => {
@@ -917,7 +921,7 @@ describe("useDraftPersistence", () => {
     });
 
     it("does not change the home prompt when unmounting a conversation", () => {
-      sessionStorage.setItem(HOME_PROMPT_DRAFT_KEY, "home prompt");
+      sessionStorage.setItem(homePromptDraftKey(17), "home prompt");
       const chatInputRef = createMockChatInputRef();
 
       const { unmount } = renderHook(() =>
@@ -925,7 +929,9 @@ describe("useDraftPersistence", () => {
       );
       unmount();
 
-      expect(sessionStorage.getItem(HOME_PROMPT_DRAFT_KEY)).toBe("home prompt");
+      expect(sessionStorage.getItem(homePromptDraftKey(17))).toBe(
+        "home prompt",
+      );
     });
 
     it("clears pending timeout on unmount", () => {
@@ -1029,7 +1035,7 @@ describe("useDraftPersistence", () => {
       conversationLocalStorage.setConversationState(conversationId, {
         draftMessage: "Older saved draft",
       });
-      sessionStorage.setItem(HOME_PROMPT_DRAFT_KEY, "Home prompt");
+      sessionStorage.setItem(homePromptDraftKey(17), "Home prompt");
       const chatInputRef: { current: HTMLDivElement | null } =
         createMockChatInputRef();
       const { result, unmount } = renderHook(() =>
@@ -1061,7 +1067,9 @@ describe("useDraftPersistence", () => {
         conversationLocalStorage.getConversationState(conversationId)
           .draftMessage,
       ).toBe("Latest input");
-      expect(sessionStorage.getItem(HOME_PROMPT_DRAFT_KEY)).toBe("Home prompt");
+      expect(sessionStorage.getItem(homePromptDraftKey(17))).toBe(
+        "Home prompt",
+      );
     });
 
     it("keeps pending drafts with their owning conversation when switching", () => {
@@ -1131,7 +1139,7 @@ describe("useDraftPersistence", () => {
 
     it("flushes a pending conversation draft when switching to the home page", () => {
       // Arrange
-      sessionStorage.setItem(HOME_PROMPT_DRAFT_KEY, "Home prompt");
+      sessionStorage.setItem(homePromptDraftKey(17), "Home prompt");
       const chatInputRef = createMockChatInputRef();
       const { result, rerender } = renderHook(
         ({ conversationId }: { conversationId: string | undefined }) =>
@@ -1153,7 +1161,9 @@ describe("useDraftPersistence", () => {
         conversationLocalStorage.getConversationState("conv-to-home")
           .draftMessage,
       ).toBe("Conversation draft");
-      expect(sessionStorage.getItem(HOME_PROMPT_DRAFT_KEY)).toBe("Home prompt");
+      expect(sessionStorage.getItem(homePromptDraftKey(17))).toBe(
+        "Home prompt",
+      );
     });
 
     it("does not revive text cleared by submission and its delivery event", () => {
@@ -1264,8 +1274,10 @@ describe("useDraftPersistence", () => {
 
   it("keeps the home prompt storage key stable across module reloads", async () => {
     vi.resetModules();
-    const freshModule = await import("#/hooks/chat/use-draft-persistence");
+    const freshModule = await import("#/stores/resource-choices");
 
-    expect(freshModule.HOME_PROMPT_DRAFT_KEY).toBe("nexus:home-prompt-draft");
+    expect(freshModule.homePromptDraftKey(17)).toBe(
+      "nexus:home-prompt-draft:17",
+    );
   });
 });

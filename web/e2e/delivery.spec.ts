@@ -23,7 +23,7 @@ for (const entry of ["homepage", "open chat"] as const) {
         await expect(
           await page.request.post("/api/conversations", {
             headers,
-            data: { conversation_id: cid, tags: { acpserver: "codex" } },
+            data: { conversation_id: cid },
             timeout: 120_000,
           }),
         ).toBeOK();
@@ -127,7 +127,7 @@ test("the runtime error card expands, copies, dismisses and opens model credenti
   await expect(
     await page.request.post("/api/conversations", {
       headers,
-      data: { conversation_id: cid, tags: { acpserver: "codex" } },
+      data: { conversation_id: cid },
       timeout: 120_000,
     }),
   ).toBeOK();
@@ -163,7 +163,7 @@ test("the runtime error card expands, copies, dismisses and opens model credenti
     inject();
     await id("reauth").click();
     await expect(page).toHaveURL(/\/settings\/llm$/);
-    await expect(page.getByTestId("model-settings-screen")).toBeVisible();
+    await expect(page.getByTestId("personal-model-settings")).toBeVisible();
   } finally {
     await expect(
       await page.request.delete(`/api/conversations/${cid}`, { headers }),

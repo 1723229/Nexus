@@ -6,7 +6,7 @@ import re
 from src.infrastructure.database.registry import import_models
 from src.infrastructure.database.session import Base
 
-DOMAINS = frozenset({"user", "project", "sandbox", "conversation", "schedule", "skill", "mcp", "model"})
+DOMAINS = frozenset({"user", "project", "sandbox", "conversation", "schedule", "skill", "mcp", "model", "execution"})
 """The first segment of a table name."""
 
 EXCEPTION_PREFIXES = ("crudauth_",)

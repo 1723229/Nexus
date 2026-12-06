@@ -9,14 +9,13 @@ import {
 import React from "react";
 import { useVirtualizer, type VirtualItem } from "@tanstack/react-virtual";
 import { useTranslation } from "react-i18next";
-import { LoaderCircle } from "lucide-react";
+import { DelayedActivity } from "#/components/features/chat/delayed-activity";
 import { AgentEvent } from "#/types/agent-server/core";
 import type { OHEvent } from "#/stores/use-event-store";
 import { I18nKey } from "#/i18n/declaration";
 import { useAgentState } from "#/hooks/use-agent-state";
 import { AgentState } from "#/types/agent-state";
 import {
-  isActionEvent,
   isObservationEvent,
   isPlanningFileEditorObservationEvent,
   isStreamingDeltaEvent,
@@ -31,6 +30,7 @@ import {
   RenderedItem,
 } from "./group-events";
 import { buildActionById } from "./event-thought-helpers";
+import { indexTurnReplies } from "./reply-turns";
 import { getSingleToolEvent } from "./event-message-components/event-group-summary";
 import { EventGroup } from "./event-message-components/event-group";
 import { ThoughtEventMessage } from "./event-message-components/thought-event-message";
@@ -47,6 +47,7 @@ import {
 } from "#/components/features/chat/row-expansion-context";
 import { cn } from "#/utils/utils";
 import { useMessageExpansionStore } from "#/stores/message-expansion-store";
+import { getMessageEdits } from "#/components/features/chat/message-edits";
 import {
   applyBufferedScrollCorrection,
   buildInitialMeasurements,
@@ -55,20 +56,17 @@ import {
   ScrollCorrectionBuffer,
   shouldAnchorScroll,
 } from "./scroll-anchoring";
-import type { SecretRequest } from "#/stores/secret-request-store";
-import {
-  SecretRequestCard,
-  usePendingSecretRequests,
-} from "#/components/features/conversation/secret-request-card";
-
 interface MessagesProps {
   messages: AgentEvent[]; // UI events (actions replaced by observations)
   allEvents: AgentEvent[]; // Full event history (for action lookup)
   hasOlderEvents?: boolean;
+  onLoadOlder?: () => void;
+  isLoadingOlder?: boolean;
   pendingMessages?: React.ReactNode;
   pendingSessionId?: string;
   /** A shared, read-only view: nothing in it can act on the conversation. */
   readOnly?: boolean;
+  canBranch?: boolean;
   /**
    * The chat scroll container element. When provided and the conversation is
    * long enough, rows are virtualized against it so only a viewport's worth of
@@ -206,9 +204,12 @@ export const Messages: React.FC<MessagesProps> = React.memo(
     messages,
     allEvents,
     hasOlderEvents = false,
+    onLoadOlder,
+    isLoadingOlder = false,
     pendingMessages,
     pendingSessionId,
     readOnly = false,
+    canBranch = !readOnly,
     scrollParent,
     ref,
   }) => {
@@ -272,42 +273,23 @@ export const Messages: React.FC<MessagesProps> = React.memo(
       );
     };
 
-    // Pending `request_secret` forms sit right after their tool call, so what
-    // the agent writes next lands below them. A call that is not loaded falls
-    // back to the end of the chat.
-    const pendingSecretRequests = usePendingSecretRequests();
-    const secretRequests = React.useMemo(() => {
-      const unanchored = new Map(
-        pendingSecretRequests.map((request) => [request.toolCallId, request]),
-      );
-      const byAnchorId = new Map<string, SecretRequest>();
-      for (const event of messages) {
-        if (unanchored.size === 0) break;
-        if (!isActionEvent(event) && !isObservationEvent(event)) continue;
-        const request = unanchored.get(event.tool_call_id);
-        if (!request) continue;
-        unanchored.delete(event.tool_call_id);
-        byAnchorId.set(event.id, request);
-      }
-      return { byAnchorId, unanchored: [...unanchored.values()] };
-    }, [pendingSecretRequests, messages]);
-
-    const maybeRenderSecretRequest = (eventId: string | undefined) => {
-      const request = eventId && secretRequests.byAnchorId.get(eventId);
-      // Inside the virtual shell a card in a row unmounts as soon as the reader
-      // scrolls more than the overscan away, which loses the draft they typed
-      // and — worse — drops the per-call `onSuccess` that reports the result to
-      // the agent while the save is in flight, leaving the tool call unanswered.
-      // Keep every pending card in `trailingContent` while virtualizing; the
-      // plain list never unmounts a row, so it keeps the card next to its call.
-      if (!request || shouldVirtualize) return null;
-      return <SecretRequestCard request={request} />;
-    };
-
     // One activity group lasts until visible agent text or an actionable event.
     const { t } = useTranslation("nexus");
-    const { curAgentState } = useAgentState();
+    const { curAgentState, executionStatus } = useAgentState();
     const isAgentRunning = curAgentState === AgentState.RUNNING;
+    const confirmationPending =
+      curAgentState === AgentState.AWAITING_USER_CONFIRMATION;
+    const turnReplies = React.useMemo(
+      () =>
+        indexTurnReplies(
+          messages,
+          allEvents,
+          getMessageEdits(allEvents),
+          hasOlderEvents,
+          executionStatus,
+        ),
+      [messages, allEvents, hasOlderEvents, executionStatus],
+    );
     // Fold consecutive action/observation events into collapsible groups so a
     // long sequence of tool calls doesn't dominate the chat scroll. The trailing
     // run uses `minSize` 1 while the agent works, so the stage it is on is a
@@ -429,12 +411,10 @@ export const Messages: React.FC<MessagesProps> = React.memo(
       ? renderedItemKey(visibleTailItem)
       : undefined;
 
-    const showThinkingLine =
-      isAgentRunning &&
-      visibleTailItem?.kind !== "group" &&
-      !(
-        messages.length && isStreamingDeltaEvent(messages[messages.length - 1])
-      );
+    const tail = messages.at(-1);
+    const streamingTail = !!tail && isStreamingDeltaEvent(tail);
+    const showWaitingLine =
+      isAgentRunning && visibleTailItem?.kind !== "group" && !streamingTail;
 
     const renderEventMessage = (
       event: OHEvent,
@@ -443,6 +423,7 @@ export const Messages: React.FC<MessagesProps> = React.memo(
       detailsOnly = false,
     ) => {
       const stepKey = getStepKey(event);
+      const reply = event.id ? turnReplies.actions.get(event.id) : undefined;
       const action = isObservationEvent(event)
         ? actionById.get(event.action_id)
         : undefined;
@@ -485,6 +466,9 @@ export const Messages: React.FC<MessagesProps> = React.memo(
               }
               isLastMessage={messages.length - 1 === index}
               isInLast10Actions={messages.length - 1 - index < 10}
+              replyText={reply?.text}
+              replyPartial={reply?.partial}
+              canBranch={canBranch}
               suppressThought={suppressThought}
               suppressReasoning={groupedReasoningIds.has(
                 isObservationEvent(event) || isUserRejectObservation(event)
@@ -497,6 +481,44 @@ export const Messages: React.FC<MessagesProps> = React.memo(
       );
     };
 
+    const renderReplyStatus = (id: string | undefined) => {
+      if (!id) return null;
+      const outcome = turnReplies.outcomes.get(id);
+      const clipped = turnReplies.clippedReplyId === id && onLoadOlder;
+      if (!outcome && !clipped) return null;
+      return (
+        <>
+          {outcome && (
+            <p
+              data-testid="reply-outcome"
+              role="status"
+              className="mt-1 text-xs text-muted"
+            >
+              {t(
+                outcome === "failed"
+                  ? I18nKey.REPLY$FAILED
+                  : I18nKey.REPLY$INTERRUPTED,
+              )}
+            </p>
+          )}
+          {clipped && (
+            <button
+              type="button"
+              onClick={onLoadOlder}
+              disabled={isLoadingOlder}
+              className="my-1 min-h-8 cursor-pointer text-sm text-muted underline underline-offset-4 hover:text-contrast"
+            >
+              {t(
+                isLoadingOlder
+                  ? I18nKey.CHAT_INTERFACE$FETCHING_OLDER_MESSAGES
+                  : I18nKey.REPLY$LOAD_EARLIER,
+              )}
+            </button>
+          )}
+        </>
+      );
+    };
+
     const renderItem = (item: RenderedItem) => {
       if (item.kind === "single") {
         return (
@@ -505,8 +527,8 @@ export const Messages: React.FC<MessagesProps> = React.memo(
                 "thought" item, so suppress the inline render to avoid
                 duplication. */}
             {renderEventMessage(item.event, item.index, true)}
+            {renderReplyStatus(item.event.id)}
             {maybeRenderModelMessages(item.event.id)}
-            {maybeRenderSecretRequest(item.event.id)}
           </React.Fragment>
         );
       }
@@ -522,30 +544,39 @@ export const Messages: React.FC<MessagesProps> = React.memo(
 
       const groupKey = getGroupKey(item);
       const singleTool = getSingleToolEvent(item.events);
-      const showSingleToolDetails =
-        item.events.length === 1 && !item.session && !item.reasoning?.length;
+      const showSingleToolDetails = item.events.length === 1 && !item.session;
       // A group that forms around a step the user opened starts open, so
       // that step stays visible.
       const groupOpen =
         item.session?.open ??
         openRows.get(`group:${groupKey}`) ??
         item.events.some((event) => openRows.get(getStepKey(event)));
-      const Reasoning =
-        item.events.length === 0 && !item.session
-          ? ThinkingContent
-          : CollapsibleThinking;
+      const reasoning = [
+        ...new Set(item.reasoning?.map((entry) => entry.text.trim())),
+      ].join("\n\n");
+      const onlyThinking = item.events.length === 0 && !item.session;
+      const isTail = renderedItemKey(item) === tailItemKey;
       return (
         <React.Fragment key={`group-${groupKey}`}>
           {pendingSessionId &&
             item.session?.id === pendingSessionId &&
             pendingMessages}
+          {!onlyThinking && reasoning && (
+            <CollapsibleThinking
+              content={reasoning}
+              expansionId={`reasoning-${groupKey}`}
+            />
+          )}
           <EventGroup
             events={item.events}
             session={item.session}
-            hasReasoning={!!item.reasoning?.length}
+            hasReasoning={onlyThinking && !!reasoning}
             allEvents={allEvents}
             actionById={actionById}
-            isLive={isAgentRunning && renderedItemKey(item) === tailItemKey}
+            isLive={
+              isAgentRunning && isTail && (!onlyThinking || !streamingTail)
+            }
+            awaitingConfirmation={confirmationPending && isTail}
             open={groupOpen}
             onOpenChange={(open) => {
               if (item.session)
@@ -561,36 +592,20 @@ export const Messages: React.FC<MessagesProps> = React.memo(
                 nested={item.events.length > 0}
               />
             )}
-            {[
-              ...item.events.map((event) => ({
-                index: eventIndexes.get(event)!,
-                order: 1,
-                node: renderEventMessage(
-                  event,
-                  eventIndexes.get(event)!,
-                  true,
-                  event === singleTool && showSingleToolDetails,
-                ),
-              })),
-              ...(item.reasoning ?? []).map((reasoning) => ({
-                index: reasoning.index,
-                order: 0,
-                node: (
-                  <Reasoning
-                    key={`reasoning-${reasoning.id}`}
-                    content={reasoning.text}
-                    expansionId={`reasoning-${reasoning.id}`}
-                  />
-                ),
-              })),
-            ]
-              .sort((a, b) => a.index - b.index || a.order - b.order)
-              .map((entry) => entry.node)}
+            {onlyThinking && <ThinkingContent content={reasoning} />}
+            {item.events.map((event) =>
+              renderEventMessage(
+                event,
+                eventIndexes.get(event)!,
+                true,
+                event === singleTool && showSingleToolDetails,
+              ),
+            )}
           </EventGroup>
           {item.events.map((event) => (
             <React.Fragment key={`model-${event.id}`}>
+              {renderReplyStatus(event.id)}
               {maybeRenderModelMessages(event.id)}
-              {maybeRenderSecretRequest(event.id)}
             </React.Fragment>
           ))}
         </React.Fragment>
@@ -1151,23 +1166,14 @@ export const Messages: React.FC<MessagesProps> = React.memo(
               item.kind === "group" && item.session?.id === pendingSessionId,
           )
         ) && pendingMessages}
-        {showThinkingLine && (
-          <div
-            className="mt-2 flex items-center gap-2 py-1 text-sm text-muted"
-            data-testid="live-thinking"
-            role="status"
-          >
-            <span>{t(I18nKey.ACTION_MESSAGE$THINK)}</span>
-            <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
-          </div>
+        {showWaitingLine && (
+          <DelayedActivity
+            key={tailItemKey}
+            testId="live-thinking"
+            label={t(I18nKey.REPLY$GENERATING)}
+          />
         )}
-        {(shouldVirtualize
-          ? pendingSecretRequests
-          : secretRequests.unanchored
-        ).map((request) => (
-          <SecretRequestCard key={request.toolCallId} request={request} />
-        ))}
-        <ConversationConfirmationButtons />
+        {!readOnly && <ConversationConfirmationButtons />}
       </>
     );
 
@@ -1287,6 +1293,10 @@ export const Messages: React.FC<MessagesProps> = React.memo(
     prevProps.pendingMessages === nextProps.pendingMessages &&
     prevProps.pendingSessionId === nextProps.pendingSessionId &&
     prevProps.hasOlderEvents === nextProps.hasOlderEvents &&
+    prevProps.onLoadOlder === nextProps.onLoadOlder &&
+    prevProps.isLoadingOlder === nextProps.isLoadingOlder &&
+    prevProps.readOnly === nextProps.readOnly &&
+    prevProps.canBranch === nextProps.canBranch &&
     prevProps.messages.length === nextProps.messages.length &&
     prevProps.allEvents.length === nextProps.allEvents.length &&
     prevProps.scrollParent === nextProps.scrollParent &&

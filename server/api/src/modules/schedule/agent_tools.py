@@ -56,14 +56,13 @@ async def _owner(ctx: Context):
     request = ctx.request_context.request
     cid = _conversation(request) if isinstance(request, Request) else None
     async with local_session() as db:
-        # Moving or deleting the conversation revokes access. Serialize that change with a tool mutation.
+        # Deleting the conversation revokes access. Serialize that change with a tool mutation.
         owner = await db.scalar(
             select(Conversation.owner_id)
             .join(User, User.id == Conversation.owner_id)
             .where(
                 Conversation.id == cid,
                 Conversation.is_deleted.is_(False),
-                Conversation.project_id.is_(None),
                 Conversation.injected["schedule_tools"].as_boolean().is_(True),
                 User.is_deleted.is_(False),
             )

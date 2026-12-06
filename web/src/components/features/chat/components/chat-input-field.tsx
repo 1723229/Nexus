@@ -7,11 +7,7 @@ import { cn } from "#/utils/utils";
 interface ChatInputFieldProps {
   chatInputRef: React.RefObject<HTMLDivElement | null>;
   disabled?: boolean;
-  /**
-   * Overrides the default "what to build" placeholder. Surfaces that launch a
-   * new conversation (the home splash) ask for an engineering task instead.
-   * Plan mode still wins so the plan hint is never hidden.
-   */
+  /** Overrides the default composer prompt. */
   placeholder?: string;
   onInput: () => void;
   onPaste: (e: React.ClipboardEvent) => void;

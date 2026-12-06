@@ -18,6 +18,8 @@ export interface SkillFormValues {
   name: string;
   scope: SkillScope;
   description: string;
+  category?: string;
+  triggers?: string;
   content: string;
   note: string;
   files: PickedFile[];
@@ -93,17 +95,30 @@ export function buildSkillCreate(values: SkillFormValues): SkillCreateInput {
     files: toUploads(values.files),
   };
   if (values.description.trim()) input.description = values.description.trim();
+  if (values.category?.trim()) input.category = values.category.trim();
+  if (values.triggers?.trim())
+    input.triggers = values.triggers
+      .split(",")
+      .map((word) => word.trim())
+      .filter(Boolean);
   return input;
 }
 
 /** What to change on a draft: only what differs, and the files only when the user chose to replace them. */
 export function buildDraftPatch(
-  current: { description: string | null; content: string },
+  current: {
+    description: string | null;
+    content: string;
+    category?: string | null;
+    triggers?: string[];
+  },
   values: SkillFormValues,
 ): {
   description?: string;
   content?: string;
   note?: string;
+  category?: string;
+  triggers?: string[];
   files?: SkillFileUpload[];
 } {
   const patch: ReturnType<typeof buildDraftPatch> = {};
@@ -111,6 +126,14 @@ export function buildDraftPatch(
   if (values.description.trim() !== (current.description ?? ""))
     patch.description = values.description.trim();
   if (values.note.trim()) patch.note = values.note.trim();
+  if ((values.category ?? "").trim() !== (current.category ?? ""))
+    patch.category = values.category?.trim() ?? "";
+  const keywords = (values.triggers ?? "")
+    .split(",")
+    .map((word) => word.trim())
+    .filter(Boolean);
+  if (JSON.stringify(keywords) !== JSON.stringify(current.triggers ?? []))
+    patch.triggers = keywords;
   if (values.replaceFiles) patch.files = toUploads(values.files);
   return patch;
 }

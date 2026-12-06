@@ -1,15 +1,16 @@
 import { randomUUID } from "node:crypto";
-import { expect, login, test } from "./fixtures";
+import { capturePlatformEvidence, expect, login, test } from "./fixtures";
 
 test("first-turn attachment survives launch failure, draft editing and retry", async ({
   page,
 }) => {
   const { csrfToken } = await login(page, "authuser");
   const headers = { "X-CSRF-Token": csrfToken };
-  const marker = "HOME" + randomUUID().slice(0, 12),
+  const marker = `HOME${randomUUID().slice(0, 8).toUpperCase()}`,
     filename = "review.txt";
   const original = "Read the attached document.",
-    edited = "Read the attached review.txt. Reply only with its contents.";
+    edited =
+      "Run cat /workspace/review.txt so its only line is visible in the tool output. Reply with that line.";
   let cid: string | undefined;
   try {
     await page.goto("/conversations");
@@ -41,6 +42,9 @@ test("first-turn attachment survives launch failure, draft editing and retry", a
     await page.getByTestId("submit-button").click();
     const progress = page.getByTestId("conversation-startup-progress");
     await expect(progress.getByRole("button")).toBeVisible();
+    await capturePlatformEvidence(page, "chat-home-create-failure", {
+      failure: "create returns 503",
+    });
     await progress.getByRole("button").click();
     await expect(page.getByTestId("new-chat")).toBeVisible();
     await expect(editor).toHaveText(original);
@@ -66,6 +70,10 @@ test("first-turn attachment survives launch failure, draft editing and retry", a
     expect(r.status()).toBe(201);
     cid = (await r.json()).id;
     await expect(progress.getByRole("button")).toBeVisible();
+    await capturePlatformEvidence(page, "chat-home-first-upload-failure", {
+      conversationId: cid,
+      failure: "upload returns 503",
+    });
     await progress.getByRole("button").click();
     await expect(editor).toHaveText(edited);
     await expect(page.getByText(filename, { exact: true })).toBeVisible();
@@ -79,19 +87,50 @@ test("first-turn attachment survives launch failure, draft editing and retry", a
         recreated.push(request.url());
     });
     await page.getByTestId("submit-button").click();
+    await expect
+      .poll(
+        async () => {
+          const r = await page.request.get(
+            `/api/conversations/${cid}/events/search?limit=100`,
+          );
+          if (!r.ok()) return false;
+          const { items } = (await r.json()) as {
+            items: {
+              kind: string;
+              title?: string;
+              status?: string;
+              raw_input?: unknown;
+            }[];
+          };
+          return items.some(
+            (event) =>
+              event.kind === "ACPToolCallEvent" &&
+              event.status === "completed" &&
+              `${event.title ?? ""} ${JSON.stringify(event.raw_input ?? "")}`.includes(
+                filename,
+              ),
+          );
+        },
+        { timeout: 120_000 },
+      )
+      .toBe(true);
     await expect(
       page
         .getByTestId("agent-message")
         .filter({ hasText: marker })
         .last()
         .getByTestId("read-aloud"),
-    ).toBeVisible({ timeout: 120000 });
+    ).toBeVisible({ timeout: 30_000 });
     const saved = await page.request.get(
       `/api/conversations/${cid}/workspace/${filename}`,
     );
     await expect(saved).toBeOK();
     expect(await saved.text()).toBe(marker);
     expect(recreated).toHaveLength(0);
+    await capturePlatformEvidence(page, "chat-home-first-upload-recovered", {
+      conversationId: cid,
+      createdAgain: false,
+    });
   } finally {
     if (cid)
       await expect(
@@ -122,18 +161,10 @@ test("home honors a legacy customize pin and falls back for a retired route", as
     await expect.poll(() => new URL(page.url()).pathname).toBe(expected);
   }
   await test.step("missing credentials disable sending and link to the model settings page", async () => {
-    const statusUrl = "**/api/model-endpoints/status";
+    const statusUrl = "**/api/model-routes/effective";
     await page.route(statusUrl, (route) =>
       route.fulfill({
-        json: ["codex", "claude-code"].map((agent_kind) => ({
-          agent_kind,
-          source: "none",
-          model: null,
-          base_url: null,
-          models: [],
-          subscription: false,
-          unreadable: false,
-        })),
+        json: { source: "none", model: null },
       }),
     );
     await page.reload();
@@ -141,7 +172,7 @@ test("home honors a legacy customize pin and falls back for a retired route", as
     await expect(page.getByTestId("submit-button")).toBeDisabled();
     await page.getByTestId("home-llm-not-configured-action").click();
     await expect(page).toHaveURL(/\/settings\/llm$/);
-    await expect(page.getByTestId("model-settings-screen")).toBeVisible();
+    await expect(page.getByTestId("personal-model-settings")).toBeVisible();
     await page.unroute(statusUrl);
     await page.goto("/conversations");
     await page

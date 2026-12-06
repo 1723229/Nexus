@@ -243,16 +243,32 @@ export const handleEventForUI = (
   }
 
   if (isACPToolCallEvent(event)) {
-    const existingIndex = newUiEvents.findIndex(
+    const index = newUiEvents.findIndex(
       (uiEvent) =>
         isACPToolCallEvent(uiEvent) &&
         uiEvent.tool_call_id === event.tool_call_id,
     );
-    if (existingIndex !== -1) {
-      newUiEvents[existingIndex] = event;
-    } else {
+    if (index === -1) {
       newUiEvents.push(event);
+      return newUiEvents;
     }
+    const previous = newUiEvents[index];
+    if (isACPToolCallEvent(previous)) {
+      const settled =
+        previous.status === "completed" || previous.status === "failed";
+      const incomingSettled =
+        event.status === "completed" || event.status === "failed";
+      // Prepending history can deliver the start after the result.
+      if (
+        (settled && !incomingSettled) ||
+        (event.seq !== undefined &&
+          previous.seq !== undefined &&
+          event.seq < previous.seq)
+      ) {
+        return uiEvents;
+      }
+    }
+    newUiEvents[index] = event;
     return newUiEvents;
   }
 

@@ -47,12 +47,7 @@ const STOP_HOOK_FEEDBACK_PREFIX = "[Stop hook feedback]";
 const isStopHookFeedback = (event: MessageEvent): boolean =>
   environmentMessageStartsWith(event, STOP_HOOK_FEEDBACK_PREFIX);
 
-// Tool results that reach the agent as `user` messages. The frontend posts the
-// outcome of a `request_secret` call this way because client tools have no
-// result channel (see `services/secret-request.ts`);
-// the agent relays the outcome in its own reply. The server saves an answer
-// picked on a decision card the same way, and the card shows that answer.
-// None of these raw messages belong in the chat.
+// Client-tool result markers belong to the action that produced them.
 const TOOL_RESULT_PREFIXES = [
   SECRET_REQUEST_RESULT_PREFIX,
   ASK_USER_ANSWER_PREFIX,

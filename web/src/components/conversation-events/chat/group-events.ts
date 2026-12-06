@@ -3,6 +3,7 @@ import {
   isActionEvent,
   isACPToolCallEvent,
   isAgentErrorEvent,
+  isFinishActionEvent,
   isMessageEvent,
   isStreamingDeltaEvent,
   isHookExecutionEvent,
@@ -75,7 +76,7 @@ export const isGroupableEvent = (
     return true;
   }
 
-  if (isACPToolCallEvent(event)) return event.status !== "failed";
+  if (isACPToolCallEvent(event)) return true;
 
   if (isHookExecutionEvent(event)) {
     return event.success || event.blocked;
@@ -299,23 +300,47 @@ export const groupEvents = (
 
   events.forEach((event, index) => {
     insertSessions(index);
-    if (
-      (isMessageEvent(event) && event.source === "agent") ||
-      isStreamingDeltaEvent(event)
-    ) {
-      const streaming = isStreamingDeltaEvent(event);
-      const { reasoning: inline, message } = splitInlineThink(
-        streaming ? (event.content ?? "") : parseMessageFromEvent(event),
-        { streaming },
-      );
+    const agentMessage = isMessageEvent(event) && event.source === "agent";
+    const streaming = isStreamingDeltaEvent(event);
+    const finish = isFinishActionEvent(event);
+    if (agentMessage || streaming || finish) {
+      const text = finish
+        ? event.action.message
+        : streaming
+          ? (event.content ?? "")
+          : parseMessageFromEvent(event);
+      const { reasoning: inline, message } = splitInlineThink(text, {
+        streaming,
+      });
       const reasoning = [
         streaming
           ? event.reasoning_content
-          : getReasoningContent(event.llm_message),
+          : getReasoningContent(finish ? event : event.llm_message),
         inline,
       ]
         .filter(Boolean)
         .join("\n\n");
+      const hasVisiblePayload =
+        (agentMessage || finish) &&
+        (event.critic_result != null ||
+          (agentMessage &&
+            Array.isArray(event.llm_message.content) &&
+            event.llm_message.content.some(
+              (content) =>
+                content.type === "image" && content.image_urls.length > 0,
+            )));
+      // A successful startup is useful until the first reply. Preserve a panel the
+      // user opened and any actual work, but avoid a permanent empty step in chat.
+      if (
+        (message.trim() || hasVisiblePayload || reasoning) &&
+        run?.session?.kind === "initialize" &&
+        run.session.phase === "complete" &&
+        !run.session.open &&
+        !run.events.length &&
+        !run.reasoning?.length
+      ) {
+        run = null;
+      }
       if (reasoning) {
         const current = startRun(index);
         (current.reasoning ??= []).push({
@@ -325,15 +350,11 @@ export const groupEvents = (
         });
         runReasoningIds.add(event.id);
       }
-      const hasVisiblePayload =
-        isMessageEvent(event) &&
-        (event.critic_result != null ||
-          (Array.isArray(event.llm_message.content) &&
-            event.llm_message.content.some(
-              (content) =>
-                content.type === "image" && content.image_urls.length > 0,
-            )));
-      if (!message.trim() && !hasVisiblePayload && (streaming || reasoning))
+      if (
+        !message.trim() &&
+        !hasVisiblePayload &&
+        (streaming || finish || reasoning)
+      )
         return;
     }
     const correspondingAction =

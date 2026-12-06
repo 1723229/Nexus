@@ -1,109 +1,111 @@
-"""Provider connections changed and deleted through the full route layer, each account's own, on two real workers."""
+"""Personal model provider updates, credential rotation and revocation through two API workers."""
 
-from pathlib import Path
+from typing import Any, cast
 
 import httpx
 
-from src.modules.model.personal import user_dir
+from src.modules.model.models import ModelProvider
+from src.modules.model.sealing import unseal
+from tests.integration.gateway.conftest import SECRET
 
-PATH = "/api/llm/provider-connections"
-KEY = "sk-conn-0123456789abcdef"
-ROTATED_KEY = "sk-conn-rotated-fedcba9876543210"
+PATH = "/api/model-providers"
+FIELDS = {"name": "mine", "protocol": "anthropic-messages", "base_url": "https://models.example"}
+KEY = "test-provider-original"
+ROTATED_KEY = "test-provider-rotated"
 
 
-async def _make(client: httpx.AsyncClient, name: str = "mine") -> dict:
-    made = await client.post(PATH, json={"display_name": name, "api_key": KEY})
-    assert made.status_code == 201, made.text[:300]
-
-    return dict(made.json())
+async def _make(client: httpx.AsyncClient) -> dict:
+    made = await client.post(PATH, json={**FIELDS, "scope": "personal", "api_key": KEY})
+    assert made.status_code == 201
+    assert KEY not in made.text
+    return cast(dict[str, Any], made.json())
 
 
 async def _listed(client: httpx.AsyncClient) -> list[dict]:
     listed = await client.get(PATH)
-    assert listed.status_code == 200, listed.text[:300]
-
-    return list(listed.json())
-
-
-def _files_holding(root: Path, text: str) -> list[Path]:
-    return [path for path in root.rglob("*") if path.is_file() and text.encode() in path.read_bytes()]
+    assert listed.status_code == 200
+    return cast(list[dict], listed.json())
 
 
-async def test_a_patch_changes_what_it_names_and_never_shows_a_key(live):
+async def test_an_update_changes_the_name_and_never_shows_a_key(live):
     owner = await live.signed_in("owner")
     connection = await _make(owner)
-
-    renamed = await owner.patch(f"{PATH}/{connection['id']}", json={"display_name": "renamed"})
-
-    assert renamed.status_code == 200, renamed.text[:300]
-    assert renamed.json()["display_name"] == "renamed"
-    assert renamed.json()["api_key_set"] is True
+    renamed = await owner.put(
+        f"{PATH}/{connection['id']}", json={**FIELDS, "name": "renamed", "expected_revision": connection["revision"]}
+    )
+    assert renamed.status_code == 200
+    assert renamed.json()["name"] == "renamed"
+    assert renamed.json()["has_api_key"] is True
+    assert renamed.json()["revision"] == connection["revision"] + 1
     assert KEY not in renamed.text
-    assert [(item["display_name"], item["api_key_set"]) for item in await _listed(owner)] == [("renamed", True)]
+    assert await _listed(owner) == [renamed.json()]
 
 
-async def test_a_patch_that_names_nothing_or_clears_the_key_is_refused_and_changes_nothing(live):
+async def test_an_empty_update_or_an_endpoint_change_without_a_credential_is_refused(live):
     owner = await live.signed_in("owner")
     connection = await _make(owner)
     target = f"{PATH}/{connection['id']}"
-
-    empty = await owner.patch(target, json={})
-    cleared = await owner.patch(target, json={"api_key": None})
-
-    assert empty.status_code == 422, empty.text[:300]
-    assert cleared.status_code == 422, cleared.text[:300]
-    assert [(item["display_name"], item["api_key_set"]) for item in await _listed(owner)] == [("mine", True)]
+    assert (await owner.put(target, json={})).status_code == 422
+    changed = {**FIELDS, "base_url": "https://another.example", "expected_revision": connection["revision"]}
+    assert (await owner.put(target, json=changed)).status_code == 422
+    assert await _listed(owner) == [connection]
 
 
-async def test_a_rotated_key_replaces_the_old_one_on_disk_and_neither_is_written_in_the_clear(live, tmp_path):
+async def test_rotation_replaces_the_sealed_key_in_the_database(live):
     owner = await live.signed_in("owner")
     connection = await _make(owner)
-    directory = user_dir(str(tmp_path / "data"), live.users["owner"])
 
-    rotated = await owner.patch(f"{PATH}/{connection['id']}", json={"api_key": ROTATED_KEY})
+    async def stored_key():
+        async with live.sessions() as db:
+            row = await db.get(ModelProvider, connection["id"])
+            assert row is not None
+            return row.api_key_ciphertext
 
-    assert rotated.status_code == 200, rotated.text[:300]
-    assert rotated.json()["api_key_set"] is True
-    assert ROTATED_KEY not in rotated.text
-    assert KEY not in rotated.text
-    assert any(directory.rglob("*.json"))
-    assert _files_holding(directory, KEY) == []
-    assert _files_holding(directory, ROTATED_KEY) == []
+    original = await stored_key()
+    rotated = await owner.put(
+        f"{PATH}/{connection['id']}", json={**FIELDS, "api_key": ROTATED_KEY, "expected_revision": connection["revision"]}
+    )
+    assert rotated.status_code == 200
+    assert rotated.json()["has_api_key"] is True
+    current = await stored_key()
+    assert original != current
+    for plaintext in (KEY, ROTATED_KEY):
+        assert plaintext not in rotated.text and plaintext not in original and plaintext not in current
+    assert unseal(SECRET, original) == KEY
+    assert unseal(SECRET, current) == ROTATED_KEY
 
 
-async def test_another_account_cannot_change_or_delete_it_and_it_stays_intact(live):
+async def test_another_account_cannot_change_or_delete_the_provider(live):
     owner = await live.signed_in("owner")
     stranger = await live.signed_in("stranger")
     connection = await _make(owner)
     target = f"{PATH}/{connection['id']}"
-
-    patched = await stranger.patch(target, json={"display_name": "hijacked"})
-    rotated = await stranger.patch(target, json={"api_key": ROTATED_KEY})
-    deleted = await stranger.delete(target)
-
-    assert (patched.status_code, rotated.status_code, deleted.status_code) == (404, 404, 404)
-    assert [(item["display_name"], item["api_key_set"]) for item in await _listed(owner)] == [("mine", True)]
+    version = {"expected_revision": connection["revision"]}
+    assert (await stranger.put(target, json={**FIELDS, "name": "renamed", **version})).status_code == 404
+    assert (await stranger.put(target, json={**FIELDS, "api_key": ROTATED_KEY, **version})).status_code == 404
+    assert (await stranger.delete(target, params=version)).status_code == 404
+    assert await _listed(owner) == [connection]
     assert await _listed(stranger) == []
 
 
-async def test_a_delete_returns_the_connection_without_a_key_and_a_second_one_is_404(live):
+async def test_deleting_a_provider_erases_its_credential_and_removes_its_resource(live):
     owner = await live.signed_in("owner")
     connection = await _make(owner)
     target = f"{PATH}/{connection['id']}"
-
-    deleted = await owner.delete(target)
-
-    assert deleted.status_code == 200, deleted.text[:300]
-    assert deleted.json()["id"] == connection["id"]
-    assert deleted.json()["api_key_set"] is False
-    assert KEY not in deleted.text
+    version = {"expected_revision": connection["revision"]}
+    deleted = await owner.delete(target, params=version)
+    assert deleted.status_code == 204 and not deleted.content
     assert await _listed(owner) == []
-    assert (await owner.delete(target)).status_code == 404
-    assert (await owner.patch(target, json={"display_name": "late"})).status_code == 404
+    assert (await owner.delete(target, params=version)).status_code == 404
+    assert (await owner.put(target, json={**FIELDS, **version})).status_code == 404
+    async with live.sessions() as db:
+        row = await db.get(ModelProvider, connection["id"])
+        assert row is not None and row.revoked and row.api_key_ciphertext == ""
 
 
 async def test_an_id_that_was_never_made_is_404(live):
     owner = await live.signed_in("owner")
-
-    assert (await owner.patch(f"{PATH}/{'0' * 32}", json={"display_name": "x"})).status_code == 404
-    assert (await owner.delete(f"{PATH}/{'0' * 32}")).status_code == 404
+    target = f"{PATH}/12345"
+    version = {"expected_revision": 1}
+    assert (await owner.put(target, json={**FIELDS, **version})).status_code == 404
+    assert (await owner.delete(target, params=version)).status_code == 404

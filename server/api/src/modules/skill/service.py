@@ -5,13 +5,17 @@ version is ever deleted. A write that touches several rows commits once, at the 
 user scopes are open. Who may do what is decided in ``policy``.
 """
 
+import base64
 from datetime import UTC, datetime
+from pathlib import PurePosixPath
 from typing import Any
 
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import delete, exists, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
+from ..common.resource_selection import InvalidResourceSelection, ResourcePin
 from . import policy
 from .exceptions import (
     InvalidSkillPathError,
@@ -39,6 +43,7 @@ from .models import (
 )
 from .schemas import (
     DraftUpdate,
+    ForkSkill,
     ResolvedSkill,
     SkillBindingCreate,
     SkillBindingRead,
@@ -110,6 +115,9 @@ def _version_read(version: SkillVersion, files: list[SkillFileRead]) -> SkillVer
         status=VersionStatus(version.status).value,
         description=version.description,
         content_hash=version.content_hash,
+        category=version.category,
+        triggers=version.triggers,
+        source_ref=version.source_ref,
         source=version.source,
         note=version.note,
         parent_version_id=version.parent_version_id,
@@ -131,9 +139,9 @@ def _checked_files(content: str, files: list[SkillFileIn]) -> list[tuple[str, in
     checked: list[tuple[str, int, bytes]] = []
     for item in files:
         path = clean_path(item.path)
-        if path in seen:
+        if path.casefold() in seen:
             raise InvalidSkillPathError()
-        seen.add(path)
+        seen.add(path.casefold())
 
         data = item.data()
         if len(data) > MAX_FILE_BYTES:
@@ -141,6 +149,8 @@ def _checked_files(content: str, files: list[SkillFileIn]) -> list[tuple[str, in
         total += len(data)
         checked.append((path, item.mode, data))
 
+    if any(str(parent).casefold() in seen for path, _, _ in checked for parent in PurePosixPath(path).parents):
+        raise InvalidSkillPathError()
     if total > MAX_VERSION_BYTES:
         raise SkillTooLargeError()
 
@@ -230,6 +240,8 @@ class SkillService:
         db: AsyncSession,
         *,
         source: str = VersionSource.MANUAL.value,
+        source_ref: str | None = None,
+        parent_version_id: int | None = None,
     ) -> SkillRead:
         """Define a skill, give it a first draft, and put it in force in one scope, in one transaction."""
         policy.require_binding_write(payload.scope, is_superuser)
@@ -246,7 +258,11 @@ class SkillService:
             content=payload.content,
             content_hash=content_hash(payload.content),
             description=payload.description,
+            triggers=payload.triggers,
+            category=payload.category,
             source=source,
+            source_ref=source_ref,
+            parent_version_id=parent_version_id,
         )
         db.add(version)
         await db.flush()
@@ -265,10 +281,27 @@ class SkillService:
 
         return await self._reread(skill.id, user_id, is_superuser, db)
 
+    async def fork(self, skill_id: int, payload: ForkSkill, user_id: int, is_superuser: bool, db: AsyncSession) -> SkillRead:
+        skill = await self._definition(skill_id, user_id, db)
+        version = await self._version(skill, payload.version, user_id, is_superuser, db)
+        if version.status == VersionStatus.DRAFT.value:
+            raise SkillVersionNotFoundError()
+        rows = await db.scalars(select(SkillFile).where(SkillFile.version_id == version.id))
+        files = [SkillFileIn(path=f.path, mode=f.mode, content_base64=base64.b64encode(f.content).decode()) for f in rows]
+        copy = SkillCreate(
+            name=payload.name,
+            content=version.content,
+            description=version.description,
+            files=files,
+            category=version.category,
+            triggers=version.triggers,
+        )
+        return await self.create(copy, user_id, is_superuser, db, parent_version_id=version.id)
+
     async def rename(
         self, skill_id: int, payload: SkillUpdate, user_id: int, is_superuser: bool, db: AsyncSession
     ) -> SkillRead:
-        skill = await self._definition(skill_id, user_id, db)
+        skill = await self._definition(skill_id, user_id, db, lock=True)
         policy.require_definition_write(skill.created_by, user_id, is_superuser)
         if payload.name is not None and payload.name != skill.name:
             skill.name = payload.name
@@ -284,7 +317,7 @@ class SkillService:
 
     async def remove(self, skill_id: int, user_id: int, is_superuser: bool, db: AsyncSession) -> None:
         """Soft delete a skill after removing its bindings, in one transaction; its versions stay."""
-        skill = await self._definition(skill_id, user_id, db)
+        skill = await self._definition(skill_id, user_id, db, lock=True)
         policy.require_definition_write(skill.created_by, user_id, is_superuser)
 
         await db.execute(delete(SkillBinding).where(SkillBinding.skill_id == skill.id))
@@ -366,6 +399,10 @@ class SkillService:
             draft.content_hash = content_hash(payload.content)
         if "description" in sent:
             draft.description = payload.description
+        if "category" in sent:
+            draft.category = payload.category
+        if payload.triggers is not None:
+            draft.triggers = payload.triggers
         if "note" in sent:
             draft.note = payload.note
         draft.updated_at = _now()
@@ -396,6 +433,9 @@ class SkillService:
             content=base.content,
             content_hash=base.content_hash,
             description=base.description,
+            category=base.category,
+            triggers=list(base.triggers),
+            source_ref=base.source_ref,
             source=base.source,
             parent_version_id=base.id,
         )
@@ -516,11 +556,15 @@ class SkillService:
         await db.commit()
 
 
-async def resolve_for_session(db: AsyncSession, user_id: int) -> list[ResolvedSkill]:
+async def resolve_for_session(db: AsyncSession, user_id: int, pins: list[ResourcePin] | None = None) -> list[ResolvedSkill]:
     """The skills a new session of this account carries: enabled, with a published version, the account's own over global.
 
-    Only the global and user layers are read. A project layer is not open yet.
+    A personal off masks its global default. Explicit pins apply to this creation only.
     """
+    personal = aliased(SkillBinding)
+    masked = exists().where(
+        personal.scope == "user", personal.user_id == user_id, personal.name == SkillBinding.name, personal.enabled.is_(False)
+    )
     found = await db.execute(
         select(SkillBinding, Skill, SkillVersion)
         .join(Skill, Skill.id == SkillBinding.skill_id)
@@ -528,7 +572,7 @@ async def resolve_for_session(db: AsyncSession, user_id: int) -> list[ResolvedSk
             SkillVersion,
             (SkillVersion.skill_id == Skill.id) & (SkillVersion.status == VersionStatus.PUBLISHED.value),
         )
-        .where(Skill.is_deleted.is_(False), SkillBinding.enabled.is_(True), _visible(user_id))
+        .where(Skill.is_deleted.is_(False), _visible(user_id), ~masked)
         .order_by(SkillBinding.id)
     )
 
@@ -537,6 +581,29 @@ async def resolve_for_session(db: AsyncSession, user_id: int) -> list[ResolvedSk
         held = merged.get(binding.name)
         if held is None or (held[0].scope == BindingScope.GLOBAL.value and binding.scope == BindingScope.USER.value):
             merged[binding.name] = (binding, skill, version)
+
+    merged = {name: row for name, row in merged.items() if row[0].enabled}
+    if pins:
+        rows = await db.execute(
+            select(SkillBinding, Skill, SkillVersion)
+            .join(Skill, Skill.id == SkillBinding.skill_id)
+            .join(SkillVersion, SkillVersion.skill_id == Skill.id)
+            .where(
+                _visible(user_id),
+                Skill.is_deleted.is_(False),
+                SkillVersion.status != VersionStatus.DRAFT.value,
+                SkillVersion.id.in_([pin.version_id for pin in pins]),
+            )
+            .order_by(SkillBinding.scope)
+        )
+        available = {(skill.id, version.id): (binding, skill, version) for binding, skill, version in rows.all()}
+        selected = set()
+        for pin in pins:
+            row = available.get((pin.resource_id, pin.version_id))
+            if row is None or row[0].name in selected:
+                raise InvalidResourceSelection()
+            selected.add(row[0].name)
+            merged[row[0].name] = row
 
     files = await _file_metadata(db, [version.id for _, _, version in merged.values()])
 

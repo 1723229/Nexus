@@ -15,7 +15,7 @@ export function ChatStopButton({ handleStop }: ChatStopButtonProps) {
       onClick={handleStop}
       data-testid="stop-button"
       aria-label={t(I18nKey.BUTTON$STOP)}
-      className="cursor-pointer"
+      className="flex size-full cursor-pointer items-center justify-center"
     >
       <PauseIcon className="block max-w-none w-4 h-4 text-current" />
     </button>

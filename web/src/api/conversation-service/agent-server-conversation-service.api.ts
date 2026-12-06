@@ -1,79 +1,53 @@
 import {
   type ACPEffortOption,
   type ACPModelInfo,
-  ConversationSortOrder,
   type ForkConversationRequest,
-  type LLMConfig,
   type VSCodeStatusResponse,
 } from "@nexus/client";
 import {
   AgentServerClient,
   ConversationClient,
   FileClient,
-  ProfilesClient,
   VSCodeClient,
 } from "@nexus/client/clients";
-import { randomUUID } from "#/utils/random-uuid";
-import { AgentKind, Provider } from "#/types/settings";
+import { Provider } from "#/types/settings";
 import type { ConversationRuntimeContext } from "#/api/conversation-file-upload.api";
 import {
   getAgentServerWorkingDir,
   RUNTIME_RECOVERY_TIMEOUT_MS,
 } from "../agent-server-config";
-import {
-  resolveConversationHooksProjectDir,
-  resolveNewConversationWorkspace,
-} from "../conversation-workspace";
+import { resolveConversationHooksProjectDir } from "../conversation-workspace";
 import HooksService from "../hooks-service";
 import type { Backend } from "../backend-registry/types";
 import {
   getActiveBackend,
   getEffectiveLocalBackend,
 } from "../backend-registry/active-store";
-import ProfilesService from "../profiles-service/profiles-service.api";
 
 import { withConversationTagFlags } from "#/utils/conversation-tag-flags";
 import {
   DirectConversationInfo,
-  GIT_PROVIDER_TAG_KEY,
-  REPOSITORY_TAG_KEY,
-  SELECTED_BRANCH_TAG_KEY,
-  assertSubscriptionAuthReady,
-  buildStartConversationRequestWithEncryptedSettings,
-  buildWorkspaceTags,
   emptyHooksResponse,
-  getDefaultConversationTitle,
   toAppConversation,
   toConversationPage,
   toHooksResponse,
 } from "../agent-server-adapter";
 import { GetVSCodeUrlResponse } from "../nexus.types";
+import { getAgentServerClientOptions } from "../agent-server-client-options";
 import {
-  getAgentServerClientOptions,
-  NoBackendAvailableError,
-} from "../agent-server-client-options";
-import SettingsService from "../settings-service/settings-service.api";
-import {
-  ConversationMetadata,
   getStoredConversationMetadata,
   removeStoredConversationMetadata,
   setStoredConversationMetadata,
-  type WorkspaceMode,
 } from "../conversation-metadata-store";
-import { resolveTitleLlmProfile } from "#/utils/title-llm-profile";
 import {
   toAcpEffortChoices,
   toAcpModelOptions,
 } from "#/constants/acp-providers";
 
-import type { DeploymentCapabilities } from "#/manifests/types";
 import type {
   GetHooksResponse,
-  PluginSpec,
   AppConversation,
   AppConversationPage,
-  AppConversationStartRequest,
-  AppConversationStartTask,
   MetricsSnapshot,
   RuntimeConversationInfo,
   RuntimeConversationStats,
@@ -89,13 +63,6 @@ export type ConversationDeletionScope = {
   client: ConversationClient;
   backend: Backend;
 };
-// Creating the first conversation right after a cold agent-server boot (fresh
-// machine or the packaged desktop app, where uvx may still be warming caches)
-// can exceed the client's 60s default timeout.
-const CREATE_CONVERSATION_TIMEOUT_MS = 5 * 60 * 1000;
-// The agent-server rejects the whole create request when any tag value is
-// longer than this (SDK `TAG_VALUE_MAX_LENGTH`).
-const TAG_VALUE_MAX_LENGTH = 256;
 const INVALID_CONVERSATION_RESPONSE_MESSAGE =
   "Unable to load conversations because the selected agent server returned " +
   "data this UI does not understand. Check the backend URL/session key and " +
@@ -210,29 +177,6 @@ function normalizeRuntimeInfo(
   };
 }
 
-function normalizeAgent(value: unknown): DirectConversationInfo["agent"] {
-  if (!isRecord(value)) return null;
-  const llm = isRecord(value.llm)
-    ? { model: stringOrNull(value.llm.model) }
-    : null;
-  // ``kind`` is the SDK's pydantic discriminator (``"Agent"`` vs ``"ACPAgent"``);
-  // ``toAppConversation`` reads it to derive ``agent_kind``. ``acp_server`` is
-  // the ACP provider identity (``ACPAgent.acp_server``, SDK #3692) — required so
-  // the adapter can source the chip + in-conversation model list from the agent
-  // when the ``acpserver`` tag is absent (a profile launch doesn't stamp it,
-  // #1571). ``acp_model`` is the Canvas-configured model — preserved so the chip
-  // can fall back to it when the SDK runtime model fields aren't populated.
-  // Preserving these makes the wire path agree with the unit-test path that
-  // builds ``DirectConversationInfo`` directly
-  // (e.g. ``__tests__/api/agent-server-adapter.test.ts``).
-  return {
-    kind: stringOrNull(value.kind),
-    acp_server: stringOrNull(value.acp_server),
-    acp_model: stringOrNull(value.acp_model),
-    llm,
-  };
-}
-
 function normalizeWorkspace(
   value: unknown,
 ): DirectConversationInfo["workspace"] {
@@ -272,27 +216,6 @@ function normalizeTags(value: unknown): Record<string, string> | null {
 function normalizeSubConversationIds(value: unknown): string[] | null {
   if (!Array.isArray(value)) return null;
   return value.filter((entry): entry is string => typeof entry === "string");
-}
-
-function normalizeLaunchedAgentProfile(
-  value: unknown,
-): DirectConversationInfo["launched_agent_profile"] {
-  if (!isRecord(value)) return null;
-  const {
-    agent_profile_id: agentProfileId,
-    revision,
-    secret_refs: secretRefs,
-  } = value;
-  if (typeof agentProfileId !== "string" || typeof revision !== "number") {
-    return null;
-  }
-  return {
-    agent_profile_id: agentProfileId,
-    revision,
-    secret_refs: Array.isArray(secretRefs)
-      ? secretRefs.filter((name): name is string => typeof name === "string")
-      : null,
-  };
 }
 
 function normalizeAbsolutePath(path: string): string | null {
@@ -356,24 +279,22 @@ function requireDirectConversationInfo(item: unknown): DirectConversationInfo {
   return {
     id: item.id.trim(),
     title: stringOrNull(item.title),
+    fallback_title: stringOrNull(item.fallback_title),
     created_at: readTimestamp(item, "created_at", "createdAt"),
     updated_at: readTimestamp(item, "updated_at", "updatedAt"),
     execution_status: stringOrNull(item.execution_status),
     max_budget_per_run: numberOrNull(item.max_budget_per_run),
     sandbox_status: stringOrNull(item.sandbox_status),
     runtime_managed: item.runtime_managed === true,
+    model: stringOrNull(item.model),
     project_id: numberOrNull(item.project_id),
     can_write: typeof item.can_write === "boolean" ? item.can_write : undefined,
     can_move: typeof item.can_move === "boolean" ? item.can_move : undefined,
     runtime_info: normalizeRuntimeInfo(item.runtime_info),
     metrics: normalizeMetrics(item.metrics),
     stats: normalizeStats(item.stats),
-    agent: normalizeAgent(item.agent),
     workspace: normalizeWorkspace(item.workspace),
     tags: normalizeTags(item.tags),
-    launched_agent_profile: normalizeLaunchedAgentProfile(
-      item.launched_agent_profile,
-    ),
     sub_conversation_ids: normalizeSubConversationIds(
       item.sub_conversation_ids,
     ),
@@ -392,7 +313,7 @@ function requireDirectConversationInfo(item: unknown): DirectConversationInfo {
 }
 
 /**
- * Validates a `GET /api/conversations?ids=...` response. The agent server
+ * Validates a `POST /api/conversations/batch` response. The agent server
  * answers `null` for each id it does not have, so a `null` entry means "not
  * found" (the caller decides how to report it), not an incompatible response.
  */
@@ -480,47 +401,6 @@ function requireAppConversation(
   return conversation;
 }
 
-/**
- * Options for {@link AgentServerConversationService.createConversation}.
- */
-export interface CreateConversationOptions {
-  initialUserMsg?: string;
-  automationSetup?: boolean;
-  automationSetupTags?: Record<string, string>;
-  automationSetupContext?: string;
-  /** The automation service's capabilities, for the setup assistant's form tool. */
-  automationSetupCapabilities?: DeploymentCapabilities | null;
-  conversationInstructions?: string;
-  plugins?: PluginSpec[];
-  metadata?: ConversationMetadata | null;
-  workingDirOverride?: string;
-  workspaceMode?: WorkspaceMode;
-  parentConversationId?: string;
-  agentType?: "default" | "plan";
-  sandboxId?: string;
-  // The saved AgentProfile the server builds the agent from (#3727). Required
-  // on local; cloud without one launches the org's default (Nexus #15060).
-  agentProfileId?: string;
-  agentProfileKind?: AgentKind;
-  /** Local only: the launched profile carries a Model Router. */
-  profileHasRouter?: boolean;
-  /**
-   * A home-page model pick was made before the first message, so the
-   * route-at-start suffix should be suppressed for this single launch. The
-   * home launch decides this once and threads it down so the local builder
-   * needn't read UI state — child/`/new` launches omit it and route as usual.
-   */
-  suppressRouterAtStart?: boolean;
-  /** Local only: the launched ACP profile's server, for the conversation tag. */
-  acpServer?: string;
-  // The LLM profile the launched agent profile runs. When set and no explicit
-  // title_llm_profile preference exists, title generation uses this profile so
-  // both the agent and its title use the same model.
-  agentLlmProfileRef?: string | null;
-  /** Local only: run the agent profile with this LLM profile instead of its own. */
-  agentLlmProfileOverride?: string;
-}
-
 class AgentServerConversationService {
   static async answerAskUser(
     conversationId: string,
@@ -548,162 +428,6 @@ class AgentServerConversationService {
     });
 
     return message;
-  }
-
-  static async createConversation(
-    options: CreateConversationOptions = {},
-  ): Promise<AppConversationStartTask> {
-    const {
-      initialUserMsg,
-      automationSetup,
-      automationSetupTags,
-      automationSetupContext,
-      automationSetupCapabilities,
-      conversationInstructions,
-      plugins,
-      metadata,
-      workingDirOverride,
-      workspaceMode,
-      parentConversationId,
-      agentProfileId,
-      agentProfileKind,
-      agentLlmProfileRef,
-      agentLlmProfileOverride,
-      profileHasRouter,
-      acpServer,
-    } = options;
-
-    if (!agentProfileId) {
-      throw new Error("A local conversation needs an agent profile.");
-    }
-    const [settings, profiles] = await Promise.all([
-      SettingsService.getSettings(),
-      ProfilesService.listProfiles().catch(() => undefined),
-    ]);
-    const titleLlmProfile = resolveTitleLlmProfile(
-      settings.title_llm_profile,
-      profiles,
-      agentLlmProfileRef,
-    );
-    const conversationId = randomUUID();
-    const resolvedWorkspaceMode =
-      workspaceMode ?? (workingDirOverride ? "local_repo" : "new_worktree");
-    const inContainer = resolvedWorkspaceMode === "docker_container";
-    const { workingDir, hooksProjectDir, isolated, runtimeSelectable } =
-      await resolveNewConversationWorkspace({
-        conversationId,
-        workingDir: workingDirOverride,
-        selectedRepository: metadata?.selected_repository,
-        parentConversationId,
-        inContainer,
-      });
-    // A server offering both runtimes is told which one; whatever its default
-    // is, a host mode then runs on the host. Other servers keep their own.
-    const conversationRuntime = inContainer
-      ? "docker"
-      : runtimeSelectable
-        ? "local"
-        : undefined;
-
-    // Use encrypted settings to avoid exposing secrets in the browser
-    const payload = await buildStartConversationRequestWithEncryptedSettings({
-      settings,
-      query: initialUserMsg,
-      automationSetup,
-      automationSetupTags,
-      automationSetupContext,
-      automationSetupCapabilities,
-      conversationInstructions,
-      plugins,
-      conversationId,
-      // The agent-server rejects a parent in a different workspace, so callers
-      // launching a child must pass the parent's own `working_dir` as
-      // `workingDirOverride` (see `resolveConversationWorkingDir`). Servers
-      // older than 1.37.1 ignore the field and create an unlinked conversation.
-      parentConversationId,
-      workingDir,
-      hooksProjectDir,
-      worktree: !isolated && resolvedWorkspaceMode === "new_worktree",
-      agentProfileId,
-      agentProfileKind,
-      llmProfileOverride: agentLlmProfileOverride,
-      profileHasRouter,
-      suppressRouterAtStart: options.suppressRouterAtStart,
-      acpServer,
-      titleLlmProfile,
-    });
-
-    // Persist the selected workspace as a server-side conversation tag so local
-    // sidebar grouping survives on another browser, device, or after cleared
-    // localStorage (#17386), and the repository the same way (#15598).
-    // localStorage below stays the warm cache for the creating client.
-    const metadataTags = buildWorkspaceTags(workingDirOverride);
-    if (metadata?.selected_repository) {
-      metadataTags[REPOSITORY_TAG_KEY] = metadata.selected_repository;
-    }
-    if (metadata?.selected_branch) {
-      metadataTags[SELECTED_BRANCH_TAG_KEY] = metadata.selected_branch;
-    }
-    if (metadata?.git_provider) {
-      metadataTags[GIT_PROVIDER_TAG_KEY] = metadata.git_provider;
-    }
-    // An over-long value (a deep workspace path, a long branch) stays in
-    // localStorage only, so it cannot block the conversation from starting.
-    for (const [key, value] of Object.entries(metadataTags)) {
-      if (value.length > TAG_VALUE_MAX_LENGTH) delete metadataTags[key];
-    }
-    if (Object.keys(metadataTags).length > 0) {
-      const existingTags =
-        payload.tags && typeof payload.tags === "object"
-          ? (payload.tags as Record<string, string>)
-          : {};
-      payload.tags = { ...existingTags, ...metadataTags };
-    }
-
-    const data = await new ConversationClient(
-      getAgentServerClientOptions({ timeout: CREATE_CONVERSATION_TIMEOUT_MS }),
-    ).createConversation<DirectConversationInfo>({
-      ...payload,
-      ...(conversationRuntime
-        ? { conversation_runtime: conversationRuntime }
-        : {}),
-    });
-    const localBackend = getEffectiveLocalBackend();
-    if (!localBackend) throw new NoBackendAvailableError();
-
-    // A Docker conversation is recorded even without a workspace: hooks and
-    // restarts read its workspace_mode.
-    if (metadata?.selected_repository || workingDirOverride || inContainer) {
-      // The agent-server runtime has no concept of selected repo/branch/
-      // workspace, so persist the home-page selection client-side.
-      // `toAppConversation` reads the repo/branch fields back to hydrate
-      // the chat-page badges; `useHasAttachedSource` reads
-      // `selected_workspace` to default the Files tab to Diff mode when
-      // the user explicitly attached a local workspace.
-      setStoredConversationMetadata(data.id, {
-        selected_repository: metadata?.selected_repository ?? null,
-        selected_branch: metadata?.selected_branch ?? null,
-        git_provider: metadata?.git_provider ?? null,
-        selected_workspace: workingDirOverride ?? null,
-        workspace_mode: resolvedWorkspaceMode,
-      });
-    }
-
-    return {
-      id: data.id,
-      created_by_user_id: null,
-      status: "READY",
-      detail: null,
-      app_conversation_id: data.id,
-      agent_server_url: localBackend.host,
-      request: {
-        initial_message: payload.initial_message as
-          AppConversationStartRequest["initial_message"] | undefined,
-        plugins: plugins ?? null,
-      },
-      created_at: data.created_at,
-      updated_at: data.updated_at,
-    };
   }
 
   static async getVSCodeUrl(
@@ -779,17 +503,20 @@ class AgentServerConversationService {
 
   static async batchGetAppConversations(
     ids: string[],
-    client?: ConversationClient,
   ): Promise<(AppConversation | null)[]> {
-    if (ids.length === 0) return [];
-
-    const data: unknown = await (
-      client ?? new ConversationClient(getAgentServerClientOptions())
-    ).getConversations<DirectConversationInfo>(ids);
-
-    return requireDirectConversationBatch(data).map((item) =>
-      item ? toAppConversation(item) : null,
-    );
+    const client = new AgentServerClient(getAgentServerClientOptions());
+    const found: (AppConversation | null)[] = [];
+    for (let offset = 0; offset < ids.length; offset += 99) {
+      const data = await client.post("/api/conversations/batch", {
+        ids: ids.slice(offset, offset + 99),
+      });
+      found.push(
+        ...requireDirectConversationBatch(data).map((item) =>
+          item ? toAppConversation(item) : null,
+        ),
+      );
+    }
+    return found;
   }
 
   static async updateConversationRepository(
@@ -834,7 +561,9 @@ class AgentServerConversationService {
   }
 
   static async downloadConversation(conversationId: string): Promise<Blob> {
-    const [conversation] = await this.batchGetAppConversations([conversationId]);
+    const [conversation] = await this.batchGetAppConversations([
+      conversationId,
+    ]);
     return new FileClient({
       ...getAgentServerClientOptions({ conversationId }),
       scopedRoutes: conversation?.runtime_managed === true,
@@ -875,9 +604,7 @@ class AgentServerConversationService {
 
     return {
       id: data.id,
-      title: data.title?.trim()
-        ? data.title
-        : getDefaultConversationTitle(data.id),
+      title: data.title?.trim() || null,
       metrics: normalizeMetrics(data.metrics),
       created_at: data.created_at,
       updated_at: data.updated_at,
@@ -911,13 +638,11 @@ class AgentServerConversationService {
   static async searchConversations(
     limit: number = 20,
     pageId?: string,
+    projectId?: number | null,
   ): Promise<AppConversationPage> {
-    const data = await new ConversationClient(
-      getAgentServerClientOptions(),
-    ).searchConversations({
-      limit,
-      page_id: pageId,
-      sort_order: ConversationSortOrder.UPDATED_AT_DESC,
+    const client = new AgentServerClient(getAgentServerClientOptions());
+    const data = await client.get("/api/conversations", {
+      params: { limit, page_id: pageId, project_id: projectId ?? undefined },
     });
 
     return readConversationSearchPage(data);
@@ -942,43 +667,30 @@ class AgentServerConversationService {
     removeStoredConversationMetadata(conversationId);
   }
 
-  static async updateConversationTitle(
+  private static async patchConversationMetadata(
+    conversationId: string,
+    changes: { title: string } | { tags: Record<string, string> },
+  ): Promise<AppConversation> {
+    const client = new AgentServerClient(getAgentServerClientOptions());
+    const updated = await client.patch(
+      `/api/conversations/${conversationId}`,
+      changes,
+    );
+    return toAppConversation(requireDirectConversationInfo(updated));
+  }
+
+  static updateConversationTitle(
     conversationId: string,
     title: string,
   ): Promise<AppConversation> {
-    await new ConversationClient(
-      getAgentServerClientOptions(),
-    ).updateConversation(conversationId, {
-      title,
-    });
-    const [conversation] = await this.batchGetAppConversations([
-      conversationId,
-    ]);
-    return requireAppConversation(conversation, conversationId);
+    return this.patchConversationMetadata(conversationId, { title });
   }
 
-  /**
-   * Replaces the conversation's complete server-side tag map (the local
-   * agent-server PATCH is replace-all, so callers must merge user edits with
-   * any reserved/internal keys before calling). Mirrors
-   * `updateConversationTitle`; local agent-server conversations only — Cloud
-   * callers go through {@link updateConversationTagFlags} or
-   * {@link replaceConversationTags}, which use the app-server's merge patch
-   * instead.
-   */
-  static async updateConversationTags(
+  static updateConversationTags(
     conversationId: string,
     tags: Record<string, string>,
   ): Promise<AppConversation> {
-    await new ConversationClient(
-      getAgentServerClientOptions(),
-    ).updateConversation(conversationId, {
-      tags,
-    });
-    const [conversation] = await this.batchGetAppConversations([
-      conversationId,
-    ]);
-    return requireAppConversation(conversation, conversationId);
+    return this.patchConversationMetadata(conversationId, { tags });
   }
 
   /**
@@ -1009,15 +721,10 @@ class AgentServerConversationService {
     currentTags: Record<string, string> | null | undefined,
     changes: Record<string, boolean>,
   ): Promise<AppConversation> {
-    await new ConversationClient(
-      getAgentServerClientOptions(),
-    ).updateConversation(conversationId, {
-      tags: withConversationTagFlags(currentTags, changes),
-    });
-    const [conversation] = await this.batchGetAppConversations([
+    return this.updateConversationTags(
       conversationId,
-    ]);
-    return requireAppConversation(conversation, conversationId);
+      withConversationTagFlags(currentTags, changes),
+    );
   }
 
   /**
@@ -1064,92 +771,6 @@ class AgentServerConversationService {
       getAgentServerClientOptions(),
     ).getEvent(conversationId, eventId)) as { parent_id?: string | null };
     return event.parent_id ?? undefined;
-  }
-
-  /**
-   * Switches the LLM profile for the running conversation when one is open
-   * (POST /switch_profile — per-conversation swap, doesn't change the user's
-   * default profile). When called without a conversationId (home page),
-   * falls back to POST /activate so the next conversation created picks up
-   * the chosen profile.
-   *
-   * The per-conversation endpoint accepts only the profile name, so the UI does
-   * not need to fetch or forward profile secrets. That keeps switching working
-   * even when the agent server has no NEXUS_SECRET_KEY for encrypted secret export.
-   *
-   * Cloud backends route to the app-server's per-conversation
-   * `/switch_profile`, which owns the profiles and resolves the swap
-   * server-side (base_url/api_key fixups, usage_id derivation, then the
-   * agent-server's switch_llm) — so the client only forwards the profile name,
-   * mirroring {@link switchAcpModel}.
-   */
-  static async switchProfile(
-    conversationId: string | null,
-    profileName: string,
-  ): Promise<void> {
-    if (!conversationId) {
-      await new ProfilesClient(getAgentServerClientOptions()).activateProfile(
-        profileName,
-      );
-      return;
-    }
-
-    const clientOptions = getAgentServerClientOptions();
-    const conversationClient = new ConversationClient(clientOptions);
-    const profile = await new ProfilesClient(clientOptions).getProfile(
-      profileName,
-      { exposeSecrets: "encrypted" },
-    );
-    const model =
-      typeof profile.config.model === "string" ? profile.config.model : "";
-    if (!model) throw new Error(`Profile '${profileName}' has no model.`);
-    await assertSubscriptionAuthReady({ llm: profile.config });
-    await conversationClient.switchLLM(conversationId, {
-      ...profile.config,
-      model,
-      // Keep streaming on after a switch (parity with conversation start);
-      // the profile config would otherwise default it to stream=False.
-      stream: true,
-      // Avoid stale first-write-wins entries in the backend LLM registry.
-      usage_id: `profile:${profileName}:${randomUUID()}`,
-    } as LLMConfig);
-  }
-
-  /**
-   * Switches the model of a running ACP conversation in place (POST
-   * /switch_acp_model — the ACP analog of {@link switchProfile}'s /switch_profile).
-   * The agent-server calls the ACP wrapper's ``session/set_model`` on the live
-   * session, preserving context. Mirrors {@link switchProfile}'s
-   * local-backend-only guard and per-conversation ConversationClient call.
-   *
-   * Works on a created-but-not-yet-run conversation too: the agent-server
-   * treats a pre-first-run switch as a persist-only deferral (the model is
-   * mirrored into the conversation's stored agent and applied when the session
-   * starts). The home/no-conversation default is persisted via the active ACP
-   * profile / Settings instead (see ``use-switch-acp-model``).
-   */
-  static async switchAcpModel(
-    conversationId: string,
-    model: string,
-  ): Promise<void> {
-    await new ConversationClient(getAgentServerClientOptions()).switchAcpModel(
-      conversationId,
-      model,
-    );
-  }
-
-  /**
-   * Switch a started ACP conversation's reasoning effort live (or persist it
-   * for one not yet run). The ACP analog of {@link switchAcpModel}.
-   */
-  static async switchAcpEffort(
-    conversationId: string,
-    effort: string,
-  ): Promise<void> {
-    await new ConversationClient(getAgentServerClientOptions()).switchAcpEffort(
-      conversationId,
-      effort,
-    );
   }
 }
 

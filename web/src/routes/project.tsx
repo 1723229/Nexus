@@ -26,7 +26,10 @@ import type {
   ProjectRole,
 } from "#/api/project-registry/project-registry.api";
 import { displayErrorToast } from "#/utils/custom-toast-handlers";
-import { settingsLikeMainScrollClassName } from "#/utils/settings-like-page-layout-classes";
+import {
+  workspacePageClassName,
+  workspacePageTitleClassName,
+} from "#/utils/settings-like-page-layout-classes";
 import { cn } from "#/utils/utils";
 
 const DECISIONS = ["approved", "rejected"] as const;
@@ -333,10 +336,7 @@ export default function ProjectPage() {
   }
   if (isError || !project || id === null) {
     return (
-      <main
-        data-testid="project-missing"
-        className={cn(settingsLikeMainScrollClassName, "lg:pl-10")}
-      >
+      <main data-testid="project-missing" className={workspacePageClassName}>
         <Link to="/projects" className="text-sm underline">
           {t(I18nKey.PROJ$BACK)}
         </Link>
@@ -351,11 +351,8 @@ export default function ProjectPage() {
   const maintainer = project.my_role === "maintainer";
 
   return (
-    <main
-      data-testid="project-page"
-      className={cn(settingsLikeMainScrollClassName, "lg:pl-10")}
-    >
-      <div className="mx-auto flex w-full min-w-0 max-w-200 flex-col gap-8">
+    <main data-testid="project-page" className={workspacePageClassName}>
+      <div className="flex min-w-0 flex-col gap-8">
         <div className="flex flex-col gap-2">
           <Link to="/projects" className="text-sm underline">
             {t(I18nKey.PROJ$BACK)}
@@ -364,7 +361,7 @@ export default function ProjectPage() {
             <div className="min-w-0 flex-1 basis-64 space-y-1">
               <h1
                 data-testid="project-title"
-                className="text-xl font-medium leading-6 text-foreground wrap-anywhere"
+                className={cn(workspacePageTitleClassName, "wrap-anywhere")}
               >
                 {project.name}
               </h1>
@@ -385,7 +382,7 @@ export default function ProjectPage() {
                 </span>
               </p>
             </div>
-            {(maintainer || project.my_role === "member") && (
+            {member && (
               <NewConversationLauncher
                 projectId={project.id}
                 trigger={({ onClick, disabled }) => (

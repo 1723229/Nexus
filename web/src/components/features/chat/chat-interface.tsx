@@ -20,6 +20,7 @@ import { useModelStore } from "#/stores/model-store";
 import { InteractiveChatBox } from "./interactive-chat-box";
 import { AgentState } from "#/types/agent-state";
 import { useFilteredEvents } from "#/hooks/use-filtered-events";
+import { usePersistHistoryConversationTitle } from "#/hooks/use-history-conversation-title";
 import { useScrollToBottom } from "#/hooks/use-scroll-to-bottom";
 import { useIsRevealingStreamedText } from "#/hooks/use-streamed-text";
 import { useLoadOlderEvents } from "#/hooks/use-load-older-events";
@@ -69,7 +70,6 @@ import {
 } from "#/utils/conversation-local-storage";
 import { useActiveConversation } from "#/hooks/query/use-active-conversation";
 import { I18nKey } from "#/i18n/declaration";
-import { hasConversationStarted } from "./components/resolve-picker-kind";
 import { ComposerDockedProvider } from "#/context/composer-docked-context";
 
 export function ChatInterface({
@@ -158,6 +158,7 @@ export function ChatInterface({
   // show an explanatory banner. sandbox_status is null when the backend
   // does not report one.
   const { data: activeConversation } = useActiveConversation();
+  usePersistHistoryConversationTitle(activeConversation);
   const readOnly = activeConversation?.can_write === false;
   const sandboxStatus = activeConversation?.sandbox_status ?? null;
   const isArchivedConversation = useIsArchivedConversation();
@@ -279,7 +280,7 @@ export function ChatInterface({
   React.useEffect(() => cancelAnchorRetry, [cancelAnchorRetry]);
 
   const maybeLoadOlder = React.useCallback(
-    (target: HTMLElement) => {
+    (target: HTMLElement, requested = false) => {
       if (isLoadingOlderEvents || !hasMoreOlderEvents) {
         return;
       }
@@ -287,7 +288,7 @@ export function ChatInterface({
       const atTop = target.scrollTop <= SCROLL_TOP_THRESHOLD_PX;
       const noOverflow =
         target.scrollHeight <= target.clientHeight + SCROLL_TOP_THRESHOLD_PX;
-      if (!atTop && !noOverflow) return;
+      if (!requested && !atTop && !noOverflow) return;
 
       preserveScrollPosition.current = {
         scrollHeight: target.scrollHeight,
@@ -317,6 +318,10 @@ export function ChatInterface({
       t,
     ],
   );
+
+  const loadEarlierTurn = React.useCallback(() => {
+    if (scrollRef.current) maybeLoadOlder(scrollRef.current, true);
+  }, [maybeLoadOlder, scrollRef]);
 
   const handleWheelForPagination = React.useCallback(
     (e: React.WheelEvent<HTMLDivElement>) => {
@@ -402,13 +407,6 @@ export function ChatInterface({
       ? (s.entriesByConversation[conversationId]?.length ?? 0) > 0
       : false,
   );
-  const hasStartedConversation = hasConversationStarted({
-    isLoadingHistory: conversationWebSocket?.isLoadingHistory === true,
-    hasUserEvents: userEventsExist,
-    hasPendingUserMessages,
-    hasSubstantiveAgentActions,
-    hasModelEntries,
-  });
 
   // Show V1 messages immediately if events exist in store (e.g., remount),
   // if the user already has a locally-tracked pending bubble (home-page cloud
@@ -695,7 +693,6 @@ export function ChatInterface({
             return handleSendMessage(content, images, files);
           }}
           disabled={isNewConversationPending || llmBlocked}
-          hasStartedConversation={hasStartedConversation}
           placeholder={
             isMinimalComposer
               ? t(I18nKey.AUTOMATION_SETUP$DOCKED_COMPOSER_PLACEHOLDER)
@@ -795,8 +792,14 @@ export function ChatInterface({
               <Messages
                 ref={messagesRef}
                 hasOlderEvents={hasMoreOlderEvents}
+                onLoadOlder={loadEarlierTurn}
+                isLoadingOlder={isLoadingOlderEvents}
                 messages={renderableEvents}
                 allEvents={allConversationEvents}
+                readOnly={readOnly}
+                canBranch={
+                  !readOnly && activeConversation?.runtime_managed !== true
+                }
                 pendingMessages={pendingUserMessages}
                 pendingSessionId={isSessionStarting ? session?.id : undefined}
                 scrollParent={scrollElement}
@@ -827,7 +830,9 @@ export function ChatInterface({
                     : undefined
                 }
                 onReauth={
-                  isAcpAuthErrorCode(errorCode)
+                  !readOnly &&
+                  (errorClassification?.kind === "auth" ||
+                    isAcpAuthErrorCode(errorCode))
                     ? () => navigate("/settings/llm")
                     : undefined
                 }

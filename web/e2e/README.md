@@ -61,4 +61,13 @@ The API access-control test provisions its own disposable account, role, key, ti
 
 The API contract suite runs independently with `npm run test:e2e:api`. Set `NEXUS_E2E_API_URL` to the direct QA backend origin for health and OpenAPI checks, and `NEXUS_E2E_PG_CONTAINER` to its explicitly labeled disposable PostgreSQL test container for tier/rate-limit fixture setup. Set `NEXUS_E2E_PG_USER` and `NEXUS_E2E_PG_DB` if the fixture uses custom credentials or database names as described in the suite. The project withdrawal endpoint is exercised through HTTP because the current page exposes cancellation only before submission.
 
+The email browser test requires `NEXUS_E2E_MAILPIT_URL` for a dedicated local Mailpit server, plus the deployment's SMTP sender and email worker pointed at that same mailbox. The test uses a disposable account and verifies actual verification, reset and address change messages in an independent browser context. Use a fresh fixture database for repeated runs within an hour because email change requests have a per-IP budget. The test is skipped when the mailbox URL is absent.
+
 The idle-session case waits for the API's actual idle timeout, with a browser context that keeps its session cookie. It uses the default 30 minutes unless `NEXUS_E2E_IDLE_TIMEOUT_MINUTES` matches a different `SESSION_TIMEOUT_MINUTES`. For a shorter run, point `NEXUS_E2E_IDLE_WEB_URL` at a separate QA frontend/API pair configured with a one-minute timeout and set `NEXUS_E2E_IDLE_TIMEOUT_MINUTES=1`. Repeated complete runs on a shared test IP can exhaust the verification-email quota. Allow its hourly window to expire before rerunning the real email cases.
+
+
+### OpenDesign interaction review
+
+`e2e/settings-interactions.spec.ts` exercises the desktop and mobile login, avatar menus, account provisioning and revocation, personal settings and native model verification. Run it against a dedicated deployment with a verified global route. Supply `NEXUS_E2E_MODEL_URL`, `NEXUS_E2E_MODEL` and `NEXUS_E2E_MODEL_KEY` for the provider used in the test. Set `NEXUS_UI_GALLERY` to an output directory for the screenshots and visible control inventories. Credentials belong in the runner environment.
+
+To build the local side-by-side gallery, pass the evidence directory and the OpenDesign reference directory (containing `screens.json` and `screens/`) to `node scripts/ui-review-gallery.mjs`. The index keeps the reference IDs, direct image links, and the tested state for each capture. `npm run test:e2e:all` runs the platform, API and published catalog suites.

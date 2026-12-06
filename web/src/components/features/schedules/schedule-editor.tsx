@@ -13,7 +13,6 @@ import { formControlMultilineFieldClassName } from "#/utils/form-control-classes
 import { modalTitleLgClassName } from "#/utils/modal-classes";
 import type {
   Schedule,
-  ScheduleAgentKind,
   ScheduleOverlap,
 } from "#/api/schedule-service/schedule-service.api";
 import { useScheduleMutations } from "#/hooks/query/use-schedules";
@@ -84,10 +83,6 @@ export function ScheduleEditor({ schedule, onClose }: ScheduleEditorProps) {
     );
   };
 
-  const agents: { key: ScheduleAgentKind; label: string }[] = [
-    { key: "claude-code", label: "Claude Code" },
-    { key: "codex", label: "Codex" },
-  ];
   const overlaps: { key: ScheduleOverlap; label: string }[] = [
     { key: "skip", label: t(I18nKey.SCHED$OVERLAP_SKIP) },
     { key: "allow", label: t(I18nKey.SCHED$OVERLAP_ALLOW) },
@@ -140,16 +135,6 @@ export function ScheduleEditor({ schedule, onClose }: ScheduleEditorProps) {
             className="w-full"
             value={values.timezone}
             onChange={(value) => set("timezone", value)}
-          />
-          <SettingsDropdownInput
-            testId="schedule-agent"
-            name="agent_kind"
-            label={t(I18nKey.SCHED$FIELD_AGENT)}
-            items={agents}
-            selectedKey={values.agent_kind}
-            onSelectionChange={(key) =>
-              key && set("agent_kind", key as ScheduleAgentKind)
-            }
           />
           <label className="flex w-full min-w-0 flex-col gap-2.5">
             <span className="text-sm">{t(I18nKey.SCHED$FIELD_PROMPT)}</span>

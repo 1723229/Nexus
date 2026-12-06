@@ -12,7 +12,19 @@ def _names(pairs: list[tuple[str, str]]) -> list[str]:
 
 
 @pytest.mark.parametrize(
-    "name", ["Authorization", "authorization", "AUTHORIZATION", "Cookie", "cookie", "X-Session-API-Key", "x-session-api-key"]
+    "name",
+    [
+        "Authorization",
+        "authorization",
+        "AUTHORIZATION",
+        "Cookie",
+        "cookie",
+        "X-Session-API-Key",
+        "x-session-api-key",
+        "X-API-Key",
+        "x-api-key",
+        "X-CSRF-Token",
+    ],
 )
 def test_a_credential_the_caller_presents_stops_at_the_gateway(name: str):
     sent = forwarded_to_engine([(name, "secret-value"), ("Accept", "*/*")], KEY)

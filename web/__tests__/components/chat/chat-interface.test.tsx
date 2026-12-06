@@ -40,7 +40,6 @@ import {
   sessionActivityKey,
   useSessionActivityStore,
 } from "#/stores/session-activity-store";
-import ProfilesService from "#/api/profiles-service/profiles-service.api";
 import {
   getConversationState,
   getConversationDraftRevision,
@@ -834,7 +833,6 @@ describe("ChatInterface - Pending message queue", () => {
 
 describe("ChatInterface - Saved draft after submit", () => {
   const CONVERSATION_ID = "test-conversation-id";
-  let listProfilesSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
     // jsdom has no innerText, which the composer reads its text from.
@@ -851,19 +849,12 @@ describe("ChatInterface - Saved draft after submit", () => {
     (
       useUnifiedUploadFiles as unknown as ReturnType<typeof vi.fn>
     ).mockReturnValue({ mutateAsync: vi.fn(), isLoading: false });
-    listProfilesSpy = vi
-      .spyOn(ProfilesService, "listProfiles")
-      .mockResolvedValue({
-        profiles: [],
-        active_profile: null,
-      } as Awaited<ReturnType<typeof ProfilesService.listProfiles>>);
   });
 
   afterEach(() => {
     // Unmount before restoring mocks, so no late re-render reads a restored mock.
     cleanup();
     Reflect.deleteProperty(HTMLElement.prototype, "innerText");
-    listProfilesSpy.mockRestore();
     useOptimisticUserMessageStore.getState().clearPendingMessages();
   });
 
@@ -1211,10 +1202,6 @@ describe("ChatInterface - recovery visibility", () => {
     (
       useUnifiedUploadFiles as unknown as ReturnType<typeof vi.fn>
     ).mockReturnValue({ mutateAsync: vi.fn(), isLoading: false });
-    vi.spyOn(ProfilesService, "listProfiles").mockResolvedValue({
-      profiles: [],
-      active_profile: null,
-    } as Awaited<ReturnType<typeof ProfilesService.listProfiles>>);
     useErrorMessageStore.getState().removeErrorMessage();
     useOptimisticUserMessageStore.setState({ pendingMessages: [] });
     vi.spyOn(conversationWebSocket, "useConversationWebSocket").mockReturnValue(
@@ -1696,7 +1683,11 @@ describe("ChatInterface - session connection handoff", () => {
       });
       expect(screen.getByTestId("event-group-toggle")).toBe(header);
       expect(header).toHaveAttribute("aria-expanded", "true");
-      expect(header).toHaveTextContent(I18nKey.ACTION_MESSAGE$THINK);
+      expect(header).toHaveTextContent(
+        kind === "initialize"
+          ? I18nKey.EVENT_GROUP$SESSION_INITIALIZED
+          : I18nKey.EVENT_GROUP$SESSION_RESUMED,
+      );
       expect(screen.getAllByTestId("user-message")).toHaveLength(1);
       expect(
         screen.getByTestId("user-message").compareDocumentPosition(header) &

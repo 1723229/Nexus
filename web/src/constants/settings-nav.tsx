@@ -1,4 +1,12 @@
-import { Boxes, Brain, KeyRound } from "lucide-react";
+import {
+  Boxes,
+  Brain,
+  KeyRound,
+  Users,
+  Cpu,
+  Palette,
+  ShieldCheck,
+} from "lucide-react";
 import CircuitIcon from "#/icons/u-circuit.svg?react";
 
 export interface SettingsNavItem {
@@ -12,6 +20,18 @@ export interface SettingsNavItem {
 }
 
 export const OSS_NAV_ITEMS: SettingsNavItem[] = [
+  {
+    icon: <ShieldCheck size={16} />,
+    to: "/settings/account",
+    text: "ACCOUNT$SECURITY",
+    subtitle: "",
+  },
+  {
+    icon: <Palette size={16} />,
+    to: "/settings/appearance",
+    text: "ACCOUNT$APPEARANCE",
+    subtitle: "",
+  },
   {
     icon: <CircuitIcon width={16} height={16} />,
     to: "/settings/llm",
@@ -29,15 +49,29 @@ export const OSS_NAV_ITEMS: SettingsNavItem[] = [
     subtitle: "SETTINGS$PAGE_AGENT_CONTEXT_SUBLINE",
   },
   {
+    icon: <Cpu size={16} />,
+    to: "/manage/executors",
+    text: "ACCOUNT$EXECUTORS",
+    subtitle: "",
+    adminOnly: true,
+  },
+  {
+    icon: <Users size={16} />,
+    to: "/manage/users",
+    text: "ACCOUNT$USERS",
+    subtitle: "",
+    adminOnly: true,
+  },
+  {
     icon: <KeyRound className="size-4" strokeWidth={2} aria-hidden />,
-    to: "/settings/admin-models",
+    to: "/manage/models",
     text: "MEP$NAV",
     subtitle: "MEP$PAGE_SUBLINE",
     adminOnly: true,
   },
   {
     icon: <Boxes className="size-4" strokeWidth={2} aria-hidden />,
-    to: "/settings/admin-sandbox",
+    to: "/manage/sandbox",
     text: "SBOX$NAV",
     subtitle: "SBOX$PAGE_SUBLINE",
     adminOnly: true,

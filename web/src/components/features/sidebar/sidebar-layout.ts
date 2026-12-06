@@ -14,22 +14,18 @@ export const SIDEBAR_COLLAPSED_ICON_SLOT_CLASS =
 
 export function sidebarHeaderRowClassName(collapsed: boolean): string {
   return cn(
-    "flex h-10 min-h-10 shrink-0 items-center w-full",
-    collapsed ? "px-0" : "gap-2 pl-2.5 pr-2.5",
+    "flex h-11 shrink-0 items-center w-full mb-2",
+    collapsed ? "px-0" : "gap-2 px-2",
   );
 }
 
 export const SIDEBAR_ROW_INTERACTIVE_CLASS = {
-  active: "bg-tertiary text-contrast font-normal",
+  active: "bg-contrast/8 text-contrast font-medium",
   idle: "text-muted hover:text-contrast hover:bg-surface-raised",
 } as const;
 
-export function sidebarNavListClassName(collapsed: boolean): string {
-  return cn(
-    "flex flex-col gap-0.5 w-full shrink-0 items-stretch",
-    !collapsed && "pr-2.5",
-  );
-}
+export const sidebarNavListClassName =
+  "flex flex-col gap-0.5 w-full shrink-0 items-stretch";
 
 export function sidebarNavRowClassName(options?: {
   indent?: boolean;
@@ -96,7 +92,7 @@ export const SIDEBAR_COLLAPSE_TOGGLE_OVERLAY_CLASS = cn(
 
 /** Expanded desktop sidebar width, adjustable by dragging its right edge. */
 export const SIDEBAR_WIDTH_STORAGE_KEY = "nexus-sidebar-width";
-export const SIDEBAR_DEFAULT_WIDTH_PX = 300;
-export const SIDEBAR_MIN_WIDTH_PX = 240;
+export const SIDEBAR_DEFAULT_WIDTH_PX = 236;
+export const SIDEBAR_MIN_WIDTH_PX = 220;
 export const SIDEBAR_MAX_WIDTH_PX = 560;
 export const SIDEBAR_RESIZE_HANDLE_TEST_ID = "sidebar-resize-handle";

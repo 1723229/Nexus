@@ -98,9 +98,7 @@ test("project membership: requests, decisions, role changes, removal and last ma
           .toBe(role);
         await guest.goto(`/projects/${project}`);
         await expect(guest.getByTestId("project-title")).toHaveText(name);
-        await expect(guest.getByTestId("project-new-chat")).toHaveCount(
-          role === "viewer" ? 0 : 1,
-        );
+        await expect(guest.getByTestId("project-new-chat")).toBeVisible();
         await expect(guest.getByTestId("project-edit")).toHaveCount(
           role === "maintainer" ? 1 : 0,
         );

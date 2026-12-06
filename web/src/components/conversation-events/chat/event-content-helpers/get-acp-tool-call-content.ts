@@ -5,21 +5,32 @@ import { I18nKey } from "#/i18n/declaration";
 import { markdownFence, markdownInlineCode } from "#/utils/markdown-fence";
 
 /**
- * Pick the translation key used for the ACP tool call title row. Mirrors
- * ACTION_MESSAGE$RUN / $EDIT / $READ etc.
+ * Match active tool calls to action titles and settled calls to result titles.
  */
 export const getACPToolCallTitleKey = (event: ACPToolCallEvent): string => {
+  if (event.status === null) return I18nKey.ACTION_MESSAGE$ACP_TOOL;
+  const active =
+    !event.is_error &&
+    (event.status === "pending" || event.status === "in_progress");
   switch (event.tool_kind) {
     case "execute":
-      return "ACTION_MESSAGE$ACP_RUN";
+      return active
+        ? I18nKey.ACTION_MESSAGE$ACP_RUN
+        : I18nKey.OBSERVATION_MESSAGE$RUN;
     case "edit":
-      return "ACTION_MESSAGE$ACP_EDIT";
+      return active
+        ? I18nKey.ACTION_MESSAGE$ACP_EDIT
+        : I18nKey.OBSERVATION_MESSAGE$EDIT;
     case "read":
-      return "ACTION_MESSAGE$ACP_READ";
+      return active
+        ? I18nKey.ACTION_MESSAGE$ACP_READ
+        : I18nKey.OBSERVATION_MESSAGE$READ;
     case "fetch":
-      return "ACTION_MESSAGE$ACP_FETCH";
+      return active
+        ? I18nKey.ACTION_MESSAGE$ACP_FETCH
+        : I18nKey.ACTION_MESSAGE$ACP_TOOL;
     default:
-      return "ACTION_MESSAGE$ACP_TOOL";
+      return I18nKey.ACTION_MESSAGE$ACP_TOOL;
   }
 };
 
@@ -92,9 +103,86 @@ const asRecord = (value: unknown): Record<string, unknown> | null =>
     ? (value as Record<string, unknown>)
     : null;
 
+export function getACPToolResource(event: ACPToolCallEvent) {
+  if (event.title === "ToolSearch") return { kind: "discovery" } as const;
+  const mcp =
+    /^mcp__([\w-]+?)__([\w-]+)$/.exec(event.title) ??
+    /^mcp\.([\w-]+)\.([\w-]+)$/.exec(event.title);
+  if (mcp) return { kind: "mcp", server: mcp[1], operation: mcp[2] } as const;
+
+  if (
+    event.tool_kind !== "read" ||
+    event.is_error ||
+    event.status !== "completed"
+  )
+    return null;
+
+  const input = asRecord(event.raw_input);
+  const path = input?.file_path ?? input?.path;
+  if (typeof path !== "string") return null;
+  const skill =
+    /(?:^|\/)conversations\/[\da-f-]{32,36}\/acp\/skills\/([\w.-]+)\/SKILL\.md$/i.exec(
+      path.replaceAll("\\", "/"),
+    );
+  return skill ? ({ kind: "skill", name: skill[1] } as const) : null;
+}
+
+export type ACPToolAttachment =
+  | { type: "image" | "audio"; src: string }
+  | {
+      type: "resource";
+      name: string;
+      uri: string;
+      data?: string;
+      mimeType?: string;
+    }
+  | { type: "terminal"; id: string };
+
 type ACPDisplayBlock =
   | { type: "text"; text: string; language: string }
-  | { type: "diff"; path: string; oldText: string | null; newText: string };
+  | { type: "diff"; path: string; oldText: string | null; newText: string }
+  | ACPToolAttachment;
+
+const IMAGE_MIME_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+  "image/avif",
+]);
+const AUDIO_MIME_TYPES = new Set([
+  "audio/wav",
+  "audio/mpeg",
+  "audio/mp4",
+  "audio/ogg",
+  "audio/webm",
+  "audio/flac",
+]);
+
+function base64Field(value: unknown) {
+  if (
+    typeof value !== "string" ||
+    !value ||
+    value.length > 4 * 1024 * 1024 ||
+    value.length % 4 === 1 ||
+    (value.endsWith("=") && value.length % 4 !== 0) ||
+    !/^[A-Za-z0-9+/]+={0,2}$/.test(value)
+  )
+    return undefined;
+  return value;
+}
+
+function mediaBlock(
+  value: Record<string, unknown>,
+  type: "image" | "audio",
+): ACPToolAttachment | null {
+  const mime = value.mime_type ?? value.mimeType;
+  const data = base64Field(value.data ?? value.blob);
+  const allowed = type === "image" ? IMAGE_MIME_TYPES : AUDIO_MIME_TYPES;
+  return typeof mime === "string" && allowed.has(mime) && data
+    ? { type, src: `data:${mime};base64,${data}` }
+    : null;
+}
 
 // A text block that is exactly one fenced code block (claude-agent-acp
 // markdown-escapes file reads and shell output this way). Captures the fence,
@@ -115,12 +203,16 @@ const toTextBlock = (text: string): ACPDisplayBlock | null => {
  * Normalize ``event.content`` — the client-facing view of an ACP tool call —
  * into the blocks the card can display. The SDK persists blocks as snake_case
  * (``old_text``) while the ACP wire uses camelCase (``oldText``); both are
- * accepted. ``terminal`` blocks and non-text media carry nothing renderable
- * here and are skipped.
+ * accepted. Media and resources remain structured for the tool detail panel.
  */
-export const getACPDisplayBlocks = (event: ACPToolCallEvent): ACPDisplayBlock[] => {
+export const getACPDisplayBlocks = (
+  event: ACPToolCallEvent,
+): ACPDisplayBlock[] => {
+  if (!Array.isArray(event.content)) return [];
   const blocks: ACPDisplayBlock[] = [];
-  for (const block of event.content ?? []) {
+  for (const value of event.content ?? []) {
+    const block = asRecord(value);
+    if (!block) continue;
     if (block.type === "diff") {
       const path = block.path;
       const newText = block.new_text ?? block.newText;
@@ -132,16 +224,57 @@ export const getACPDisplayBlocks = (event: ACPToolCallEvent): ACPDisplayBlock[] 
       ) {
         blocks.push({ type: "diff", path, oldText, newText });
       }
+    } else if (block.type === "terminal") {
+      const id = block.terminal_id ?? block.terminalId;
+      if (typeof id === "string" && id) blocks.push({ type: "terminal", id });
     } else if (block.type === "content") {
       const inner = asRecord(block.content);
-      let text: unknown;
       if (inner?.type === "text") {
-        text = inner.text;
-      } else if (inner?.type === "resource") {
-        text = asRecord(inner.resource)?.text;
+        const textBlock =
+          typeof inner.text === "string" ? toTextBlock(inner.text) : null;
+        if (textBlock) blocks.push(textBlock);
+      } else if (inner?.type === "image" || inner?.type === "audio") {
+        const media = mediaBlock(inner, inner.type);
+        if (media) blocks.push(media);
+      } else if (
+        inner?.type === "resource" ||
+        inner?.type === "resource_link"
+      ) {
+        const resource =
+          inner.type === "resource" ? asRecord(inner.resource) : inner;
+        if (!resource) continue;
+        const uri = typeof resource.uri === "string" ? resource.uri : "";
+        const mime = resource.mime_type ?? resource.mimeType;
+        const media =
+          typeof mime === "string" &&
+          (mime.startsWith("image/") || mime.startsWith("audio/"))
+            ? mediaBlock(
+                resource,
+                mime.startsWith("image/") ? "image" : "audio",
+              )
+            : null;
+        if (media) {
+          blocks.push(media);
+          continue;
+        }
+        const data = base64Field(resource.blob);
+        if (uri) {
+          blocks.push({
+            type: "resource",
+            name:
+              [resource.title, resource.name].find(
+                (name): name is string =>
+                  typeof name === "string" && !!name.trim(),
+              ) ?? uri,
+            uri,
+            data,
+            mimeType: typeof mime === "string" ? mime : undefined,
+          });
+        }
+        const textBlock =
+          typeof resource.text === "string" ? toTextBlock(resource.text) : null;
+        if (textBlock) blocks.push(textBlock);
       }
-      const textBlock = typeof text === "string" ? toTextBlock(text) : null;
-      if (textBlock) blocks.push(textBlock);
     }
   }
   return blocks;
@@ -186,13 +319,18 @@ export const getACPToolCallContent = (event: ACPToolCallEvent): string => {
   const toolKind = event.tool_kind;
   const rawInput = event.raw_input;
   const rawOutput = event.raw_output;
-  const isError = event.is_error;
+  const isError = event.is_error || event.status === "failed";
+  const active =
+    !isError && (event.status === "pending" || event.status === "in_progress");
 
   const blocks = getACPDisplayBlocks(event);
   const diffBlocks = blocks.filter((block) => block.type === "diff");
   const textBlocks = blocks.filter((block) => block.type === "text");
 
   const sections: string[] = [];
+  if (getACPToolResource(event)?.kind === "mcp") {
+    sections.push(markdownInlineCode(event.title));
+  }
 
   // Input block — command for execute, JSON dump otherwise.
   if (
@@ -203,7 +341,7 @@ export const getACPToolCallContent = (event: ACPToolCallEvent): string => {
     typeof (rawInput as { command: unknown }).command === "string"
   ) {
     const { command } = rawInput as { command: string };
-    sections.push(`Command: \`${command}\``);
+    sections.push(`Command: ${markdownInlineCode(command)}`);
   } else if (
     diffBlocks.length === 0 &&
     rawInput !== null &&
@@ -229,7 +367,10 @@ export const getACPToolCallContent = (event: ACPToolCallEvent): string => {
     // already shows what the call did, so raw_output is skipped alongside
     // one — except on failure, where it may be the only place the error lives.
     const outputStr = truncate(stringifyPayload(rawOutput).trim());
-    if (diffBlocks.length === 0) {
+    if (
+      diffBlocks.length === 0 &&
+      (outputStr || (!active && blocks.length === 0))
+    ) {
       const outputBody =
         outputStr || i18n.t(I18nKey.OBSERVATION$COMMAND_NO_OUTPUT);
       sections.push(`${outputLabel}\n${markdownFence(outputBody)}`);

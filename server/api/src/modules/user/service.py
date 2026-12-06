@@ -58,7 +58,7 @@ class UserService:
     account up: a row written in another case could never be signed in to.
     """
 
-    async def create(self, user: UserCreate, db: AsyncSession) -> dict[str, Any]:
+    async def create(self, user: UserCreate, db: AsyncSession, *, temporary_password: bool = False) -> dict[str, Any]:
         """Create a new user account.
 
         Creates a new user with unique email and username validation. Automatically
@@ -114,6 +114,7 @@ class UserService:
             username=user.username,
             email=email,
             hashed_password=hashed_password,
+            must_change_password=temporary_password,
         )
         try:
             created_user = await crud_users.create(db=db, object=user_internal, schema_to_select=UserRead)

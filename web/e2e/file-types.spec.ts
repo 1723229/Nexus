@@ -34,7 +34,7 @@ test("render PNG, SVG and PDF pixels; download Office and binary fallbacks and r
     await page.request.post("/api/conversations", {
       headers,
       timeout: 120000,
-      data: { conversation_id: cid, tags: { acpserver: "claude-code" } },
+      data: { conversation_id: cid },
     }),
   ).toBeOK();
   try {

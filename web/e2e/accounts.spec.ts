@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { type APIRequestContext, type Page } from "@playwright/test";
-import { expect, login, test } from "./fixtures";
+import {
+  type APIRequestContext,
+  type Page,
+  type Response,
+} from "@playwright/test";
+import { capturePlatformEvidence, expect, login, test } from "./fixtures";
 
 function freshAccount() {
   const username = "qaacct" + randomUUID().slice(0, 8);
@@ -14,35 +18,40 @@ function freshAccount() {
 test("registration rejects a weak password and an existing username in the form", async ({
   page,
 }) => {
-  await login(page, "user");
-  const identity = await page.request.get("/api/v1/auth/check-auth");
-  const username = (await identity.json()).user.username;
-  await page.getByTestId("sidebar-sign-out").click();
-  await expect(page.getByTestId("login-form")).toBeVisible();
-  await page.getByTestId("login-toggle").click();
-  const other = freshAccount();
-  for (const [name, password, status] of [
-    [other.username, "a", 422],
-    [username, other.password, 409],
-  ] as const) {
-    await page.getByTestId("login-name").fill(other.username);
-    await page.getByTestId("login-email").fill(other.email);
-    await page.getByTestId("login-username").fill(name);
-    await page.getByTestId("login-password").fill(password);
-    const [response] = await Promise.all([
-      page.waitForResponse(
-        (r) =>
-          new URL(r.url()).pathname === "/api/v1/users/" &&
-          r.request().method() === "POST",
-      ),
-      page.getByTestId("login-submit").click(),
-    ]);
-    expect(response.status()).toBe(status);
-    await expect(page.getByTestId("login-error")).toBeVisible();
-    expect(
-      (await (await page.request.get("/api/v1/auth/check-auth")).json())
-        .authenticated,
-    ).toBe(false);
+  const existing = freshAccount();
+  await signUp(page, existing);
+  const username = existing.username;
+  try {
+    await page.getByTestId("account-menu").click();
+    await page.getByTestId("sidebar-sign-out").click();
+    await expect(page.getByTestId("login-form")).toBeVisible();
+    await page.getByTestId("login-toggle").click();
+    const other = freshAccount();
+    for (const [name, password, status] of [
+      [other.username, "a", 422],
+      [username, other.password, 409],
+    ] as const) {
+      await page.getByTestId("login-name").fill(other.username);
+      await page.getByTestId("login-email").fill(other.email);
+      await page.getByTestId("login-username").fill(name);
+      await page.getByTestId("login-password").fill(password);
+      const [response] = await Promise.all([
+        page.waitForResponse(
+          (r) =>
+            new URL(r.url()).pathname === "/api/v1/users/" &&
+            r.request().method() === "POST",
+        ),
+        page.getByTestId("login-submit").click(),
+      ]);
+      expect(response.status()).toBe(status);
+      await expect(page.getByTestId("login-error")).toBeVisible();
+      expect(
+        (await (await page.request.get("/api/v1/auth/check-auth")).json())
+          .authenticated,
+      ).toBe(false);
+    }
+  } finally {
+    await deactivate(page.request, existing);
   }
 });
 
@@ -113,6 +122,152 @@ async function deactivate(
   ).toBe(200);
 }
 
+test("email verification, password reset and address change finish through SMTP links", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const mailbox = process.env.NEXUS_E2E_MAILPIT_URL;
+  test.skip(!mailbox, "The isolated SMTP mailbox URL is required.");
+  if (!mailbox || !baseURL)
+    throw new Error("Provide the test web and isolated Mailpit origins.");
+  const account = freshAccount();
+  const nextAddress = `changed-${account.email}`;
+  const nextPassword = freshAccount().password;
+  const otherDevice = await browser.newContext({ baseURL });
+  const fromMail = await browser.newContext({ baseURL });
+  const mailboxPage = await fromMail.newPage();
+  let password = account.password;
+  const post = (path: string) => (response: Response) =>
+    new URL(response.url()).pathname === `/api/v1/auth/${path}` &&
+    response.request().method() === "POST";
+  const form = () => mailboxPage.locator("main form");
+  const submit = () => form().locator('button[type="submit"]');
+  async function followMail(address: string, path: string) {
+    let route = "";
+    await expect
+      .poll(
+        async () => {
+          const listed = await page.request.get(`${mailbox}/api/v1/messages`);
+          await expect(listed).toBeOK();
+          const { messages } = (await listed.json()) as {
+            messages: { ID: string; To: { Address: string }[] }[];
+          };
+          for (const message of messages.filter((item) =>
+            item.To.some((recipient) => recipient.Address === address),
+          )) {
+            const read = await page.request.get(
+              `${mailbox}/api/v1/message/${message.ID}`,
+            );
+            await expect(read).toBeOK();
+            const { Text = "" } = (await read.json()) as { Text?: string };
+            for (const raw of Text.match(/https?:\/\/[^\s]+/g) ?? []) {
+              const candidate = new URL(raw);
+              if (
+                candidate.origin === new URL(baseURL!).origin &&
+                candidate.pathname === path &&
+                candidate.searchParams.has("token")
+              )
+                route = candidate.href;
+            }
+          }
+          return route.length > 0;
+        },
+        { timeout: 30_000 },
+      )
+      .toBe(true);
+    await mailboxPage.goto(route);
+  }
+  async function reloadAccount() {
+    await page.goto("/settings/account");
+    return page.getByTestId("account-email-status");
+  }
+  try {
+    await signUp(page, account);
+    const status = await reloadAccount();
+    await expect(status).toHaveAttribute("data-verified", "false");
+    const request = page.waitForResponse(post("email/verify-request"));
+    await page.getByTestId("account-email-verify").click();
+    expect((await request).ok()).toBe(true);
+    await followMail(account.email, "/verify-email");
+    const confirmed = mailboxPage.waitForResponse(post("email/verify-confirm"));
+    await submit().click();
+    expect((await confirmed).ok()).toBe(true);
+    await expect(form().getByRole("status")).toBeVisible();
+    await mailboxPage.reload();
+    await submit().click();
+    await expect(form().getByRole("alert")).toBeVisible();
+    await reloadAccount();
+    await expect(status).toHaveAttribute("data-verified", "true");
+    await expect(page.getByTestId("account-email-verify")).toHaveCount(0);
+    await capturePlatformEvidence(page, "account-email-verified", {
+      flow: "SMTP verification link confirmed",
+    });
+
+    await mailboxPage.goto("/forgot-password");
+    await form().locator("input[name=email]").fill(account.email);
+    const reset = mailboxPage.waitForResponse(post("password/reset-request"));
+    await submit().click();
+    expect((await reset).ok()).toBe(true);
+    await followMail(account.email, "/reset-password");
+    await form().locator("input[name=password]").fill(nextPassword);
+    const changed = mailboxPage.waitForResponse(post("password/reset-confirm"));
+    await submit().click();
+    expect((await changed).ok()).toBe(true);
+    password = nextPassword;
+    await expect(form().getByRole("status")).toBeVisible();
+    expect((await page.request.get("/api/v1/users/me")).status()).toBe(401);
+    await page.goto("/login?next=/settings/account");
+    await signIn(page, { ...account, password: account.password }, 401);
+    await page.getByTestId("login-username").fill(account.username);
+    await page.getByTestId("login-password").fill(password);
+    await page.getByTestId("login-submit").click();
+    await expect(status).toHaveAttribute("data-verified", "true");
+
+    const second = await otherDevice.request.post("/api/v1/auth/login", {
+      form: { username: account.username, password },
+    });
+    await expect(second).toBeOK();
+    const changeForm = page.getByTestId("account-email-change");
+    await changeForm.locator("..").locator("summary").click();
+    await changeForm.locator("input[name=new_email]").fill(nextAddress);
+    await changeForm.locator("input[name=password]").fill("Wrong-Password-9!");
+    const rejected = page.waitForResponse(post("email/change-request"));
+    await changeForm.locator('button[type="submit"]').click();
+    expect((await rejected).status()).toBe(400);
+    await expect(changeForm.getByRole("alert")).toBeVisible();
+    await changeForm.locator("input[name=password]").fill(password);
+    const change = page.waitForResponse(post("email/change-request"));
+    await changeForm.locator('button[type="submit"]').click();
+    expect((await change).ok()).toBe(true);
+    await expect(changeForm.getByRole("status")).toBeVisible();
+    await followMail(nextAddress, "/confirm-email-change");
+    const replacement = mailboxPage.waitForResponse(
+      post("email/change-confirm"),
+    );
+    await submit().click();
+    expect((await replacement).ok()).toBe(true);
+    await expect(form().getByRole("status")).toBeVisible();
+    expect((await page.request.get("/api/v1/users/me")).status()).toBe(401);
+    expect((await otherDevice.request.get("/api/v1/users/me")).status()).toBe(
+      401,
+    );
+    await page.goto("/login?next=/settings/account");
+    await page.getByTestId("login-username").fill(nextAddress);
+    await page.getByTestId("login-password").fill(password);
+    await page.getByTestId("login-submit").click();
+    await expect(page.getByText(nextAddress, { exact: true })).toBeVisible();
+    await expect(status).toHaveAttribute("data-verified", "true");
+    await capturePlatformEvidence(page, "account-email-replaced", {
+      flow: "New email signed in after earlier sessions were invalidated",
+    });
+  } finally {
+    await otherDevice.close();
+    await fromMail.close();
+    await deactivate(page.request, { ...account, password });
+  }
+});
+
 async function armRevokedForm(page: Page) {
   await page.goto("/projects?new=1");
   await page.getByTestId("project-name").fill("Pending QA project");
@@ -149,6 +304,7 @@ test("revoking one browser device denies its pending write; a new login cannot s
   try {
     await signUp(device, stranger);
     registered.push(stranger);
+    await device.getByTestId("account-menu").click();
     await device.getByTestId("sidebar-sign-out").click();
     await signUp(page, owner);
     registered.push(owner);
@@ -160,7 +316,9 @@ test("revoking one browser device denies its pending write; a new login cannot s
     expect(r.status()).toBe(201);
     pid = (await r.json()).id;
     await page.reload();
-    await expect(page.getByText(title, { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: title, exact: true }),
+    ).toBeVisible();
     await armRevokedForm(page);
     await device.goto("/login?next=/projects");
     await signIn(device, owner);
@@ -200,12 +358,17 @@ test("revoking one browser device denies its pending write; a new login cannot s
     );
   } finally {
     try {
-      if (pid)
+      if (pid) {
+        const auth = await device.request.post("/api/v1/auth/login", {
+          form: { username: owner.username, password: owner.password },
+        });
+        await expect(auth).toBeOK();
         await expect(
           await device.request.delete("/api/v1/projects/" + pid, {
             headers: await csrf(device),
           }),
         ).toBeOK();
+      }
       for (const user of registered) await deactivate(device.request, user);
     } finally {
       await other.close();

@@ -93,6 +93,47 @@ const makeUserMessage = (id: string): MessageEvent => ({
   extended_content: [],
 });
 
+it("leaves task snapshots to the task list while preserving the chat sequence", () => {
+  const message = (id: string, timestamp: string) => ({
+    ...makeUserMessage(id),
+    timestamp,
+  });
+  const update = (
+    id: string,
+    timestamp: string,
+    status: "pending" | "completed",
+  ): AgentEvent => ({
+    id,
+    timestamp,
+    source: "environment",
+    kind: "ConversationStateUpdateEvent",
+    key: "acp_plan",
+    value: [{ content: "Check the document", status }],
+  });
+  const request = message("first", "2026-12-05T08:00:00Z");
+  const initial = update("plan", "2026-12-05T08:00:02Z", "pending");
+  const revised = update("updated", "2026-12-05T08:00:08Z", "completed");
+  const finish = {
+    ...makeFinishAction("finish"),
+    timestamp: "2026-12-05T08:00:12Z",
+  };
+  const followUp = message("follow-up", "2026-12-05T08:01:00Z");
+  expect(
+    groupEvents([request, finish, followUp], 1, [
+      request,
+      initial,
+      revised,
+      finish,
+      followUp,
+    ]),
+  ).toMatchObject([
+    { kind: "single", event: { id: request.id } },
+    { kind: "single", event: { id: finish.id } },
+    { kind: "single", event: { id: followUp.id } },
+  ]);
+  expect(groupEvents([followUp]).map((item) => item.kind)).toEqual(["single"]);
+});
+
 const makeFinishAction = (id: string): ActionEvent<FinishAction> => ({
   ...makeBashAction(id),
   action: { kind: "FinishAction", message: "all done" },
@@ -625,6 +666,23 @@ it("keeps initialization and commands together until an agent message", () => {
   expect(items[3]).not.toHaveProperty("session");
 });
 
+it("removes completed startup when the only reply is a settled ACP finish", () => {
+  const question = makeUserMessage("question");
+  const reply = makeFinishAction("reply");
+  const session = {
+    id: "startup",
+    kind: "initialize" as const,
+    startedAt: 0,
+    phase: "complete" as const,
+    steps: [],
+    open: false,
+  };
+  expect(groupEvents([question, reply], 1, undefined, 1, [session])).toEqual([
+    { kind: "single", event: question, index: 0 },
+    { kind: "single", event: reply, index: 1 },
+  ]);
+});
+
 it("keeps streamed and finalized reasoning in the same startup group before the reply", () => {
   const user = makeUserMessage("user");
   const session = {
@@ -909,7 +967,6 @@ it("places an unanchored resume after UTC history without timezone suffixes", ()
     );
     expect(order).toEqual([
       "first-user",
-      "initialize",
       "first-reply",
       "last-user",
       "last-reply",

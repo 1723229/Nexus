@@ -11,7 +11,7 @@ interface LlmConfiguredResult {
 export function useLlmConfigured(): LlmConfiguredResult {
   const { data, isLoading, isError } = useModelStatus();
   return {
-    isConfigured: (data ?? []).some((adapter) => adapter.source !== "none"),
+    isConfigured: !!data && data.source !== "none",
     isLoading: isLoading || (isError && !data),
   };
 }

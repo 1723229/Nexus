@@ -22,12 +22,14 @@ from src.modules.conversation.schemas import ConversationCreate
 from src.modules.sandbox.driver import SandboxDriver
 from src.modules.sandbox.launch import RunningSandbox
 from src.modules.sandbox.models import InstanceState, SandboxInstance
+from tests.model_routing import seed_selection
 
 pytestmark = pytest.mark.asyncio
 
 
 async def _reclaimed(db, owner, tmp_path):
-    cid = await reserve(db, owner, ConversationCreate(tags={"acpserver": "codex"}), max_live=1, max_per_user=1)
+    selection = await seed_selection(db, owner, "test-master")
+    cid = await reserve(db, owner, ConversationCreate(), max_live=1, max_per_user=1, selection=selection)
     await db.execute(
         update(SandboxInstance)
         .where(SandboxInstance.conversation_id == cid)

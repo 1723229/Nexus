@@ -57,3 +57,16 @@ async def test_response_from_retired_engine_cannot_update_replacement(db_session
     assert conversation.title is None and conversation.execution_status == "idle"
     replacement = await db_session.scalar(select(SandboxInstance).where(SandboxInstance.key_generation == 1))
     assert replacement.last_active_at is None
+
+
+def test_public_usage_retains_totals_without_executor_fields():
+    metrics = {
+        "model_name": "internal-engine",
+        "accumulated_cost": 1.5,
+        "accumulated_token_usage": {"model": "internal-engine", "prompt_tokens": 8, "response_id": "private"},
+    }
+    for info in ({"metrics": metrics}, {"stats": {"usage_to_metrics": {"internal-engine": metrics}}}):
+        public = status_sync.kept_metrics(info)
+        assert public["accumulated_cost"] == 1.5
+        assert public["accumulated_token_usage"]["prompt_tokens"] == 8
+        assert "internal-engine" not in str(public) and "response_id" not in str(public)

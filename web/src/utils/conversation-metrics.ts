@@ -139,5 +139,11 @@ export function combineUsageMetrics(
 export function getCombinedMetrics(
   conversationInfo: RuntimeConversationInfo,
 ): MetricsSnapshot {
+  if (
+    conversationInfo.metrics &&
+    !Object.keys(conversationInfo.stats?.usage_to_metrics ?? {}).length
+  ) {
+    return conversationInfo.metrics;
+  }
   return combineUsageMetrics(conversationInfo.stats);
 }

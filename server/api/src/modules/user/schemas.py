@@ -94,6 +94,7 @@ class UserCreateInternal(UserBase):
     """Internal schema for user creation with hashed password."""
 
     hashed_password: str
+    must_change_password: bool = False
     google_id: str | None = None
     github_id: str | None = None
     oauth_provider: str | None = None
@@ -192,3 +193,9 @@ class UserRestoreDeleted(BaseModel):
     """Schema for restoring a deleted user."""
 
     is_deleted: bool
+
+
+class AccountAccess(EncodableText):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool
+    is_superuser: bool

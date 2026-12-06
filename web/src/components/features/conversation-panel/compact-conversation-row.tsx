@@ -2,7 +2,6 @@ import { ConversationTitleText } from "#/components/features/conversation/conver
 import React from "react";
 import { Tooltip } from "#/components/shared/tooltip";
 import { useTranslation } from "react-i18next";
-import type { ACPModelOption } from "#/constants/acp-providers";
 import { NavigationLink } from "#/components/shared/navigation-link";
 import { ExecutionStatus } from "#/types/agent-server/core/base/common";
 import { SandboxStatus } from "#/api/conversation-service/agent-server-conversation-service.types";
@@ -25,9 +24,6 @@ interface CompactConversationRowProps {
   onClose?: () => void;
   llmModel?: string | null;
   showLlmProfiles?: boolean;
-  agentKind?: "nexus" | "acp" | null;
-  acpServer?: string | null;
-  acpModels?: readonly ACPModelOption[] | null;
   tags?: Record<string, string> | null;
   showTags?: boolean;
   /**
@@ -55,9 +51,6 @@ export function CompactConversationRow({
   onClose,
   llmModel = null,
   showLlmProfiles = false,
-  agentKind = null,
-  acpServer = null,
-  acpModels = null,
   tags = null,
   showTags = false,
   isArchived,
@@ -92,9 +85,6 @@ export function CompactConversationRow({
         executionStatus={executionStatus}
         llmModel={llmModel}
         showAgentChip={showLlmProfiles}
-        agentKind={agentKind}
-        acpServer={acpServer}
-        acpModels={acpModels}
         tags={tags}
         showTags={showTags}
         isArchived={effectiveArchived}

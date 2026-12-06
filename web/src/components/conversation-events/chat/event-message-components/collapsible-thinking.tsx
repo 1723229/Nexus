@@ -1,4 +1,5 @@
 import LightbulbIcon from "#/icons/lightbulb.svg?react";
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { DisclosureCaret } from "#/components/shared/disclosure-caret";
 import { useRowExpansionKey } from "#/components/features/chat/row-expansion-context";
@@ -27,6 +28,7 @@ export function CollapsibleThinking({
     expansionKey,
     false,
   );
+  const contentId = useId();
 
   if (!content.trim()) {
     return null;
@@ -41,11 +43,12 @@ export function CollapsibleThinking({
         type="button"
         onClick={toggleExpanded}
         aria-expanded={expanded}
+        aria-controls={contentId}
         aria-label={
           expanded ? t(I18nKey.THINKING$COLLAPSE) : t(I18nKey.THINKING$EXPAND)
         }
         data-testid="collapsible-thinking-toggle"
-        className="w-full flex items-center gap-2 text-left cursor-pointer"
+        className="flex min-h-6 w-fit max-w-full items-center gap-2 text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-focus [@media(pointer:coarse)]:min-h-11"
       >
         <span className="font-normal text-muted">
           {t(I18nKey.THINKING$TITLE)}
@@ -54,7 +57,11 @@ export function CollapsibleThinking({
       </button>
 
       {expanded && (
-        <div className="mt-1.5 pl-6" data-testid="collapsible-thinking-content">
+        <div
+          id={contentId}
+          className="mt-1.5 border-l border-border-subtle pl-3 text-muted"
+          data-testid="collapsible-thinking-content"
+        >
           <MarkdownRenderer>{content}</MarkdownRenderer>
         </div>
       )}

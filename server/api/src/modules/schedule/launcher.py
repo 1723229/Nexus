@@ -14,8 +14,10 @@ from ..conversation.creation import Provisioning, create
 from ..conversation.deletion import retire
 from ..conversation.exceptions import SandboxLimitReachedError
 from ..conversation.models import Conversation
-from ..conversation.schemas import ACP_SERVER_TAG, ConversationCreate
+from ..conversation.schemas import ConversationCreate
 from ..gateway.keys import session_key
+from ..model.routing import lock as lock_routing
+from ..model.routing import pin_available
 from ..sandbox.driver import SandboxDriver
 from ..sandbox.models import InstanceState, SandboxInstance
 from .models import ScheduleJob
@@ -48,7 +50,7 @@ def make_launcher(*, driver: SandboxDriver, client: httpx.AsyncClient, config: P
     held = config or provisioning()
 
     async def launch(db: AsyncSession, job: ScheduleJob) -> str:
-        tags = {ACP_SERVER_TAG: job.agent_kind, ID_TAG: str(job.id), TITLE_TAG: job.name[:200]}
+        tags = {ID_TAG: str(job.id), TITLE_TAG: job.name[:200]}
         payload = ConversationCreate(project_id=job.project_id, tags=tags)
         try:
             conversation_id = await create(db, job.owner_id, payload, driver=driver, config=held, client=client)
@@ -77,6 +79,10 @@ def make_launcher(*, driver: SandboxDriver, client: httpx.AsyncClient, config: P
         except LaunchAccessError:
             await retire(db, conversation_id, driver=driver)
             raise
+        await lock_routing(db)
+        if not await pin_available(db, conversation_id):
+            await retire(db, conversation_id, driver=driver)
+            raise RuntimeError("The scheduled model credential was revoked before dispatch.")
         key = session_key(held.master_key, conversation_id, row.key_generation)
         sent = await client.post(
             f"{row.endpoint}/api/conversations/{conversation_id}/events",

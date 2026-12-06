@@ -23,8 +23,6 @@ import {
 import { useSyncDocumentLanguage } from "#/hooks/use-sync-document-language";
 import { useAppTitle } from "#/hooks/use-app-title";
 import { ReactRouterNavigationProvider } from "./react-router-navigation-provider";
-import { OnboardingHost } from "#/components/features/onboarding";
-import { isOnboardingPreviewActive } from "#/components/features/onboarding/onboarding-preview";
 import { cn } from "#/utils/utils";
 
 const CommandMenu = React.lazy(() =>
@@ -46,7 +44,7 @@ function MobileNavBackgroundContent({
   return (
     <div
       data-testid="mobile-nav-background-content"
-      className="flex min-h-0 flex-col w-full min-w-0 h-full gap-3"
+      className="app-content-canvas flex min-h-0 min-w-0 flex-1 flex-col bg-canvas-base"
       inert={shouldHideForMobileDrawer ? true : undefined}
       aria-hidden={shouldHideForMobileDrawer ? true : undefined}
     >
@@ -114,14 +112,13 @@ function MainAppContent() {
 
   const isConversationRoute = /^\/conversations\/[^/]+/.test(location.pathname);
   const hideMobileSidebarMenuBar = isConversationRoute;
-  const showOnboardingPreview = isOnboardingPreviewActive(location.search);
 
   return (
     <ReactRouterNavigationProvider>
       <SidebarMobileNavProvider>
         <div
           data-testid="root-layout"
-          className="app-shell-safe-area h-dvh lg:min-w-5xl flex flex-col md:flex-row bg-canvas-base overflow-hidden p-0"
+          className="app-shell-safe-area flex h-dvh flex-col overflow-hidden md:flex-row"
         >
           <DocumentTitle />
           <Sidebar />
@@ -142,7 +139,6 @@ function MainAppContent() {
         <React.Suspense fallback={null}>
           <CommandMenu />
         </React.Suspense>
-        {showOnboardingPreview ? <OnboardingHost /> : null}
       </SidebarMobileNavProvider>
     </ReactRouterNavigationProvider>
   );

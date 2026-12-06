@@ -1,10 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import { ConversationClient } from "@nexus/client/clients";
 import { getAgentServerClientOptions } from "#/api/agent-server-client-options";
-import {
-  buildCustomSecrets,
-  type CustomSecretInput,
-} from "#/api/agent-server-adapter";
 import AgentServerConversationService from "#/api/conversation-service/agent-server-conversation-service.api";
 import { AppConversation } from "#/api/conversation-service/agent-server-conversation-service.types";
 
@@ -63,26 +59,6 @@ export const pauseConversation = async (conversationId: string) => {
   return new ConversationClient(
     getAgentServerClientOptions({ conversationUrl, sessionApiKey }),
   ).interruptConversation(conversationId);
-};
-
-/**
- * Hand saved secrets to a running conversation. Conversations receive their
- * secrets once at start, so a secret saved mid-conversation is otherwise
- * invisible to the agent. Secrets ride as LookupSecrets, never as values.
- * Cloud resolves secrets server-side, so this is local-only.
- */
-export const updateConversationSecrets = async (
-  conversationId: string,
-  customSecrets: CustomSecretInput[],
-): Promise<void> => {
-  const secrets = buildCustomSecrets(customSecrets);
-  if (!secrets) return;
-
-  const { conversationUrl, sessionApiKey } =
-    await fetchConversationData(conversationId);
-  await new ConversationClient(
-    getAgentServerClientOptions({ conversationUrl, sessionApiKey }),
-  ).updateSecrets(conversationId, { secrets });
 };
 
 /**

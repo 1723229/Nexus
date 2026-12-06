@@ -1,10 +1,15 @@
 import React from "react";
+import { Plus, Search } from "lucide-react";
+import styles from "#/components/features/mcp-page/mcp-registry.module.css";
 import { useTranslation } from "react-i18next";
-import { HttpError } from "@nexus/client";
+import { useQueryClient } from "@tanstack/react-query";
+import McpService from "#/api/mcp-registry/mcp-registry.api";
 import {
-  ExtensionsNavigation,
-  ExtensionsCompactNavigation,
-} from "#/components/features/skills/extensions-navigation";
+  resourceField,
+  resourceButton,
+} from "#/components/features/skills/resource-controls";
+import { QueryFeedback } from "#/components/shared/query-feedback";
+import { HttpError } from "@nexus/client";
 import {
   RegistryScopeFilter,
   type ScopeFilter,
@@ -20,10 +25,7 @@ import {
 } from "#/hooks/query/use-mcp-registry";
 import { displayErrorToast } from "#/utils/custom-toast-handlers";
 import { settingsLikeMainScrollClassName } from "#/utils/settings-like-page-layout-classes";
-import {
-  extensionModuleCardGridClassName,
-  extensionModuleEmptyStateClassName,
-} from "#/utils/extension-module-card-classes";
+import { extensionModuleEmptyStateClassName } from "#/utils/extension-module-card-classes";
 import type {
   McpBinding,
   McpServer,
@@ -31,11 +33,22 @@ import type {
 
 export default function MCPPage() {
   const { t } = useTranslation("nexus");
-  const { data: user, isLoading: userLoading } = useCurrentUser();
-  const { data: servers, isLoading } = useMcpServers();
+  const identity = useCurrentUser();
+  const user = identity.data;
+  const registry = useMcpServers();
+  const servers = registry.data;
   const { setEnabled } = useMcpRegistryMutations();
   const [editing, setEditing] = React.useState<McpServer | "new" | null>(null);
-
+  const cache = useQueryClient();
+  const [search, setSearch] = React.useState("");
+  const changePersonal = async (op: Promise<unknown>) => {
+    try {
+      await op;
+      await cache.invalidateQueries({ queryKey: ["mcp-registry"] });
+    } catch {
+      displayErrorToast(t(I18nKey.ERROR$GENERIC));
+    }
+  };
   const [scope, setScope] = React.useState<ScopeFilter>("all");
   const isAdmin = user?.is_superuser === true;
 
@@ -52,23 +65,22 @@ export default function MCPPage() {
     );
 
   const shell = (children: React.ReactNode) => (
-    <div
-      data-testid="mcp-page"
-      className="flex h-full gap-4 lg:gap-10 lg:pl-10"
-    >
-      <ExtensionsNavigation />
+    <div data-testid="mcp-page" className="flex h-full flex-col gap-2 lg:px-6">
       {children}
     </div>
   );
 
   // Who may change what depends on who is asking, so wait until that is known.
-  if (isLoading || userLoading || !servers) {
+  if (registry.isError || identity.isError)
     return shell(
-      <div className="flex h-full flex-1 items-center justify-center px-4 lg:px-0">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-transparent border-t-contrast" />
-      </div>,
+      <QueryFeedback
+        onRetry={() => {
+          void registry.refetch();
+          void identity.refetch();
+        }}
+      />,
     );
-  }
+  if (!servers || identity.isLoading) return shell(<QueryFeedback />);
 
   const visibleScope = scope === "all" ? "user" : scope;
   const visibleServers = servers.flatMap((server) => {
@@ -77,25 +89,42 @@ export default function MCPPage() {
       (scope === "all"
         ? server.bindings.find((item) => item.scope === "global")
         : undefined);
-    return binding ? [{ server, binding }] : [];
+    return binding &&
+      `${server.name} ${server.description ?? ""} ${server.transport}`
+        .toLowerCase()
+        .includes(search.trim().toLowerCase())
+      ? [{ server, binding }]
+      : [];
   });
+
+  const activeEditor = editing && (
+    <McpRegistryEditor
+      key={editing === "new" ? "new" : editing.id}
+      server={editing === "new" ? undefined : editing}
+      canWriteGlobal={isAdmin}
+      canChange={
+        editing === "new" || isAdmin || editing.created_by === user?.id
+      }
+      onClose={() => setEditing(null)}
+    />
+  );
+  if (editing === "new")
+    return shell(
+      <main className={settingsLikeMainScrollClassName}>{activeEditor}</main>,
+    );
 
   return shell(
     <main className={settingsLikeMainScrollClassName}>
-      <div className="mx-auto flex w-full min-w-0 max-w-200 flex-col gap-6">
-        <ExtensionsCompactNavigation />
+      <div className={`${styles.directory} flex min-w-0 flex-col gap-6`}>
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0 flex-1 basis-64 space-y-1">
-            <h2 className="text-xl font-medium leading-6 text-foreground">
-              {t(I18nKey.SETTINGS$MCP_TITLE)}
-            </h2>
-            <div className="max-w-2xl text-sm text-tertiary-light">
-              {t(I18nKey.MCP$NEXUS_PAGE_DESCRIPTION)}
-            </div>
-          </div>
+          <h2 className="min-w-0 flex-1 text-xl font-bold leading-6 text-foreground">
+            {t(I18nKey.SETTINGS$MCP_TITLE)}
+          </h2>
           <BrandButton
             type="button"
-            variant="secondary"
+            variant="primary"
+            startContent={<Plus size={16} aria-hidden />}
+            isDisabled={!!editing}
             testId="mcp-add-custom-server"
             className="flex-shrink-0 whitespace-nowrap"
             onClick={() => setEditing("new")}
@@ -104,11 +133,34 @@ export default function MCPPage() {
           </BrandButton>
         </div>
 
-        <section className="flex flex-col gap-3">
-          <h2 className="text-base font-semibold text-foreground">
-            {t(I18nKey.MCP$INSTALLED_TITLE)}
-          </h2>
-          <RegistryScopeFilter value={scope} onChange={setScope} />
+        <section
+          aria-label={t(I18nKey.MCP$INSTALLED_TITLE)}
+          className="flex flex-col gap-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <RegistryScopeFilter
+              value={scope}
+              onChange={setScope}
+              disabled={!!editing}
+            />
+            <label className="relative w-full sm:max-w-80">
+              <Search
+                size={15}
+                aria-hidden
+                className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted"
+              />
+              <input
+                type="search"
+                data-testid="mcp-search"
+                disabled={!!editing}
+                className={`${resourceField} ps-9`}
+                aria-label={t(I18nKey.RESOURCE$SEARCH_SERVERS)}
+                placeholder={t(I18nKey.RESOURCE$FILTER_BY_NAME_OR_TRANSPORT)}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </label>
+          </div>
           {visibleServers.length === 0 ? (
             <div
               data-testid="mcp-installed-empty"
@@ -123,32 +175,57 @@ export default function MCPPage() {
               </p>
             </div>
           ) : (
-            <div className={extensionModuleCardGridClassName}>
-              {visibleServers.map(({ server, binding }) => (
-                <McpRegistryCard
-                  key={`${server.id}-${binding.id}`}
-                  server={server}
-                  binding={binding}
-                  canSwitch={binding.scope === "user" || isAdmin}
-                  onEdit={() => setEditing(server)}
-                  onToggleEnabled={(enabled) => toggle(binding, enabled)}
-                />
-              ))}
+            <div className={styles.rows}>
+              {visibleServers.map(({ server, binding }) => {
+                const personal = server.bindings.find(
+                  (item) => item.scope === "user",
+                );
+                const personalToggle = !isAdmin && binding.scope === "global";
+                return (
+                  <div key={server.id}>
+                    {editing?.id === server.id ? (
+                      activeEditor
+                    ) : (
+                      <McpRegistryCard
+                        key={`${server.id}-${binding.id}`}
+                        server={server}
+                        binding={
+                          personalToggle && personal
+                            ? { ...binding, enabled: personal.enabled }
+                            : binding
+                        }
+                        editDisabled={!!editing}
+                        onEdit={() => setEditing(server)}
+                        onToggleEnabled={(enabled) =>
+                          personalToggle
+                            ? void changePersonal(
+                                personal
+                                  ? McpService.setEnabled(personal.id, enabled)
+                                  : McpService.bindPersonal(server.id, enabled),
+                              )
+                            : toggle(binding, enabled)
+                        }
+                      />
+                    )}
+                    {binding.scope === "user" &&
+                      server.bindings.some((b) => b.scope === "global") && (
+                        <button
+                          type="button"
+                          className={resourceButton}
+                          onClick={() =>
+                            void changePersonal(McpService.inherit(binding.id))
+                          }
+                        >
+                          {t(I18nKey.RESOURCE$RESTORE_GLOBAL_DEFAULT)}
+                        </button>
+                      )}
+                  </div>
+                );
+              })}
             </div>
           )}
         </section>
       </div>
-
-      {editing ? (
-        <McpRegistryEditor
-          server={editing === "new" ? undefined : editing}
-          canWriteGlobal={isAdmin}
-          canChange={
-            editing === "new" || isAdmin || editing.created_by === user?.id
-          }
-          onClose={() => setEditing(null)}
-        />
-      ) : null}
     </main>,
   );
 }

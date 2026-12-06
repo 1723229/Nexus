@@ -30,13 +30,19 @@ import { useIsMutating } from "@tanstack/react-query";
 
 interface UserAssistantEventMessageProps {
   event: MessageEvent;
+  replyText?: string;
+  replyPartial?: boolean;
   suppressReasoning?: boolean;
+  canBranch?: boolean;
   isLastMessage: boolean;
 }
 
 function UserAssistantEventMessageComponent({
   event,
+  replyText,
+  replyPartial,
   suppressReasoning = false,
+  canBranch = true,
 }: UserAssistantEventMessageProps) {
   const { t } = useTranslation("nexus");
   const { conversationId } = useOptionalConversationId();
@@ -101,7 +107,6 @@ function UserAssistantEventMessageComponent({
   // "Branch from here": a user message is "edit message" (excludes the message,
   // restores its text to the composer); an assistant message branches
   // inclusively. Local agent-server only, inside a conversation.
-  const canBranch = !!conversationId;
   const handleBranch = () => {
     if (!conversationId || isForking || forkInFlightRef.current) return;
     forkInFlightRef.current = true;
@@ -134,15 +139,16 @@ function UserAssistantEventMessageComponent({
       },
     );
   };
-  const actions = canBranch
-    ? [
-        {
-          icon: <RepoForkedIcon width={15} height={15} aria-hidden />,
-          onClick: handleBranch,
-          tooltip: t(I18nKey.CHAT_INTERFACE$BRANCH_FROM_HERE),
-        },
-      ]
-    : undefined;
+  const actions =
+    canBranch && conversationId
+      ? [
+          {
+            icon: <RepoForkedIcon width={15} height={15} aria-hidden />,
+            onClick: handleBranch,
+            tooltip: t(I18nKey.CHAT_INTERFACE$BRANCH_FROM_HERE),
+          },
+        ]
+      : undefined;
 
   return (
     <>
@@ -154,7 +160,11 @@ function UserAssistantEventMessageComponent({
       )}
       <ChatMessage
         type={event.source}
-        readAloudId={event.source === "agent" ? event.id : undefined}
+        reply={
+          replyText
+            ? { id: event.id, text: replyText, partial: replyPartial }
+            : undefined
+        }
         message={displayMessage}
         actions={actions}
         timestamp={event.timestamp}

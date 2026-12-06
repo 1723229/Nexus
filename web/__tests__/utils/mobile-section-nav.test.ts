@@ -16,28 +16,9 @@ describe("getMobileTopBarState", () => {
     });
   });
 
-  it("backs from extension detail pages to the customize hub", () => {
-    expect(getMobileTopBarState("/skills")).toEqual({
-      mode: "back",
-      backTo: "/customize",
-      backLabelKey: I18nKey.NAV$CUSTOMIZE,
-    });
-    expect(getMobileTopBarState("/mcp")).toEqual({
-      mode: "back",
-      backTo: "/customize",
-      backLabelKey: I18nKey.NAV$CUSTOMIZE,
-    });
-  });
-
-  it("backs from the apps management page but not extension pages", () => {
-    expect(getMobileTopBarState("/apps")).toEqual({
-      mode: "back",
-      backTo: "/customize",
-      backLabelKey: I18nKey.NAV$CUSTOMIZE,
-    });
-    expect(getMobileTopBarState("/extensions/demo-page/hello")).toEqual({
-      mode: "menu",
-    });
+  it("keeps the mobile menu on both extension tool tabs", () => {
+    expect(getMobileTopBarState("/customize")).toEqual({ mode: "menu" });
+    expect(getMobileTopBarState("/mcp")).toEqual({ mode: "menu" });
   });
 
   it("shows menu on main app routes", () => {

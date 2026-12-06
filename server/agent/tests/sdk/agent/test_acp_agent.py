@@ -27,7 +27,6 @@ from pydantic import SecretStr
 
 import nexus.sdk.agent.acp_agent as acp_agent_module
 import nexus.sdk.agent.acp_file_credentials as acp_file_credentials_module
-import nexus.sdk.utils.files as files_module
 from nexus.sdk.agent.acp_agent import (
     ACPAgent,
     _acp_error_detail,
@@ -751,7 +750,7 @@ class TestACPAgentInitState:
 
         assert len(events) == 1
         assert isinstance(events[0], SystemPromptEvent)
-        assert "ACP server" in events[0].system_prompt.text
+        assert events[0].system_prompt.text == "System instructions and tools are managed by the platform."
         assert events[0].tools == []
 
     def test_init_state_no_dynamic_context_without_agent_context(self, tmp_path):
@@ -9416,7 +9415,7 @@ class TestACPFileSecretMaterialisation:
 
         with (
             patch.object(
-                files_module.os,
+                os,
                 "replace",
                 side_effect=OSError("disk full"),
             ),
@@ -9430,7 +9429,7 @@ class TestACPFileSecretMaterialisation:
     def test_secret_file_write_without_fchmod(self, tmp_path):
         path = tmp_path / "auth.json"
 
-        with patch.object(files_module.os, "fchmod", new=None, create=True):
+        with patch.object(os, "fchmod", new=None, create=True):
             acp_file_credentials_module.write_secret_file(path, "credential")
 
         assert path.read_text(encoding="utf-8") == "credential"

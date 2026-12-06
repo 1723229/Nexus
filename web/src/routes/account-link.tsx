@@ -1,4 +1,5 @@
 import React from "react";
+import { AccountLayout } from "#/components/features/auth/account-layout";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
@@ -73,12 +74,11 @@ function AccountForm({
     }
   }
   return (
-    <main className="flex min-h-screen items-center justify-center bg-canvas-base px-6 text-contrast">
-      <form
-        onSubmit={submit}
-        className="flex w-full max-w-sm flex-col gap-4 rounded-2xl border border-border p-8"
-      >
-        <h1 className="text-lg font-medium">{title}</h1>
+    <AccountLayout>
+      <form onSubmit={submit} className="flex w-full max-w-110 flex-col gap-4">
+        <h1 className="mb-3 text-center text-title font-bold leading-tight tracking-tight">
+          {title}
+        </h1>
         {done ? (
           <p role="status">
             {t(
@@ -116,10 +116,10 @@ function AccountForm({
             )}
           </>
         )}
-        <Link className="text-sm underline" to="/login">
+        <Link className="text-center text-sm underline" to="/login">
           {t(I18nKey.LOGIN$TITLE)}
         </Link>
       </form>
-    </main>
+    </AccountLayout>
   );
 }

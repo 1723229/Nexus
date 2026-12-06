@@ -130,6 +130,10 @@ async def reconcile(db: AsyncSession, *, driver: SandboxDriver) -> Report | None
             report.failed.append(conversation_id)
 
     for conversation_id in sorted(present - active.keys()):
+        # An ephemeral model test owns a container while its database lease is held.
+        if not await db.scalar(select(func.pg_try_advisory_xact_lock(7265022, func.hashtext(conversation_id)))):
+            await db.rollback()
+            continue
         await db.execute(select(Conversation.id).where(Conversation.id == conversation_id).with_for_update())
         if await _has_active_instance(db, conversation_id):
             await db.rollback()

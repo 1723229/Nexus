@@ -9,7 +9,7 @@ from datetime import datetime
 from typing import Annotated, ClassVar, Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from ..common.schemas import EncodableText, PartialUpdate
 from .urls import URL_MAX_LENGTH
@@ -22,7 +22,7 @@ ARG_MAX = 2000
 SECRETS_MAX = 64
 
 Transport = Literal["stdio", "http", "sse"]
-Scope = Literal["global", "user", "project"]
+Scope = Literal["global", "user"]
 
 Name = Annotated[str, Field(description="Name the agent sees", min_length=1, max_length=100, pattern=NAME_PATTERN)]
 Command = Annotated[str, Field(description="Program to run, without arguments", min_length=1, max_length=500, pattern=r"^\S+$")]
@@ -50,13 +50,32 @@ def _bounded(values: dict[str, str] | dict[str, str | None]) -> None:
             raise ValueError("has a name that is empty or too long, or a value that is too long")
 
 
+class OAuthClient(EncodableText):
+    model_config = ConfigDict(extra="forbid")
+    client_id: Annotated[str, Field(min_length=1, max_length=500)]
+    authorization_endpoint: Annotated[str, Field(max_length=URL_MAX_LENGTH)]
+    token_endpoint: Annotated[str, Field(max_length=URL_MAX_LENGTH)]
+    revocation_endpoint: Annotated[str | None, Field(max_length=URL_MAX_LENGTH)] = None
+    scope: Annotated[str, Field(max_length=500)] = ""
+
+    @field_validator("authorization_endpoint", "token_endpoint", "revocation_endpoint")
+    @classmethod
+    def _https(cls, value: str | None) -> str | None:
+        if value is not None and (
+            not _plain_http_url(value).startswith("https://") or urlsplit(value).fragment or urlsplit(value).query
+        ):
+            raise ValueError("OAuth endpoints must use HTTPS without query parameters or fragments.")
+        return value
+
+
 class McpServerCreate(EncodableText):
     """Define a server and put it in force in one scope."""
 
+    model_config = ConfigDict(extra="forbid")
+    oauth: OAuthClient | None = None
     name: Name
     transport: Transport
     scope: Scope = "user"
-    project_id: Annotated[int | None, Field(description="The project, for scope project", ge=1)] = None
     description: Annotated[str | None, Field(max_length=2000)] = None
     command: Command | None = None
     args: Args = Field(default_factory=list)
@@ -81,24 +100,23 @@ class McpServerCreate(EncodableText):
     @model_validator(mode="after")
     def _consistent(self) -> "McpServerCreate":
         if self.transport == "stdio":
-            if not self.command or self.url is not None or self.headers or self.timeout is not None:
+            if self.oauth or not self.command or self.url is not None or self.headers or self.timeout is not None:
                 raise ValueError("a stdio server needs a command and takes no url, headers or timeout")
         elif not self.url or self.command is not None or self.args or self.env:
             raise ValueError("a remote server needs a url and takes no command, args or env")
 
-        if self.scope == "project" and self.project_id is None:
-            raise ValueError("a project binding needs project_id")
-        if self.scope != "project" and self.project_id is not None:
-            raise ValueError("only a project binding takes project_id")
-
+        if self.oauth and (not self.url or not self.url.startswith("https://") or self.headers):
+            raise ValueError("OAuth requires an HTTPS resource without stored headers.")
         return self
 
 
 class McpServerUpdate(EncodableText, PartialUpdate):
     """Change a definition: omit a field to keep it. The transport cannot change."""
 
+    model_config = ConfigDict(extra="forbid")
     NOT_NULLABLE: ClassVar[tuple[str, ...]] = ("name", "env", "headers")
 
+    oauth: OAuthClient | None = None
     name: Name | None = None
     description: Annotated[str | None, Field(max_length=2000)] = None
     command: Command | None = None
@@ -136,23 +154,15 @@ class McpBindingRead(BaseModel):
     scope: Scope
     name: str
     user_id: int | None = None
-    project_id: int | None = None
     enabled: bool
 
 
 class McpBindingCreate(EncodableText):
     """Put an existing server in force in one more scope."""
 
+    model_config = ConfigDict(extra="forbid")
     scope: Scope = "user"
-    project_id: Annotated[int | None, Field(ge=1)] = None
     enabled: bool = True
-
-    @model_validator(mode="after")
-    def _consistent(self) -> "McpBindingCreate":
-        if (self.scope == "project") != (self.project_id is not None):
-            raise ValueError("project_id goes with scope project and with nothing else")
-
-        return self
 
 
 class McpBindingUpdate(EncodableText):
@@ -161,9 +171,19 @@ class McpBindingUpdate(EncodableText):
     enabled: bool
 
 
+class McpVersionRead(BaseModel):
+    id: int
+    version: int
+    transport: Transport
+    config: dict
+    created_at: datetime
+
+
 class McpServerRead(BaseModel):
     """A server as the caller sees it: every secret value hidden, with the bindings the caller may see."""
 
+    oauth: OAuthClient | None = None
+    version_id: int | None
     id: int
     name: str
     transport: Transport

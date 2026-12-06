@@ -115,4 +115,43 @@ describe("assistant chat Markdown path linking", () => {
       screen.queryByTestId("markdown-file-path-link"),
     ).not.toBeInTheDocument();
   });
+
+  it("offers each verified explicitly linked file once below a finished reply", async () => {
+    const message =
+      "See [report](test.md) and [the report again](./test.md). [Missing](missing.md)";
+    render(
+      <WorkspaceFilesForChatContext.Provider value={WORKSPACE_FILES}>
+        <ChatMessage
+          type="agent"
+          message={message}
+          reply={{ id: "reply", text: message }}
+        />
+      </WorkspaceFilesForChatContext.Provider>,
+    );
+
+    const file = screen.getByTestId("reply-workspace-file");
+    expect(file).toHaveTextContent("test.md");
+    await userEvent.click(file);
+    expect(openWorkspaceFile).toHaveBeenCalledExactlyOnceWith(
+      "test.md",
+      "conv-1",
+    );
+  });
+
+  it("opens a verified upload from a historical user message", async () => {
+    render(
+      <WorkspaceFilesForChatContext.Provider value={WORKSPACE_FILES}>
+        <ChatMessage
+          type="user"
+          message={"Review this\n\n已添加新文件: test.md"}
+        />
+      </WorkspaceFilesForChatContext.Provider>,
+    );
+
+    await userEvent.click(screen.getByTestId("chat-uploaded-workspace-file"));
+    expect(openWorkspaceFile).toHaveBeenCalledExactlyOnceWith(
+      "test.md",
+      "conv-1",
+    );
+  });
 });

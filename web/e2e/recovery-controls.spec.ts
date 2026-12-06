@@ -11,7 +11,7 @@ test("retry a rejected send exactly once and discard a second rejected send", as
   await expect(
     await page.request.post("/api/conversations", {
       headers,
-      data: { conversation_id: cid, tags: { acpserver: "codex" } },
+      data: { conversation_id: cid },
       timeout: 120000,
     }),
   ).toBeOK();
@@ -77,7 +77,7 @@ test("expand a long user message, switch Markdown to source, then close its file
   await expect(
     await page.request.post("/api/conversations", {
       headers,
-      data: { conversation_id: cid, tags: { acpserver: "codex" } },
+      data: { conversation_id: cid },
       timeout: 120000,
     }),
   ).toBeOK();

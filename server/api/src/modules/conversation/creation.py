@@ -20,17 +20,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ...infrastructure.config.settings import settings
 from ..gateway.keys import session_key
 from ..mcp.resolve import resolve_for_session
-from ..model.defaults import UnreadableEndpointError, default_credential
-from ..model.personal import (
-    UnreadableSecretsError,
-    credential_from,
-    memory_enabled,
-    model_from,
-    personal_key,
-    read_secrets,
-    user_dir,
-)
-from ..model.resolver import NoCredentialError, resolve
+from ..model.personal import memory_enabled, user_dir
+from ..model.routing import choose, credential
+from ..model.routing import lock as lock_routing
 from ..model.sealing import seal
 from ..sandbox.driver import SandboxDriver
 from ..sandbox.launch import LaunchSpec
@@ -41,11 +33,9 @@ from ..skill.materialize import Materialized, materialize
 from ..skill.service import resolve_for_session as resolve_skills
 from .exceptions import (
     NoModelCredentialError,
-    PersonalCredentialsUnreadableError,
-    PlatformCredentialsUnreadableError,
     SandboxStartFailedError,
 )
-from .launch import engine_request, launch_spec, prepare, project_memory_dir, session_dirs
+from .launch import engine_request, launch_spec, prepare, session_dirs
 from .models import Conversation
 from .reservation import reserve
 from .schemas import ConversationCreate
@@ -169,27 +159,21 @@ async def create(
 
     Raises:
         NoModelCredentialError: The caller has no key for the adapter and no default is set.
-        PersonalCredentialsUnreadableError: The caller's saved key was sealed under another secret key.
-        PlatformCredentialsUnreadableError: The default key was sealed under another secret key.
         SandboxLimitReachedError: The host or the caller already runs as many sandboxes as allowed.
         SandboxStartFailedError: The container or its engine did not come up; nothing is left behind.
     """
-    kind = payload.agent_kind
+    await lock_routing(db)
+    selected = await choose(db, user_id)
+    if selected is None:
+        raise NoModelCredentialError()
+    kind = selected.executor.id
+    chosen = credential(selected.provider, selected.route.model, config.master_key)
+    secrets = selected.executor.build(chosen)
     own_dir = user_dir(config.data_dir, user_id)
-    try:
-        own = credential_from(kind, read_secrets(own_dir, personal_key(config.master_key, user_id)), model_from(own_dir, kind))
-    except UnreadableSecretsError as error:
-        raise PersonalCredentialsUnreadableError() from error
-    try:
-        default = await default_credential(db, kind, config.master_key)
-    except UnreadableEndpointError as error:
-        raise PlatformCredentialsUnreadableError() from error
-    try:
-        chosen = resolve(kind, own, default)
-    except NoCredentialError as error:
-        raise NoModelCredentialError() from error
 
     chosen_profile = await SandboxProfileService().choose(db, payload.sandbox_profile_id, config.image)
+    selected_skills = await resolve_skills(db, user_id, payload.skill_selections)
+    servers = await resolve_for_session(db, user_id, kind, config.master_key, payload.mcp_selections)
     conversation_id = await reserve(
         db,
         user_id,
@@ -197,6 +181,7 @@ async def create(
         max_live=config.max_live,
         max_per_user=config.max_per_user,
         profile_id=chosen_profile.profile_id,
+        selection=selected,
     )
 
     instance = await _lock_initial_start(db, conversation_id)
@@ -205,8 +190,7 @@ async def create(
         raise SandboxStartFailedError()
 
     try:
-        servers = await resolve_for_session(db, user_id, kind, config.master_key)
-        schedules = interactive and payload.project_id is None and bool(settings.SANDBOX_PLATFORM_API_URL)
+        schedules = interactive and bool(settings.SANDBOX_PLATFORM_API_URL)
         if schedules:
             name = agent_tools.NAME
             while name in servers.mcp_config:
@@ -214,15 +198,12 @@ async def create(
             servers.mcp_config[name] = agent_tools.connection(
                 settings.SANDBOX_PLATFORM_API_URL, config.master_key, conversation_id
             )
-        placed = await materialize(db, config.data_dir, await resolve_skills(db, user_id))
+        placed = await materialize(db, config.data_dir, selected_skills)
         skills = [_skill_for_engine(item) for item in placed]
         load_memory = memory_enabled(own_dir)
-        memory_dir = own_dir / "memory" if load_memory and payload.project_id is None else None
-        project_memory = (
-            project_memory_dir(config.data_dir, payload.project_id) if load_memory and payload.project_id is not None else None
-        )
+        memory_dir = own_dir / "memory" if load_memory else None
         dirs = session_dirs(config.data_dir, conversation_id)
-        prepare(dirs, memory_dir, project_memory)
+        prepare(dirs, memory_dir)
         spec = launch_spec(
             conversation_id=conversation_id,
             image=chosen_profile.image,
@@ -230,7 +211,6 @@ async def create(
             master_key=config.master_key,
             key_generation=0,
             memory=memory_dir,
-            project_memory=project_memory,
             skill_dirs=tuple(item.directory for item in placed if item.directory is not None),
             cpu_millicores=capped(
                 chosen_profile.cpu_millicores, settings.SANDBOX_HOST_MAX_CPU_MILLICORES, LaunchSpec.cpu_millicores
@@ -250,7 +230,7 @@ async def create(
                 agent_kind=kind,
                 model=chosen.model,
                 tags=payload.tags,
-                secrets=chosen.secrets,
+                secrets=secrets,
                 memory=load_memory,
                 mcp_config=servers.mcp_config,
                 skills=skills,

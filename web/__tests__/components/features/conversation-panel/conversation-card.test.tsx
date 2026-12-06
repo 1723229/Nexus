@@ -781,222 +781,27 @@ describe("ConversationCard", () => {
     });
   });
 
-  describe("Agent chip", () => {
-    // The agent chip is gated by the conversation panel's "Agent / model"
-    // toggle (``showLlmProfiles``) — one control for both ACP and Nexus
-    // cards. The renders below pass ``showLlmProfiles`` to exercise the chip;
-    // the omitted-prop fallback is covered by the first two tests.
-    it("hides the chip when showLlmProfiles is omitted for ACP", () => {
+  it.each([
+    [true, "team-model", true],
+    [true, null, false],
+    [false, "team-model", false],
+  ] as const)(
+    "shows a configured model only when enabled (%s, %s)",
+    (enabled, model, visible) => {
       renderWithProviders(
         <ConversationCard
           title="Conversation 1"
           lastUpdatedAt="2021-10-01T12:00:00Z"
-          agentKind="acp"
-          acpServer="claude-code"
-          llmModel="claude-opus-4-7"
+          showLlmProfiles={enabled}
+          llmModel={model}
         />,
       );
-
-      expect(
-        screen.queryByTestId("conversation-card-agent-chip"),
-      ).not.toBeInTheDocument();
-    });
-
-    it("hides the chip when showLlmProfiles is omitted for Nexus", () => {
-      renderWithProviders(
-        <ConversationCard
-          title="Conversation 1"
-          lastUpdatedAt="2021-10-01T12:00:00Z"
-          agentKind="nexus"
-          llmModel="claude-sonnet-4"
-        />,
-      );
-
-      expect(
-        screen.queryByTestId("conversation-card-agent-chip"),
-      ).not.toBeInTheDocument();
-    });
-
-    it("renders the brand mark + model for an ACP conversation with a model", () => {
-      // PR 730 wires ``current_model_name``/``current_model_id``/configured
-      // ``acp_model`` into ``llm_model`` on the adapter so ACP conversations
-      // arrive at the card with a concrete model string. With the chip toggle
-      // on, the chip shows the resolved Claude brand mark + that model text.
-      renderWithProviders(
-        <ConversationCard
-          title="Conversation 1"
-          lastUpdatedAt="2021-10-01T12:00:00Z"
-          showLlmProfiles
-          agentKind="acp"
-          acpServer="claude-code"
-          llmModel="raw-model-id"
-        />,
-      );
-
-      const chip = screen.getByTestId("conversation-card-agent-chip");
-      // A raw model string not in the registry passes through verbatim
-      // (label resolution for known IDs is covered by the next test).
-      expect(chip).toHaveTextContent("raw-model-id");
-      expect(chip).toHaveAttribute("title", "Claude Code · raw-model-id");
-      expect(
-        within(chip).getByTestId("agent-brand-icon-claude-code"),
-      ).toBeInTheDocument();
-    });
-
-    it("labels a model with the name the agent last reported for it", () => {
-      useRememberedAcpModels.mockReturnValue([
-        { id: "opus[1m]", label: "Claude Opus (1M)" },
-      ]);
-
-      renderWithProviders(
-        <ConversationCard
-          title="Conversation 1"
-          lastUpdatedAt="2021-10-01T12:00:00Z"
-          showLlmProfiles
-          agentKind="acp"
-          acpServer="claude-code"
-          llmModel="opus[1m]"
-        />,
-      );
-
-      const chip = screen.getByTestId("conversation-card-agent-chip");
-      expect(chip).toHaveTextContent("Claude Opus (1M)");
-      expect(chip).toHaveAttribute("title", "Claude Code · Claude Opus (1M)");
-      expect(useRememberedAcpModels).toHaveBeenCalledWith("claude-code");
-      useRememberedAcpModels.mockReturnValue([]);
-    });
-
-    it("prefers the models the conversation's own session reported", () => {
-      useRememberedAcpModels.mockReturnValue([
-        { id: "opus[1m]", label: "Stale label" },
-      ]);
-
-      renderWithProviders(
-        <ConversationCard
-          title="Conversation 1"
-          lastUpdatedAt="2021-10-01T12:00:00Z"
-          showLlmProfiles
-          agentKind="acp"
-          acpServer="claude-code"
-          llmModel="opus[1m]"
-          acpModels={[{ id: "opus[1m]", label: "Claude Opus (1M)" }]}
-        />,
-      );
-
-      expect(
-        screen.getByTestId("conversation-card-agent-chip"),
-      ).toHaveTextContent("Claude Opus (1M)");
-      useRememberedAcpModels.mockReturnValue([]);
-    });
-
-    it("falls back to the provider display name for an ACP conversation with no model", () => {
-      // No ``llm_model`` (older agent-server, no SDK runtime fields, no
-      // configured ``acp_model``) — the chip still renders for identity, with
-      // the provider name as the text and the brand mark as the icon.
-      renderWithProviders(
-        <ConversationCard
-          title="Conversation 1"
-          lastUpdatedAt="2021-10-01T12:00:00Z"
-          showLlmProfiles
-          agentKind="acp"
-          acpServer="claude-code"
-        />,
-      );
-
-      const chip = screen.getByTestId("conversation-card-agent-chip");
-      expect(chip).toHaveTextContent("Claude Code");
-      expect(chip).toHaveAttribute("title", "Claude Code");
-      expect(
-        within(chip).getByTestId("agent-brand-icon-claude-code"),
-      ).toBeInTheDocument();
-    });
-
-    it("falls back to the generic terminal glyph when the server key is unknown", () => {
-      // ``custom`` (and any future ACP server Canvas doesn't know yet) maps
-      // to the fallback ``cli-generic`` icon and the generic "ACP" label.
-      renderWithProviders(
-        <ConversationCard
-          title="Conversation 1"
-          lastUpdatedAt="2021-10-01T12:00:00Z"
-          showLlmProfiles
-          agentKind="acp"
-          acpServer="custom"
-        />,
-      );
-
-      const chip = screen.getByTestId("conversation-card-agent-chip");
-      expect(chip).toHaveTextContent("ACP");
-      expect(
-        within(chip).getByTestId("agent-brand-icon-generic"),
-      ).toBeInTheDocument();
-    });
-
-    it("falls back to the generic terminal glyph when the server key is null", () => {
-      // ACP conversations missing the ``acpserver`` tag (older clients,
-      // raw API writes) still get a chip — identity first, exact provider
-      // second.
-      renderWithProviders(
-        <ConversationCard
-          title="Conversation 1"
-          lastUpdatedAt="2021-10-01T12:00:00Z"
-          showLlmProfiles
-          agentKind="acp"
-          acpServer={null}
-        />,
-      );
-
-      const chip = screen.getByTestId("conversation-card-agent-chip");
-      expect(chip).toHaveTextContent("ACP");
-      expect(
-        within(chip).getByTestId("agent-brand-icon-generic"),
-      ).toBeInTheDocument();
-    });
-
-    it("renders the Nexus logo + model name for native conversations", () => {
-      // With the chip toggle on, Nexus native conversations show the
-      // Nexus logo + the raw ``agent.llm.model`` string. A stray
-      // ``acp_server`` value on an Nexus card must not flip the icon to
-      // the Claude/Codex/Gemini brand mark.
-      renderWithProviders(
-        <ConversationCard
-          title="Conversation 1"
-          lastUpdatedAt="2021-10-01T12:00:00Z"
-          showLlmProfiles
-          agentKind="nexus"
-          acpServer="claude-code"
-          llmModel="claude-sonnet-4"
-        />,
-      );
-
-      const chip = screen.getByTestId("conversation-card-agent-chip");
-      expect(chip).toHaveTextContent("claude-sonnet-4");
-      expect(chip).toHaveAttribute("title", "claude-sonnet-4");
-      expect(
-        within(chip).getByTestId("agent-brand-icon-nexus"),
-      ).toBeInTheDocument();
-      expect(
-        within(chip).queryByTestId("agent-brand-icon-claude-code"),
-      ).not.toBeInTheDocument();
-    });
-
-    it("hides the chip for Nexus conversations with no model", () => {
-      // Toggle on, but no model string and no ACP server — nothing to
-      // display, so the chip collapses rather than showing a bare logo.
-      renderWithProviders(
-        <ConversationCard
-          title="Conversation 1"
-          lastUpdatedAt="2021-10-01T12:00:00Z"
-          showLlmProfiles
-          agentKind="nexus"
-          llmModel={null}
-        />,
-      );
-
-      expect(
-        screen.queryByTestId("conversation-card-agent-chip"),
-      ).not.toBeInTheDocument();
-    });
-  });
+      const chip = screen.queryByTestId("conversation-card-agent-chip");
+      if (visible) expect(chip).toHaveTextContent("team-model");
+      else expect(chip).not.toBeInTheDocument();
+      expect(screen.queryByTestId(/agent-brand-icon/)).not.toBeInTheDocument();
+    },
+  );
 
   it("calls onTogglePin when the pin button is clicked", async () => {
     const onTogglePin = vi.fn();

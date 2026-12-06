@@ -40,7 +40,7 @@ vi.mock("#/utils/custom-toast-handlers", () => ({
 }));
 
 vi.mock("#/stores/conversation-store", () => ({
-  useConversationStore: () => store,
+  useConversationStore: Object.assign(() => store, { getState: () => store }),
 }));
 
 const createFile = (name: string, type: string) =>
@@ -185,5 +185,29 @@ describe("chat attachment upload", () => {
       [selected],
       [latestExisting],
     );
+  });
+
+  it("includes attachments still being read in validation of the next selection", async () => {
+    setupMocks();
+    const first = createFile("first.txt", "text/plain");
+    const second = createFile("second.txt", "text/plain");
+    let finishedReading!: () => void;
+    processFilesMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishedReading = () => resolve({ successful: [first], failed: [] });
+        }),
+    );
+    const { result } = renderHook(() => useChatAttachmentUpload());
+    let firstUpload!: Promise<void>;
+    act(() => {
+      firstUpload = result.current.handleUpload([first]);
+    });
+    await act(async () => result.current.handleUpload([second]));
+    expect(validateFilesMock).toHaveBeenLastCalledWith([second], [first]);
+    await act(async () => {
+      finishedReading();
+      await firstUpload;
+    });
   });
 });

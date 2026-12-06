@@ -25,26 +25,16 @@ class ReadOnlyConversationError(PermissionDeniedError):
     public_detail = "You can read this conversation but not change it."
 
 
-class NotAllowedToDeleteError(PermissionDeniedError):
-    """The caller may change the conversation, but only its creator or a project maintainer may delete it."""
-
-    public_detail = "Only the creator or a project maintainer can delete this conversation."
-
-
 class ConversationIdTakenError(ResourceExistsError):
     """The id the caller chose for a new conversation is already in use."""
 
     public_detail = "A conversation with this id already exists."
 
 
-class ProjectMemoryMountConflictError(ResourceExistsError):
-    public_detail = "The destination mount point .nexus/memory must be an empty directory."
-
-
 class NoModelCredentialError(ValidationError):
     """Neither the caller nor the administrator has given the adapter a key to run with."""
 
-    public_detail = "No model credentials are set for this agent. Add your own, or ask an administrator to set a default."
+    public_detail = "No verified model is active. Activate a model in Settings or ask an administrator to configure a default."
 
 
 class SandboxLimitReachedError(ResourceExhaustedError):

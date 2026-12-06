@@ -14,11 +14,11 @@ from nexus.agent_server.persistence.store import FileSecretsStore
 from nexus.sdk.utils.cipher import Cipher
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.modules.conversation.exceptions import PlatformCredentialsUnreadableError
 from src.modules.gateway.keys import secret_key
 from src.modules.mcp.models import McpServer
 from src.modules.mcp.sealing import seal_secrets, unseal_secrets
-from src.modules.model.defaults import UnreadableEndpointError, default_credential
-from src.modules.model.models import ModelEndpoint
+from src.modules.model.models import ModelProvider
 from src.modules.model.personal import SECRETS_FILE, UnreadableSecretsError, personal_key, read_secrets, user_dir
 from src.modules.model.rotation import (
     BACKUP_PREFIX,
@@ -28,6 +28,7 @@ from src.modules.model.rotation import (
     reseal,
     verify_secret_key,
 )
+from src.modules.model.routing import credential
 from src.modules.model.sealing import InvalidToken, seal, unseal
 
 pytestmark = pytest.mark.asyncio
@@ -60,13 +61,12 @@ def _conversation_file(data_dir: Path, master: str, **values: str) -> Path:
 
 
 async def _seed(db: AsyncSession, user_id: int) -> tuple[int, int]:
-    endpoint = ModelEndpoint(
-        agent_kind="claude-code",
+    endpoint = ModelProvider(
+        protocol="anthropic-messages",
+        owner_id=None,
         name="platform",
         base_url="https://platform.example/v1",
         api_key_ciphertext=seal(OLD, ENDPOINT_KEY),
-        created_by=user_id,
-        is_default=True,
     )
     server = McpServer(
         name="remote",
@@ -89,9 +89,9 @@ async def test_everything_sealed_under_the_old_key_opens_under_the_new_one(db_se
 
     report = await reseal(db_session, str(tmp_path), OLD, NEW)
 
-    assert (report.endpoints, report.mcp_servers, report.files, report.unreadable) == (1, 1, 2, [])
+    assert (report.providers, report.mcp_servers, report.files, report.unreadable) == (1, 1, 2, [])
     db_session.expire_all()
-    endpoint = await db_session.get(ModelEndpoint, endpoint_id)
+    endpoint = await db_session.get(ModelProvider, endpoint_id)
     server = await db_session.get(McpServer, server_id)
     assert endpoint is not None and server is not None
     assert unseal(NEW, endpoint.api_key_ciphertext) == ENDPOINT_KEY
@@ -109,7 +109,7 @@ async def test_nothing_opens_under_the_old_key_afterwards(db_session: AsyncSessi
     await reseal(db_session, str(tmp_path), OLD, NEW)
 
     db_session.expire_all()
-    endpoint = await db_session.get(ModelEndpoint, endpoint_id)
+    endpoint = await db_session.get(ModelProvider, endpoint_id)
     server = await db_session.get(McpServer, server_id)
     assert endpoint is not None and server is not None
     with pytest.raises(InvalidToken):
@@ -123,16 +123,15 @@ async def test_nothing_opens_under_the_old_key_afterwards(db_session: AsyncSessi
 
 
 async def test_the_default_credential_is_readable_with_the_new_key_only(db_session: AsyncSession, test_user: dict, tmp_path):
-    await _seed(db_session, test_user["id"])
-    with pytest.raises(UnreadableEndpointError):
-        await default_credential(db_session, "claude-code", NEW)
-
+    provider_id, _ = await _seed(db_session, test_user["id"])
+    provider = await db_session.get(ModelProvider, provider_id)
+    assert provider is not None
+    with pytest.raises(PlatformCredentialsUnreadableError):
+        credential(provider, "test-model", NEW)
     await reseal(db_session, str(tmp_path), OLD, NEW)
-
-    found = await default_credential(db_session, "claude-code", NEW)
-    assert found is not None and found.api_key == ENDPOINT_KEY
-    with pytest.raises(UnreadableEndpointError):
-        await default_credential(db_session, "claude-code", OLD)
+    assert credential(provider, "test-model", NEW).api_key == ENDPOINT_KEY
+    with pytest.raises(PlatformCredentialsUnreadableError):
+        credential(provider, "test-model", OLD)
 
 
 async def test_the_volume_then_accepts_the_new_key_and_refuses_the_old(db_session: AsyncSession, tmp_path):
@@ -152,7 +151,7 @@ async def test_a_value_the_old_key_cannot_open_stops_the_run_and_changes_nothing
     account = _account_file(tmp_path, user, OLD, ANTHROPIC_API_KEY=PERSONAL_VALUE)
     stranger = _account_file(tmp_path, user + 1, "some-other-key-that-nobody-has-0123456789", ANTHROPIC_API_KEY="sk-lost")
     before = {path: path.read_text() for path in (account / SECRETS_FILE, stranger / SECRETS_FILE)}
-    sealed_before = (await db_session.get(ModelEndpoint, endpoint_id)).api_key_ciphertext  # type: ignore[union-attr]
+    sealed_before = (await db_session.get(ModelProvider, endpoint_id)).api_key_ciphertext  # type: ignore[union-attr]
 
     with pytest.raises(RotationBlockedError) as blocked:
         await reseal(db_session, str(tmp_path), OLD, NEW)
@@ -160,7 +159,7 @@ async def test_a_value_the_old_key_cannot_open_stops_the_run_and_changes_nothing
     assert "account" in str(blocked.value) and "sk-lost" not in str(blocked.value)
     assert {path: path.read_text() for path in before} == before
     db_session.expire_all()
-    assert (await db_session.get(ModelEndpoint, endpoint_id)).api_key_ciphertext == sealed_before  # type: ignore[union-attr]
+    assert (await db_session.get(ModelProvider, endpoint_id)).api_key_ciphertext == sealed_before  # type: ignore[union-attr]
     assert not list(tmp_path.glob(f"{BACKUP_PREFIX}*"))
     assert not (tmp_path / CHECK_FILE).exists()
 
@@ -186,7 +185,7 @@ async def test_a_failure_part_way_puts_every_file_and_the_database_back(db_sessi
     second = _account_file(tmp_path, user + 1, OLD, ANTHROPIC_API_KEY="sk-second")
     first_dir, second_dir = sorted((first, second), key=lambda directory: directory.name)
     before = {path: path.read_text() for path in (first_dir / SECRETS_FILE, second_dir / SECRETS_FILE)}
-    sealed_before = (await db_session.get(ModelEndpoint, endpoint_id)).api_key_ciphertext  # type: ignore[union-attr]
+    sealed_before = (await db_session.get(ModelProvider, endpoint_id)).api_key_ciphertext  # type: ignore[union-attr]
     # A real filesystem failure on the second file: where its original would be kept is a file, not a directory.
     # The run names its backup by the second, so every second it could be started in is prepared.
     now = datetime.now(UTC)
@@ -200,7 +199,7 @@ async def test_a_failure_part_way_puts_every_file_and_the_database_back(db_sessi
 
     assert {path: path.read_text() for path in before} == before
     db_session.expire_all()
-    assert (await db_session.get(ModelEndpoint, endpoint_id)).api_key_ciphertext == sealed_before  # type: ignore[union-attr]
+    assert (await db_session.get(ModelProvider, endpoint_id)).api_key_ciphertext == sealed_before  # type: ignore[union-attr]
     assert not (tmp_path / CHECK_FILE).exists()
 
 

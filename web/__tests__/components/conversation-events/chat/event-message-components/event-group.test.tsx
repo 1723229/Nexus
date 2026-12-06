@@ -23,6 +23,7 @@ import {
   FileEditorAction,
 } from "#/types/agent-server/core/base/action";
 import { ExecuteBashObservation } from "#/types/agent-server/core/base/observation";
+import type { ACPToolCallEvent } from "#/types/agent-server/core/events/acp-tool-call-event";
 
 const makeBashAction = (
   id: string,
@@ -163,7 +164,116 @@ describe("EventGroup", () => {
     );
   });
 
-  it("summarizes a settled group by what its steps did", () => {
+  it("changes the visible status of an ACP command when it settles", async () => {
+    const translations = await createTranslations("zh-CN");
+    const command: ACPToolCallEvent = {
+      id: "shell-1",
+      timestamp: "2026-06-12T12:00:00Z",
+      source: "agent",
+      kind: "ACPToolCallEvent",
+      tool_call_id: "shell",
+      tool_kind: "execute",
+      title: "echo READY",
+      status: "in_progress",
+      raw_input: { command: "echo READY" },
+      raw_output: null,
+      content: null,
+      is_error: false,
+    };
+    const show = (event: ACPToolCallEvent, live = false) => (
+      <I18nextProvider i18n={translations}>
+        <EventGroup events={[event]} isLive={live}>
+          <div>{String(event.raw_output ?? "")}</div>
+        </EventGroup>
+      </I18nextProvider>
+    );
+    const { rerender } = renderWithProviders(show(command, true));
+    const toggle = screen.getByTestId("event-group-toggle");
+    expect(within(toggle).getByTestId("spinner-icon")).toBeVisible();
+
+    rerender(show({ ...command, status: "completed", raw_output: "READY" }));
+    expect(within(toggle).getByText("已完成")).toBeVisible();
+    expect(toggle).not.toHaveTextContent(/正在运行|ACTION_MESSAGE\$ACP_RUN/);
+    expect(within(toggle).queryByTestId("spinner-icon")).toBeNull();
+
+    rerender(show({ ...command, status: "failed", is_error: true }));
+    expect(within(toggle).getByText("错误")).toBeVisible();
+    expect(within(toggle).queryByText("已完成")).toBeNull();
+  });
+
+  it("uses the installed skill name and leaves an ordinary README as a read", async () => {
+    const translations = await createTranslations("zh-CN");
+    const path =
+      "/data/state/conversations/38ad1923b9204feb99d4af924416117b/acp/skills/csv/SKILL.md";
+    const event: ACPToolCallEvent = {
+      id: "skill-read",
+      timestamp: "2026-06-12T12:00:00Z",
+      source: "agent",
+      kind: "ACPToolCallEvent",
+      tool_call_id: "read",
+      tool_kind: "read",
+      title: `Read ${path}`,
+      status: "completed",
+      raw_input: { file_path: path },
+      raw_output: "skill instructions",
+      content: null,
+      is_error: false,
+    };
+    const show = (tool: ACPToolCallEvent) => (
+      <I18nextProvider i18n={translations}>
+        <EventGroup events={[tool]}>
+          <div>Details</div>
+        </EventGroup>
+      </I18nextProvider>
+    );
+    const { rerender } = renderWithProviders(show(event));
+    expect(screen.getByTestId("event-group-toggle")).toHaveTextContent(
+      "已加载技能 · csv",
+    );
+    rerender(
+      show({
+        ...event,
+        title: "Read /workspace/csv/SKILL.md",
+        raw_input: { file_path: "/workspace/csv/SKILL.md" },
+      }),
+    );
+    expect(screen.getByTestId("event-group-toggle")).not.toHaveTextContent(
+      "已加载技能",
+    );
+  });
+
+  it.each(["mcp__documents__read_text_file", "mcp.documents.read_text_file"])(
+    "labels a real MCP operation for %s without exposing its internal id in the summary",
+    async (title) => {
+      const translations = await createTranslations("zh-CN");
+      const event: ACPToolCallEvent = {
+        id: "mcp-read",
+        timestamp: "2026-06-12T12:00:00Z",
+        source: "agent",
+        kind: "ACPToolCallEvent",
+        tool_call_id: "tool",
+        tool_kind: "other",
+        title,
+        status: "completed",
+        is_error: false,
+        raw_input: { path: "/workspace/doc.txt" },
+        raw_output: "result",
+        content: null,
+      };
+      renderWithProviders(
+        <I18nextProvider i18n={translations}>
+          <EventGroup events={[event]}>
+            <div>Details</div>
+          </EventGroup>
+        </I18nextProvider>,
+      );
+      const row = screen.getByTestId("event-group-toggle");
+      expect(row).toHaveTextContent("MCP · documents · 读取文件");
+      expect(row).not.toHaveTextContent(title);
+    },
+  );
+
+  it("shows a compact count for a settled group", () => {
     const events = [
       makeBashObservation("o1", "a1", "ls"),
       makeBashObservation("o2", "a2", "pwd"),
@@ -176,7 +286,7 @@ describe("EventGroup", () => {
       </EventGroup>,
     );
 
-    expect(screen.getByText("EVENT_GROUP$RAN_COMMANDS")).toBeInTheDocument();
+    expect(screen.getByText("REPLY$ACTIVITY_COUNT")).toBeInTheDocument();
     // Children should not be visible in the collapsed state.
     expect(screen.queryByTestId("child")).not.toBeInTheDocument();
   });
@@ -195,7 +305,7 @@ describe("EventGroup", () => {
       </EventGroup>,
     );
 
-    expect(screen.getByText("EVENT_GROUP$RAN_COMMANDS")).toBeInTheDocument();
+    expect(screen.getByText("REPLY$ACTIVITY_COUNT")).toBeInTheDocument();
     expect(screen.queryByText(/ACTION_MESSAGE\$RUN/)).not.toBeInTheDocument();
     expect(screen.queryByTestId("spinner-icon")).not.toBeInTheDocument();
   });
@@ -233,7 +343,10 @@ describe("EventGroup", () => {
         <div>child</div>
       </EventGroup>,
     );
-    expect(status).toHaveTextContent("ACTION_MESSAGE$THINK");
+    expect(status).toBeEmptyDOMElement();
+    expect(await screen.findByTestId("live-thinking")).toHaveTextContent(
+      "REPLY$GENERATING",
+    );
     expect(toggle).toHaveFocus();
 
     rerender(
@@ -259,13 +372,11 @@ describe("EventGroup", () => {
     expect(
       within(screen.getByRole("button")).getByText(/ACTION_MESSAGE\$RUN/),
     ).toBeInTheDocument();
-    expect(
-      screen.queryByText("EVENT_GROUP$RAN_COMMANDS"),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText("REPLY$ACTIVITY_COUNT")).not.toBeInTheDocument();
     expect(screen.getByTestId("spinner-icon")).toBeInTheDocument();
   });
 
-  it("shows Thinking with a spinner between steps of the live stage", () => {
+  it("shows Generating outside the collapsed execution record between tools", async () => {
     const events = [
       makeBashObservation("o1", "a1", "ls"),
       makeBashObservation("o2", "a2", "pwd"),
@@ -277,13 +388,16 @@ describe("EventGroup", () => {
       </EventGroup>,
     );
 
-    expect(
-      within(screen.getByRole("button")).getByText("ACTION_MESSAGE$THINK"),
-    ).toBeInTheDocument();
-    expect(screen.getByTestId("spinner-icon")).toBeInTheDocument();
+    expect(screen.getByRole("button")).toHaveTextContent(
+      "REPLY$ACTIVITY_COUNT",
+    );
+    expect(await screen.findByTestId("live-thinking")).toHaveTextContent(
+      "REPLY$GENERATING",
+    );
+    expect(screen.queryByTestId("spinner-icon")).not.toBeInTheDocument();
   });
 
-  it("does not treat an action resolved by an AgentErrorEvent as running", () => {
+  it("does not treat an action resolved by an AgentErrorEvent as running", async () => {
     const events = [
       makeBashObservation("o1", "a1", "ls"),
       makeBashAction("a2", "pwd"),
@@ -296,12 +410,13 @@ describe("EventGroup", () => {
       </EventGroup>,
     );
 
-    expect(
-      within(screen.getByRole("button")).getByText("ACTION_MESSAGE$THINK"),
-    ).toBeInTheDocument();
+    expect(await screen.findByTestId("live-thinking")).toHaveTextContent(
+      "REPLY$GENERATING",
+    );
+    expect(screen.queryByTestId("spinner-icon")).not.toBeInTheDocument();
   });
 
-  it("lists each kind of step as a sentence in order of first appearance", async () => {
+  it("counts commands and file reads in the same execution record", async () => {
     const translations = await createTranslations();
     const view: ActionEvent<FileEditorAction> = {
       ...makeBashAction("a3", "unused"),
@@ -331,10 +446,10 @@ describe("EventGroup", () => {
       </I18nextProvider>,
     );
 
-    expect(screen.getByText("Ran 2 commands, read a file")).toBeInTheDocument();
+    expect(screen.getByText("Execution log · 3")).toBeInTheDocument();
   });
 
-  it("keeps natural singular summaries while a group grows and is opened", async () => {
+  it("updates the count without closing the group as hooks arrive", async () => {
     const translations = await createTranslations();
     const user = userEvent.setup();
     const hook = {
@@ -368,10 +483,10 @@ describe("EventGroup", () => {
     );
     const { rerender } = renderWithProviders(group(events));
     const toggle = screen.getByTestId("event-group-toggle");
-    expect(toggle).toHaveTextContent(/^Ran a command, ran a hook$/);
+    expect(toggle).toHaveTextContent("Execution log · 2");
     await user.click(toggle);
     rerender(group([...events, { ...hook, id: "h2" }, { ...hook, id: "h3" }]));
-    expect(toggle).toHaveTextContent(/^Ran a command, ran 3 hooks$/);
+    expect(toggle).toHaveTextContent("Execution log · 4");
     expect(screen.getByText("Hook details")).toBeVisible();
     expect(toggle).toHaveAttribute("aria-expanded", "true");
   });
@@ -389,7 +504,7 @@ describe("EventGroup", () => {
       </EventGroup>,
     );
 
-    expect(screen.getByText("EVENT_GROUP$RAN_COMMANDS")).toBeInTheDocument();
+    expect(screen.getByText("REPLY$ACTIVITY_COUNT")).toBeInTheDocument();
   });
 
   it("counts an action resolved by an AgentErrorEvent as a step it took", () => {
@@ -405,7 +520,7 @@ describe("EventGroup", () => {
       </EventGroup>,
     );
 
-    expect(screen.getByText("EVENT_GROUP$RAN_COMMANDS")).toBeInTheDocument();
+    expect(screen.getByText("REPLY$ACTIVITY_COUNT")).toBeInTheDocument();
   });
 
   it("updates accessibility state while toggling the group", async () => {

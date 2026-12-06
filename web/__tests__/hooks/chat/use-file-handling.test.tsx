@@ -112,17 +112,19 @@ describe("file handling", () => {
     const onFilesPaste = vi.fn();
     const { result } = renderHook(() => useFileHandling(onFilesPaste));
     const selectedFile = createFile("selected.txt");
+    const input = { files: [selectedFile], value: "selected.txt" };
 
     act(() => {
       result.current.handleFileInputChange({
-        target: { files: [selectedFile] },
+        currentTarget: input,
       } as unknown as ChangeEvent<HTMLInputElement>);
     });
     expect(onFilesPaste).toHaveBeenCalledWith([selectedFile], undefined);
+    expect(input.value).toBe("");
 
     act(() => {
       result.current.handleFileInputChange({
-        target: { files: null },
+        currentTarget: { files: null, value: "" },
       } as unknown as ChangeEvent<HTMLInputElement>);
     });
     expect(onFilesPaste).toHaveBeenCalledOnce();
@@ -231,7 +233,7 @@ describe("file handling", () => {
         new CustomEvent("pasteFiles", { detail: { files: [file] } }),
       );
       result.current.handleFileInputChange({
-        target: { files: [file] },
+        currentTarget: { files: [file], value: file.name },
       } as unknown as ChangeEvent<HTMLInputElement>);
       result.current.handleDrop(createDragEvent({ files: [file] }), false);
     });

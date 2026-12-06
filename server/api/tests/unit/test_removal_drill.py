@@ -113,6 +113,20 @@ def test_a_scratch_project_never_carries_the_repository_env_file(tmp_path):
     assert copied == ["server", "server/api", "server/api/.env.example"]
 
 
+def test_a_scratch_project_ignores_local_tool_directories(tmp_path):
+    source = tmp_path / "source"
+    for name in (".agents", ".claude"):
+        local = source / name
+        local.mkdir(parents=True)
+        (local / "local-settings.json").write_text("{}")
+    (source / "source.py").write_text("pass\n")
+
+    project = tmp_path / "project"
+    drill.copy_repository(source, project)
+
+    assert sorted(path.name for path in project.iterdir()) == ["source.py"]
+
+
 def test_a_scratch_project_is_built_from_the_repository(tmp_path):
     """The copy above is the one ``build`` makes, so build it once for real."""
     project = drill.build("core-only", tmp_path)

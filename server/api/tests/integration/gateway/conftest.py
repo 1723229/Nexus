@@ -25,6 +25,7 @@ from src.modules.gateway.keys import session_key
 from src.modules.sandbox.launch import LaunchSpec, Mount
 from src.modules.sandbox.models import SandboxInstance
 from src.modules.user.models import User
+from tests.model_routing import seed_selection
 
 BACKEND = Path(__file__).resolve().parents[3]
 IMAGE = os.environ.get("NEXUS_TEST_SANDBOX_IMAGE", "nexus-sandbox-base:latest")
@@ -73,7 +74,15 @@ class Live:
     async def open_conversation(self, owner: str, project: int | None = None) -> None:
         """The rows the API will write once it creates conversations: one conversation, one running container."""
         async with self.sessions() as db:
-            db.add(Conversation(id=self.conversation_id, owner_id=self.users[owner], project_id=project))
+            selection = await seed_selection(db, self.users[owner], SECRET)
+            db.add(
+                Conversation(
+                    id=self.conversation_id,
+                    owner_id=self.users[owner],
+                    project_id=project,
+                    execution_snapshot=selection.snapshot(),
+                )
+            )
             await db.commit()
             db.add(
                 SandboxInstance(conversation_id=self.conversation_id, state="running", endpoint=self.endpoint, key_generation=0)

@@ -1,4 +1,4 @@
-import { LoaderCircle } from "lucide-react";
+import { DelayedActivity } from "./delayed-activity";
 import { useTranslation } from "react-i18next";
 import { I18nKey } from "#/i18n/declaration";
 
@@ -44,17 +44,7 @@ export function ConversationStartupProgress({
           ) : null}
         </>
       ) : (
-        <div
-          role="status"
-          aria-busy
-          className="flex items-center gap-2 py-1 text-sm text-muted"
-        >
-          <span className="truncate">{t(I18nKey.NEWCHAT$STARTING_HINT)}</span>
-          <LoaderCircle
-            aria-hidden="true"
-            className="h-3.5 w-3.5 shrink-0 animate-spin motion-reduce:animate-none"
-          />
-        </div>
+        <DelayedActivity label={t(I18nKey.NEWCHAT$STARTING_HINT)} />
       )}
     </div>
   );

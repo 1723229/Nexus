@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import os
 import secrets
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from typing import Literal
 
 import httpx
 from fastapi import APIRouter, Query
-from pydantic import BaseModel, Field
+from pydantic import AnyHttpUrl, BaseModel, Field, SecretStr
 
 from nexus.sdk.errors import NotFound, UpstreamFailed, UpstreamTimeout
 from nexus.sdk.llm.auth.openai import (
@@ -56,6 +59,48 @@ class ModelsResponse(BaseModel):
     """Response containing the list of available LLM models."""
 
     models: list[str]
+
+
+class CatalogRequest(BaseModel):
+    protocol: Literal["anthropic-messages", "openai-responses"]
+    base_url: AnyHttpUrl | None = None
+    api_key: SecretStr
+
+
+@llm_router.post("/provider-catalog", response_model=ModelsResponse)
+async def provider_catalog(body: CatalogRequest) -> ModelsResponse:
+    """Fetch model IDs from the provider inside the authenticated sandbox."""
+    if os.getenv("NEXUS_MODEL_PROBE") != "1":
+        raise NotFound("Provider catalog is available only in a model test sandbox")
+    anthropic = body.protocol == "anthropic-messages"
+    base = str(body.base_url or ("https://api.anthropic.com" if anthropic else "https://api.openai.com"))
+    url = httpx.URL(base)
+    path = url.path.rstrip("/") or "/v1"
+    if anthropic and not path.endswith("/v1"):
+        path += "/v1"
+    endpoint = url.copy_with(path=f"{path}/models", query=None, fragment=None)
+    key = body.api_key.get_secret_value()
+    headers = {"x-api-key": key, "anthropic-version": "2023-06-01"} if anthropic else {"Authorization": f"Bearer {key}"}
+    try:
+        async with httpx.AsyncClient(timeout=15, follow_redirects=False) as client:
+            async with client.stream("GET", endpoint, headers=headers) as response:
+                response.raise_for_status()
+                content = bytearray()
+                async for chunk in response.aiter_bytes():
+                    if len(content) + len(chunk) > 1024 * 1024:
+                        raise ValueError("Model catalog exceeds the size limit")
+                    content.extend(chunk)
+        entries = json.loads(content)["data"]
+        if not isinstance(entries, list):
+            raise ValueError("Malformed model catalog")
+        models = [
+            row["id"]
+            for row in entries
+            if isinstance(row, dict) and isinstance(row.get("id"), str) and 0 < len(row["id"]) <= 200
+        ]
+        return ModelsResponse(models=list(dict.fromkeys(models))[:250])
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+        raise UpstreamFailed("The provider did not return a model catalog") from exc
 
 
 class VerifiedModelsResponse(BaseModel):
@@ -185,17 +230,13 @@ async def list_verified_models() -> VerifiedModelsResponse:
     return VerifiedModelsResponse(models=VERIFIED_MODELS)
 
 
-@llm_router.get(
-    "/subscription/openai/models", response_model=SubscriptionModelsResponse
-)
+@llm_router.get("/subscription/openai/models", response_model=SubscriptionModelsResponse)
 async def list_openai_subscription_models() -> SubscriptionModelsResponse:
     """List models available through ChatGPT subscription authentication."""
     return SubscriptionModelsResponse(models=sorted(OPENAI_CODEX_MODELS))
 
 
-@llm_router.get(
-    "/subscription/openai/status", response_model=SubscriptionStatusResponse
-)
+@llm_router.get("/subscription/openai/status", response_model=SubscriptionStatusResponse)
 async def get_openai_subscription_status() -> SubscriptionStatusResponse:
     """Return safe ChatGPT subscription connection state without tokens."""
     auth = _get_openai_subscription_auth()
@@ -235,9 +276,7 @@ async def start_openai_subscription_device_login() -> SubscriptionDeviceStartRes
     )
 
 
-@llm_router.post(
-    "/subscription/openai/device/poll", response_model=SubscriptionStatusResponse
-)
+@llm_router.post("/subscription/openai/device/poll", response_model=SubscriptionStatusResponse)
 async def poll_openai_subscription_device_login(
     request: SubscriptionDevicePollRequest,
 ) -> SubscriptionStatusResponse:
@@ -255,9 +294,7 @@ async def poll_openai_subscription_device_login(
     credentials = None
     try:
         with _openai_upstream_errors():
-            credentials = await auth.poll_device_login(
-                pending.device_code, persist=False
-            )
+            credentials = await auth.poll_device_login(pending.device_code, persist=False)
     finally:
         async with _OPENAI_DEVICE_LOGIN_LOCK:
             _IN_FLIGHT_OPENAI_DEVICE_LOGINS.discard(request.device_code)
@@ -273,14 +310,10 @@ async def poll_openai_subscription_device_login(
         if pending.epoch != current_epoch:
             return SubscriptionStatusResponse(connected=False)
         auth.save_credentials(credentials)
-        return SubscriptionStatusResponse(
-            connected=True, expires_at=credentials.expires_at
-        )
+        return SubscriptionStatusResponse(connected=True, expires_at=credentials.expires_at)
 
 
-@llm_router.post(
-    "/subscription/openai/logout", response_model=SubscriptionStatusResponse
-)
+@llm_router.post("/subscription/openai/logout", response_model=SubscriptionStatusResponse)
 async def logout_openai_subscription() -> SubscriptionStatusResponse:
     """Remove stored ChatGPT subscription credentials."""
     global _OPENAI_DEVICE_LOGIN_EPOCH

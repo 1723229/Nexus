@@ -15,7 +15,6 @@ const schedule: Schedule = {
   cron: "0 9 * * *",
   timezone: "Asia/Shanghai",
   prompt: "Summarize",
-  agent_kind: "claude-code",
   project_id: null,
   overlap_policy: "skip",
   enabled: true,
@@ -53,11 +52,10 @@ describe("validateScheduleForm", () => {
 });
 
 describe("a new form", () => {
-  it("starts in the given zone, at 09:00 daily, for Claude Code", () => {
+  it("starts in the given zone, at 09:00 daily", () => {
     expect(emptyScheduleForm("Europe/Paris")).toMatchObject({
       cron: "0 9 * * *",
       timezone: "Europe/Paris",
-      agent_kind: "claude-code",
       overlap_policy: "skip",
     });
   });
@@ -78,7 +76,6 @@ describe("buildScheduleInput", () => {
       cron: "0 9 * * *",
       timezone: "UTC",
       prompt: "go",
-      agent_kind: "claude-code",
       overlap_policy: "skip",
     });
   });

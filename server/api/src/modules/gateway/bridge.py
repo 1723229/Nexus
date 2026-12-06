@@ -3,9 +3,7 @@
 The caller was authorized before the socket reached this module, so the gateway presents the
 conversation's own session key to the engine in the first frame and never forwards a credential
 the caller sent. What the caller sends afterwards is admitted frame by frame: an auth frame is
-dropped, and anything else only when the caller may write, since the engine runs whatever message
-it receives. Project sockets check the current role before forwarding in either direction and
-while idle, so membership changes on another worker also close the connection.
+dropped. A write requires a current runtime grant. Idle sockets also revalidate their session.
 """
 
 import asyncio
@@ -18,6 +16,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, InvalidHandshake
 
+from .public_events import public_frame
 from .viewer import is_auth_frame
 
 MAX_INBOUND_BYTES = 1024 * 1024
@@ -112,10 +111,17 @@ async def bridge(
 
         revoked = False
 
-        async def allowed() -> bool:
-            nonlocal revoked
-            if still_authorized is not None and not await still_authorized():
-                revoked = True
+        last_checked = float("-inf")
+        clock = asyncio.get_running_loop().time
+
+        async def allowed(*, before_write: bool = False) -> bool:
+            nonlocal last_checked, revoked
+            if not revoked and still_authorized is not None and (before_write or clock() - last_checked >= 1):
+                # A text delta stream can carry hundreds of frames per second. Check reads at
+                # most once per second, while every command checks its live grant before dispatch.
+                if not await still_authorized():
+                    revoked = True
+                last_checked = clock()
             return not revoked
 
         async def check_idle() -> None:
@@ -129,10 +135,9 @@ async def bridge(
                 async for message in upstream:
                     if not await allowed():
                         return
-                    if isinstance(message, str):
-                        await websocket.send_text(message)
-                    else:
-                        await websocket.send_bytes(message)
+                    projected = public_frame(message)
+                    if projected is not None:
+                        await websocket.send_text(projected)
             except (ConnectionClosed, WebSocketDisconnect, RuntimeError):
                 return
 
@@ -156,7 +161,7 @@ async def bridge(
                         outcome.dropped += 1
                         continue
 
-                    if not await allowed():
+                    if not await allowed(before_write=True):
                         return
                     await upstream.send(text)
                     outcome.forwarded += 1

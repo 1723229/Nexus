@@ -7,6 +7,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import {
   afterAll,
@@ -256,11 +257,8 @@ describe("MCPPage against the registry", () => {
       fireEvent.change(screen.getByTestId("mcp-command"), {
         target: { value: "node" },
       });
-      expect(scope).toHaveValue("MCP$SCOPE_USER");
-      fireEvent.click(scope);
-      fireEvent.click(
-        await screen.findByRole("option", { name: "MCP$SCOPE_GLOBAL" }),
-      );
+      expect(scope).toHaveValue("user");
+      fireEvent.change(scope, { target: { value: "global" } });
 
       const save = screen.getByTestId("mcp-save");
       if (isAdmin) {
@@ -275,10 +273,7 @@ describe("MCPPage against the registry", () => {
         ).toBeVisible();
         fireEvent.submit(save.closest("form")!);
         expect(writes()).toHaveLength(0);
-        fireEvent.click(scope);
-        fireEvent.click(
-          await screen.findByRole("option", { name: "MCP$SCOPE_USER" }),
-        );
+        fireEvent.change(scope, { target: { value: "user" } });
         expect(save).toBeEnabled();
       }
     },
@@ -336,7 +331,11 @@ describe("MCPPage against the registry", () => {
 
   it("opens a stored server with its secret names and a mask, never the value", async () => {
     renderPage();
-    fireEvent.click((await screen.findAllByTestId("mcp-server-item"))[0]);
+    fireEvent.click(
+      within((await screen.findAllByTestId("mcp-server-item"))[0]).getByRole(
+        "button",
+      ),
+    );
 
     const env = (await screen.findByTestId("mcp-env")) as HTMLTextAreaElement;
     expect(env.value).toBe(`TOKEN=${MASK}`);
@@ -345,7 +344,11 @@ describe("MCPPage against the registry", () => {
 
   it("saves with nothing changed without writing anything", async () => {
     renderPage();
-    fireEvent.click((await screen.findAllByTestId("mcp-server-item"))[0]);
+    fireEvent.click(
+      within((await screen.findAllByTestId("mcp-server-item"))[0]).getByRole(
+        "button",
+      ),
+    );
     await screen.findByTestId("mcp-custom-editor");
 
     fireEvent.click(screen.getByTestId("mcp-save"));
@@ -358,7 +361,11 @@ describe("MCPPage against the registry", () => {
 
   it("patches only what changed, and deletes a secret whose line was removed", async () => {
     renderPage();
-    fireEvent.click((await screen.findAllByTestId("mcp-server-item"))[0]);
+    fireEvent.click(
+      within((await screen.findAllByTestId("mcp-server-item"))[0]).getByRole(
+        "button",
+      ),
+    );
     await screen.findByTestId("mcp-custom-editor");
 
     fireEvent.change(screen.getByTestId("mcp-command"), {
@@ -384,13 +391,17 @@ describe("MCPPage against the registry", () => {
 
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0].method).toBe("PATCH");
-    expect(writes()[0].url).toBe("/api/mcp/bindings/100");
+    expect(writes()[0].url).toBe("/api/mcp/servers/bindings/100");
     expect(JSON.parse(writes()[0].body)).toEqual({ enabled: false });
   });
 
   it("deletes a server after confirmation", async () => {
     renderPage();
-    fireEvent.click((await screen.findAllByTestId("mcp-server-item"))[0]);
+    fireEvent.click(
+      within((await screen.findAllByTestId("mcp-server-item"))[0]).getByRole(
+        "button",
+      ),
+    );
     fireEvent.click(await screen.findByTestId("mcp-delete"));
     fireEvent.click(await screen.findByTestId("confirm-button"));
 
@@ -399,19 +410,21 @@ describe("MCPPage against the registry", () => {
     expect(writes()[0].url).toBe("/api/mcp/servers/10");
   });
 
-  it("tests a stored remote server on the API and offers no test for a command server", async () => {
+  it("offers sandbox discovery for commands and probes a stored remote server", async () => {
     renderPage();
     const cards = await screen.findAllByTestId("mcp-server-item");
 
-    fireEvent.click(cards[0]);
+    fireEvent.click(within(cards[0]).getByRole("button"));
     await screen.findByTestId("mcp-custom-editor");
-    expect(screen.queryByTestId("mcp-test")).not.toBeInTheDocument();
+    expect(screen.getByTestId("mcp-test")).toBeEnabled();
     fireEvent.click(screen.getByTestId("mcp-cancel"));
     await waitFor(() =>
       expect(screen.queryByTestId("mcp-custom-editor")).not.toBeInTheDocument(),
     );
 
-    fireEvent.click(screen.getAllByTestId("mcp-server-item")[1]);
+    fireEvent.click(
+      within(screen.getAllByTestId("mcp-server-item")[1]).getByRole("button"),
+    );
     fireEvent.click(await screen.findByTestId("mcp-test"));
 
     expect(await screen.findByTestId("mcp-test-result")).toHaveTextContent(
@@ -429,7 +442,9 @@ describe("MCPPage against the registry", () => {
     servers = [stdioServer({ created_by: 99 })];
     renderPage();
 
-    fireEvent.click(await screen.findByTestId("mcp-server-item"));
+    fireEvent.click(
+      within(await screen.findByTestId("mcp-server-item")).getByRole("button"),
+    );
 
     expect(await screen.findByTestId("mcp-readonly-hint")).toBeInTheDocument();
     expect(screen.queryByTestId("mcp-save")).not.toBeInTheDocument();
@@ -441,7 +456,9 @@ describe("MCPPage against the registry", () => {
     servers = [stdioServer({ created_by: 99 })];
     renderPage();
 
-    fireEvent.click(await screen.findByTestId("mcp-server-item"));
+    fireEvent.click(
+      within(await screen.findByTestId("mcp-server-item")).getByRole("button"),
+    );
 
     expect(await screen.findByTestId("mcp-save")).toBeInTheDocument();
     expect(screen.queryByTestId("mcp-readonly-hint")).not.toBeInTheDocument();

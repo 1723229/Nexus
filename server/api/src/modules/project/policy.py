@@ -7,7 +7,7 @@ answers 404 to anyone else. Inside a project the strongest role a caller holds d
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .exceptions import NotAProjectMaintainerError, ProjectNotFoundError
+from .exceptions import NotAProjectMaintainerError, ProjectMembersOnlyError, ProjectNotFoundError
 from .models import Project, ProjectMember, ProjectMemberRole, ProjectVisibility
 
 RANK: dict[str, int] = {
@@ -68,6 +68,8 @@ async def requiring(db: AsyncSession, project_id: int, user_id: int, minimum: st
     project = await reachable(db, project_id, user_id)
     held = await role_of(db, project_id, user_id, lock=lock_role)
 
+    if held is None and minimum == ProjectMemberRole.VIEWER.value:
+        raise ProjectMembersOnlyError()
     if held is None or RANK[held] < RANK[minimum]:
         raise NotAProjectMaintainerError()
 

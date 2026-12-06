@@ -2,12 +2,11 @@
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.modules.mcp.models import McpBinding, McpServer
+from src.modules.mcp.models import McpServer
 from src.modules.mcp.resolve import resolve_for_session
 from src.modules.mcp.sealing import seal_secrets
 from src.modules.mcp.server_schemas import McpBindingCreate, McpServerCreate, McpServerUpdate
 from src.modules.mcp.service import McpService
-from src.modules.project.models import Project, ProjectMember
 
 MASTER = "a-master-key-for-the-tests-0123456789"
 service = McpService()
@@ -104,34 +103,18 @@ async def test_somebody_elses_own_server_never_arrives(db_session: AsyncSession,
     assert got.mcp_config == {}
 
 
-async def test_a_switched_off_binding_does_not_arrive_and_the_global_one_beneath_it_does(
-    db_session: AsyncSession, test_user: dict
-) -> None:
+async def test_an_explicit_personal_off_masks_the_global_binding(db_session: AsyncSession, test_user: dict) -> None:
     await service.create(_stdio(scope="global", command="global-cmd"), test_user["id"], True, db_session, MASTER)
     await service.create(_stdio(command="own-cmd", enabled=False), test_user["id"], False, db_session, MASTER)
 
     got = await resolve_for_session(db_session, test_user["id"], "claude-code", MASTER)
 
-    assert got.mcp_config["files"]["command"] == "global-cmd"
+    assert got.mcp_config == {}
 
 
 async def test_a_deleted_definition_does_not_arrive(db_session: AsyncSession, test_user: dict) -> None:
     made = await service.create(_stdio(), test_user["id"], False, db_session, MASTER)
     await service.remove(made.id, test_user["id"], False, db_session)
-
-    assert (await resolve_for_session(db_session, test_user["id"], "claude-code", MASTER)).mcp_config == {}
-
-
-async def test_a_project_binding_never_arrives(db_session: AsyncSession, test_user: dict) -> None:
-    project = Project(name="p-resolve", created_by=test_user["id"])
-    db_session.add(project)
-    await db_session.commit()
-    db_session.add(ProjectMember(project_id=project.id, user_id=test_user["id"], role="maintainer"))
-    server = McpServer(name="proj", created_by=test_user["id"], transport="stdio", config={"command": "x"})
-    db_session.add(server)
-    await db_session.commit()
-    db_session.add(McpBinding(mcp_server_id=server.id, scope="project", name="proj", project_id=project.id))
-    await db_session.commit()
 
     assert (await resolve_for_session(db_session, test_user["id"], "claude-code", MASTER)).mcp_config == {}
 

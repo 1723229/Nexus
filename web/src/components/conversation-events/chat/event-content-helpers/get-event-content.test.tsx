@@ -42,6 +42,7 @@ vi.mock("./get-observation-content", () => ({
 
 vi.mock("./get-acp-tool-call-content", () => ({
   getACPToolCallContent: mocks.getACPToolCallContent,
+  getACPToolResource: () => null,
   getACPToolCallTitleKey: mocks.getACPToolCallTitleKey,
   stripRedundantTitlePrefix: mocks.stripRedundantTitlePrefix,
 }));

@@ -24,7 +24,6 @@ interface ConversationPanelRowProps {
   showHoverMetadata: boolean;
   showLlmProfiles: boolean;
   showTagsMetadata: boolean;
-  agentProfileName: string | null | undefined;
   onClose?: () => void;
   handleDeleteProject: (id: string, title: string) => void;
   handleArchiveProject: (id: string, title: string) => void;
@@ -53,7 +52,6 @@ export const ConversationPanelRow = React.memo(function ConversationPanelRow({
   showHoverMetadata,
   showLlmProfiles,
   showTagsMetadata,
-  agentProfileName,
   onClose,
   handleDeleteProject,
   handleArchiveProject,
@@ -86,13 +84,7 @@ export const ConversationPanelRow = React.memo(function ConversationPanelRow({
             conversation.workspace?.working_dir
           }
           llmModel={conversation.llm_model}
-          agentKind={conversation.agent_kind}
-          acpServer={conversation.acp_server}
           createdAt={conversation.created_at}
-          agentProfileId={
-            conversation.launched_agent_profile?.agent_profile_id ?? null
-          }
-          agentProfileName={agentProfileName}
           tags={conversation.tags}
           isArchived={isArchived}
         />
@@ -145,9 +137,6 @@ export const ConversationPanelRow = React.memo(function ConversationPanelRow({
           isActive={isActive}
           llmModel={conversation.llm_model}
           showLlmProfiles={showLlmProfiles}
-          agentKind={conversation.agent_kind}
-          acpServer={conversation.acp_server}
-          acpModels={conversation.acp_available_models}
           tags={conversation.tags}
           showTags={showTagsMetadata}
           isArchived={isArchived}

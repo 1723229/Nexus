@@ -1,3 +1,6 @@
+import i18n from "#/i18n";
+import { I18nKey } from "#/i18n/declaration";
+
 const MAX_FILE_SIZE = 3 * 1024 * 1024; // 3MB maximum file size
 const MAX_TOTAL_SIZE = 3 * 1024 * 1024; // 3MB maximum total size for all files combined
 
@@ -59,6 +62,18 @@ export function validateFiles(
   newFiles: File[],
   existingFiles: File[] = [],
 ): FileValidationResult {
+  const names = new Set(existingFiles.map((file) => file.name));
+  for (const { name } of newFiles) {
+    if (names.has(name))
+      return {
+        isValid: false,
+        errorMessage: i18n.t(I18nKey.CHAT_INTERFACE$DUPLICATE_ATTACHMENT, {
+          name,
+        }),
+      };
+    names.add(name);
+  }
+
   // First check individual file sizes
   const individualValidation = validateIndividualFileSizes(newFiles);
   if (!individualValidation.isValid) {

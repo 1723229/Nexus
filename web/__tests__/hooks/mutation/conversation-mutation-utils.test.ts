@@ -7,7 +7,6 @@ import {
   patchConversationInCache,
   pauseConversation,
   resumeConversation,
-  updateConversationSecrets,
 } from "#/hooks/mutation/conversation-mutation-utils";
 import { ExecutionStatus } from "#/types/agent-server/core/base/common";
 
@@ -17,7 +16,6 @@ const mocks = vi.hoisted(() => ({
   getAgentServerClientOptions: vi.fn(),
   interruptConversation: vi.fn(),
   runConversation: vi.fn(),
-  updateSecrets: vi.fn(),
 }));
 
 vi.mock("@nexus/client/clients", () => ({
@@ -25,7 +23,6 @@ vi.mock("@nexus/client/clients", () => ({
     return {
       interruptConversation: mocks.interruptConversation,
       runConversation: mocks.runConversation,
-      updateSecrets: mocks.updateSecrets,
     };
   }),
 }));
@@ -160,30 +157,6 @@ describe("conversation runtime commands", () => {
     expectRuntimeClient(CONV_ID, conversation);
     expect(mocks.runConversation).toHaveBeenCalledOnce();
     expect(mocks.runConversation).toHaveBeenCalledWith(CONV_ID);
-  });
-
-  it("hands saved secrets to a local conversation as value-free lookups", async () => {
-    const conversation = prepareRuntimeConversation();
-    mocks.getActiveBackend.mockReturnValueOnce({ backend: { kind: "local" } });
-    mocks.updateSecrets.mockResolvedValueOnce({ success: true });
-
-    await expect(
-      updateConversationSecrets(CONV_ID, [
-        { name: "GITHUB_TOKEN", description: "Factory repo access" },
-      ]),
-    ).resolves.toBeUndefined();
-
-    expectRuntimeClient(CONV_ID, conversation);
-    expect(mocks.updateSecrets).toHaveBeenCalledOnce();
-    expect(mocks.updateSecrets).toHaveBeenCalledWith(CONV_ID, {
-      secrets: {
-        GITHUB_TOKEN: {
-          kind: "LookupSecret",
-          url: "/api/settings/secrets/GITHUB_TOKEN",
-          description: "Factory repo access",
-        },
-      },
-    });
   });
 });
 

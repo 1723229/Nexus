@@ -17,7 +17,6 @@ from ..gateway.access import authorize
 from ..gateway.keys import session_key
 from ..model.personal import memory_enabled, user_dir
 from ..model.sealing import unseal
-from ..project.models import Project
 from ..sandbox.driver import SandboxDriver, SandboxImageMissing
 from ..sandbox.launch import LaunchSpec
 from ..sandbox.models import InstanceState, SandboxInstance, SandboxProfile
@@ -31,7 +30,7 @@ from .exceptions import (
     SandboxImageUnavailableError,
     SandboxStartFailedError,
 )
-from .launch import keep_codex_plugins_off, launch_spec, project_memory_dir, session_dirs
+from .launch import keep_codex_plugins_off, launch_spec, session_dirs
 from .models import Conversation
 from .reservation import RESERVATION_LOCK, check_capacity
 
@@ -59,19 +58,13 @@ async def _wait_readable(client: httpx.AsyncClient, endpoint: str, key: str, cid
     raise EngineStatusError("event log did not become readable before the deadline")
 
 
-def has_memory_mount(row: Conversation, data_dir: str) -> bool:
-    snapshot = row.injected.get("sandbox")
-    if snapshot is not None:
-        return snapshot["memory"] is True
-    return memory_enabled(user_dir(data_dir, row.owner_id)) and session_dirs(data_dir, row.id).memory_mount.is_dir()
-
-
 async def _restore_spec(db: AsyncSession, row: Conversation, instance: SandboxInstance, config: Provisioning) -> LaunchSpec:
     dirs = session_dirs(config.data_dir, row.id)
     home = user_dir(config.data_dir, row.owner_id)
     snapshot = row.injected.get("sandbox")
     if snapshot is None:
         # Conversations created before launch settings were recorded.
+        memory = memory_enabled(home) and (dirs.memory_mount.is_dir() or (dirs.workspace / ".nexus" / "memory").is_dir())
         profile = await db.get(SandboxProfile, row.sandbox_profile_id) if row.sandbox_profile_id is not None else None
         cpu = profile.cpu_millicores if profile else None
         memory_mib = profile.memory_mib if profile else None
@@ -81,18 +74,18 @@ async def _restore_spec(db: AsyncSession, row: Conversation, instance: SandboxIn
         with_files = await db.scalars(select(SkillFile.version_id).where(SkillFile.version_id.in_(versions)).distinct())
         versions = sorted(set(with_files) | {v for v in versions if version_dir(config.data_dir, v).is_dir()})
     else:
+        memory = snapshot["memory"] is True
         cpu = snapshot["cpu_millicores"]
         memory_mib = snapshot["memory_mib"]
         pids = snapshot["pids_limit"]
         environment = json.loads(unseal(config.master_key, snapshot["environment"]))
         versions = snapshot["skill_versions"]
 
-    memory = has_memory_mount(row, config.data_dir)
-    project_memory = None
-    if memory and row.project_id is not None:
-        archived = await db.scalar(select(Project.is_deleted).where(Project.id == row.project_id))
-        if archived is False:
-            project_memory = project_memory_dir(config.data_dir, row.project_id)
+    memory_dir = home / "memory" if memory else None
+    if memory_dir is not None and not memory_dir.exists():
+        # Older project conversations only provisioned the project's shared directory.
+        memory_dir.mkdir(parents=True, exist_ok=True)
+        memory_dir.chmod(0o777)
     skill_dirs = tuple(version_dir(config.data_dir, v) for v in versions)
     required = [dirs.conversations / UUID(row.id).hex, dirs.persistence, dirs.home, dirs.workspace]
     if not instance.image_digest or not all(path.is_dir() for path in required):
@@ -105,8 +98,7 @@ async def _restore_spec(db: AsyncSession, row: Conversation, instance: SandboxIn
         dirs=dirs,
         master_key=config.master_key,
         key_generation=instance.key_generation,
-        memory=home / "memory" if memory and row.project_id is None else None,
-        project_memory=project_memory,
+        memory=memory_dir,
         skill_dirs=skill_dirs,
         cpu_millicores=capped(cpu, settings.SANDBOX_HOST_MAX_CPU_MILLICORES, LaunchSpec.cpu_millicores),
         memory_mib=capped(memory_mib, settings.SANDBOX_HOST_MAX_MEMORY_MIB, LaunchSpec.memory_mib),
@@ -166,16 +158,11 @@ async def ensure_runtime(
     config: Provisioning,
     client: httpx.AsyncClient,
     disconnected_generation: int | None = None,
+    scoped: bool = False,
 ) -> None:
     deadline = time.monotonic() + config.alive_timeout_seconds
     while time.monotonic() < deadline:
-        if await authorize(db, conversation_id, user_id, lock=True) is None:
-            raise ConversationNotFoundError()
-        row = await db.scalar(
-            select(Conversation)
-            .where(Conversation.id == conversation_id, Conversation.is_deleted.is_(False))
-            .execution_options(populate_existing=True)
-        )
+        row = await authorize(db, conversation_id, user_id, scoped=scoped, lock=True)
         if row is None:
             raise ConversationNotFoundError()
         instance = await db.scalar(

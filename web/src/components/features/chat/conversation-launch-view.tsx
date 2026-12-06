@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { Paperclip } from "lucide-react";
 import { ChatMessage } from "./chat-message";
 import { InteractiveChatBox } from "./interactive-chat-box";
 import { ConversationStartupProgress } from "./conversation-startup-progress";
@@ -53,7 +54,25 @@ export function ConversationLaunchView({ launchId }: { launchId: string }) {
         <ChatProgressContext.Provider value>
           <div className={CHAT_BODY_CLASS_NAME}>
             <div className={CHAT_SCROLL_CLASS_NAME}>
-              <ChatMessage type="user" message={launch.message} />
+              <ChatMessage type="user" message={launch.message}>
+                {launch.attachmentNames.length > 0 && (
+                  <ul className="flex max-w-full flex-wrap gap-2">
+                    {launch.attachmentNames.map((name) => (
+                      <li
+                        key={name}
+                        className="flex min-w-0 items-center gap-2 text-sm"
+                      >
+                        <Paperclip
+                          size={15}
+                          className="shrink-0 text-muted"
+                          aria-hidden
+                        />
+                        <span className="truncate">{name}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </ChatMessage>
               <ConversationStartupProgress
                 key={launch.id}
                 error={launch.error}
@@ -74,8 +93,8 @@ export function ConversationLaunchView({ launchId }: { launchId: string }) {
             <div className={CHAT_COMPOSER_CLASS_NAME}>
               <InteractiveChatBox
                 disabled
+                pending={!launch.error}
                 persistDraft={false}
-                hasStartedConversation
                 onSubmit={() => {}}
               />
             </div>

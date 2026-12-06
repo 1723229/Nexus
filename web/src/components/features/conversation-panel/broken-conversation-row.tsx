@@ -30,7 +30,7 @@ export function BrokenConversationRow({
           aria-hidden
         />
         <span className="min-w-0 flex-1 truncate text-sm group-open:break-words group-open:whitespace-normal">
-          {title}
+          {title || t(I18nKey.CONVERSATION$UNTITLED)}
         </span>
         <span
           className={cn(

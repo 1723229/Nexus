@@ -4,7 +4,6 @@ import { CONVERSATION_LAUNCH_PREFIX } from "#/stores/conversation-launch-store";
 import { useUserConversation } from "./use-user-conversation";
 import ConversationService from "#/api/conversation-service/conversation-service.api";
 import { isExecutionErrored } from "#/utils/status";
-import { isPlaceholderConversationTitle } from "#/utils/conversation-title";
 
 const STARTUP_TITLE_POLL_WINDOW_MS = 60_000;
 
@@ -32,7 +31,7 @@ export const useActiveConversation = () => {
       const awaitingTitle =
         !data?.title_generation &&
         data &&
-        isPlaceholderConversationTitle(data.title, data.id) &&
+        (!data.title?.trim() || !!data.fallback_title) &&
         !isExecutionErrored(data.execution_status) &&
         age >= 0 &&
         age < STARTUP_TITLE_POLL_WINDOW_MS;

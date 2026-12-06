@@ -28,15 +28,16 @@ The API reads the client address from the last `X-Forwarded-For` entry its trust
 lockout key on it, so with 0 every user would share the web container's address and its budget. If you put another
 proxy in front of the web port, set it to 2 and make that proxy append to `X-Forwarded-For` rather than replace it.
 
-## Upgrade from a release before project memory isolation
+## Upgrade to private conversations and verified model routes
 
-Revision `741b4daece25` retires project sandboxes that may still mount their creator's personal memory. Run this upgrade from `deploy/` during a maintenance window.
+Run the upgrade from `deploy/` during a maintenance window. The migration retires project sandboxes with shared mounts and converts saved platform endpoints into model providers awaiting verification.
 
 1. Put the external proxy in maintenance mode for both HTTP and WebSockets, drain in-flight requests, and close existing client connections. Pause any direct API clients on the host.
 2. With the existing `.env`, Compose project name, deployment label and network, run the updated `./script/stop.sh`. It stops the web service, scheduler, worker and API, then stops this deployment's running sandboxes before taking the stack down. Drain any additional API, worker or scheduler replicas using the same database. Keep ingress closed throughout the upgrade.
 3. Confirm no old application process or sandbox is still running. Use `docker compose ps --status running` and `docker ps --filter 'label=nexus.deployment=<existing SANDBOX_DEPLOYMENT>' --filter 'network=<existing SANDBOX_NETWORK>'` with the values from the stopped deployment. Back up `.env`, `data/` and any separately configured `NEXUS_DATA_DIR` while the stack is stopped. Retain these paths and the secret key for the new release.
 4. Start the updated checkout with `./script/start.sh --rebuild`. Compose runs the migration before starting the API, worker and scheduler. Check `docker compose ps -a` for a successful `migrate` exit, a healthy API, and running worker, scheduler and web services. `docker compose logs migrate` records the applied revision.
-5. While ingress is still closed, reopen an existing project conversation using a member account through the local web port. Verify its history is readable and inspect the restored sandbox's mounts with `docker inspect --format '{{json .Mounts}}' "$container_id"`, using its new container ID. When memory is enabled, verify that the project memory comes from `NEXUS_DATA_DIR/projects/<project_id>/memory` and that the mount list excludes the creator's `users/<id>/memory` directory. Restore external traffic after these checks pass.
+5. Sign in as an administrator, open Platform management from the avatar, validate a platform model and activate its route. Historical conversations created before routes were recorded retain their history. Start a new conversation to use the verified model. To roll back to the old model configuration, restore the pre-upgrade database and volume backup together.
+6. With two accounts in the same project, check that each sees only its own conversations. Open a new project-classified chat and inspect its sandbox mounts. If account memory is enabled, it uses `users/<owner_id>/memory`. Project selection only classifies the owner's chat. Restore external traffic after these checks pass.
 
 ## Manage Automations in chat
 
@@ -53,16 +54,14 @@ Set `VOICE_ASR_ENABLED=true` and `VOICE_ASR_BASE_URL` for transcription. Set `VO
 
 ## First administrator
 
-Nobody can sign up as an administrator, and a global model endpoint (the default every account without its own
-key uses) can only be written by one. With the stack running:
+Create the first administrator on the deployment host. This account manages the platform executor and default model route.
 
 ```bash
 ADMIN_NAME="Admin" ADMIN_EMAIL=admin@example.com ADMIN_USERNAME=admin ADMIN_PASSWORD='...' ./script/create-admin.sh
 ```
 
 The password has to meet the password policy. An account already registered with that email is never promoted.
-Then sign in and create the global model endpoint through `POST /api/model-endpoints` (agent kind, base URL,
-key, default model); accounts that save their own key and endpoint in the agent settings override it.
+Sign in and open **Platform management** from the avatar. In **Models**, add the platform provider, create its model route, run the native sandbox test and activate the verified route. In **Executors**, select the installed adapter and a compatible verified platform route. A member can configure and activate a personal model from **Personal settings → Models**, or explicitly switch back to the platform route.
 
 ## Account email
 

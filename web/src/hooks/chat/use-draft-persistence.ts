@@ -1,4 +1,8 @@
 import {
+  homePromptDraftKey,
+  useResourceChoices,
+} from "#/stores/resource-choices";
+import {
   useEffect,
   useLayoutEffect,
   useRef,
@@ -19,18 +23,12 @@ import {
 const DRAFT_SAVE_DEBOUNCE_MS = 500;
 
 /**
- * sessionStorage key used to persist the home-page prompt draft.
- * Cleared on successful conversation creation; survives navigation within the session.
- */
-export const HOME_PROMPT_DRAFT_KEY = "nexus:home-prompt-draft";
-
-/**
  * Hook for persisting draft messages.
  * Handles debounced saving on input, restoration on mount, and clearing on confirmed delivery.
  *
  * When `conversationId` is defined, the draft is persisted to localStorage
  * under the conversation's key. When `conversationId` is undefined (home page),
- * the draft is persisted to sessionStorage under `HOME_PROMPT_DRAFT_KEY` so it
+ * the draft is persisted to sessionStorage under the authenticated account’s key so it
  * survives navigation within the session but is discarded on tab close.
  *
  * Pass `persist: false` for a composer that owns no draft, such as the
@@ -48,6 +46,8 @@ export const useDraftPersistence = (
   const { state, setDraftMessage } = useConversationLocalStorageState(
     conversationId ?? "",
   );
+  const accountId = useResourceChoices.getState().accountId;
+  const homeKey = accountId == null ? null : homePromptDraftKey(accountId);
   const saveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Retain the owning input so cleanup can read it after React clears the ref,
   // including any programmatic clear performed by message submission.
@@ -137,7 +137,7 @@ export const useDraftPersistence = (
     if (!conversationId) {
       // Home page: restore from sessionStorage
       try {
-        const draft = sessionStorage.getItem(HOME_PROMPT_DRAFT_KEY);
+        const draft = homeKey ? sessionStorage.getItem(homeKey) : null;
         if (draft && getTextContent(element).trim() === "") {
           element.textContent = draft;
           const selection = window.getSelection();
@@ -170,7 +170,7 @@ export const useDraftPersistence = (
 
     hasRestoredRef.current = true;
     setIsRestored(true);
-  }, [chatInputRef, conversationId, persist]);
+  }, [chatInputRef, conversationId, persist, homeKey]);
 
   // Debounced save function - called from onInput handler
   const saveDraft = useCallback(() => {
@@ -187,14 +187,18 @@ export const useDraftPersistence = (
       // Home page: write to sessionStorage synchronously so there is no
       // debounce window in which navigation can discard the latest text.
       const element = chatInputRef.current;
-      if (element) {
+      if (
+        element &&
+        homeKey &&
+        useResourceChoices.getState().accountId === accountId
+      ) {
         const text = getTextContent(element).trim();
         lastHomeTextRef.current = text;
         try {
           if (text) {
-            sessionStorage.setItem(HOME_PROMPT_DRAFT_KEY, text);
+            sessionStorage.setItem(homeKey, text);
           } else {
-            sessionStorage.removeItem(HOME_PROMPT_DRAFT_KEY);
+            sessionStorage.removeItem(homeKey);
           }
         } catch {
           // sessionStorage not available
@@ -250,6 +254,8 @@ export const useDraftPersistence = (
     setDraftMessage,
     conversationId,
     persist,
+    homeKey,
+    accountId,
   ]);
 
   // Clear draft - called after message delivery is confirmed
@@ -267,14 +273,14 @@ export const useDraftPersistence = (
     if (!conversationId) {
       // Home page: clear sessionStorage
       try {
-        sessionStorage.removeItem(HOME_PROMPT_DRAFT_KEY);
+        if (homeKey) sessionStorage.removeItem(homeKey);
       } catch {
         // sessionStorage not available
       }
       return;
     }
     setDraftMessage(null);
-  }, [conversationId, setDraftMessage, persist]);
+  }, [conversationId, setDraftMessage, persist, homeKey]);
 
   useEffect(() => {
     if (!persist || !conversationId) return;
@@ -295,22 +301,27 @@ export const useDraftPersistence = (
   useLayoutEffect(
     () => () => {
       flushPendingDraft();
-      if (persist && !currentConversationIdRef.current) {
+      if (
+        persist &&
+        homeKey &&
+        useResourceChoices.getState().accountId === accountId &&
+        !currentConversationIdRef.current
+      ) {
         const text = lastHomeTextRef.current;
         try {
           if (text) {
-            if (sessionStorage.getItem(HOME_PROMPT_DRAFT_KEY) !== null) {
-              sessionStorage.setItem(HOME_PROMPT_DRAFT_KEY, text);
+            if (sessionStorage.getItem(homeKey) !== null) {
+              sessionStorage.setItem(homeKey, text);
             }
           } else {
-            sessionStorage.removeItem(HOME_PROMPT_DRAFT_KEY);
+            sessionStorage.removeItem(homeKey);
           }
         } catch {
           // sessionStorage not available
         }
       }
     },
-    [flushPendingDraft, persist],
+    [flushPendingDraft, persist, homeKey, accountId],
   );
 
   return {

@@ -42,6 +42,8 @@ class User(Base, TimestampMixin, SoftDeleteMixin, UserModelExtensions):
 
     is_superuser: Mapped[bool] = mapped_column(default=False)
 
+    must_change_password: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+
     token_version: Mapped[int] = mapped_column(default=0, server_default=text("0"))
 
     google_id: Mapped[str | None] = mapped_column(String(50), unique=True, index=True, default=None)

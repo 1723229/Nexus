@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
-import { test, expect, label, login } from "./fixtures";
+import { capturePlatformEvidence, test, expect, label, login } from "./fixtures";
 
 async function withConversation(
   page: Page,
@@ -17,7 +17,7 @@ async function withConversation(
   const api = `/api/conversations/${id}`;
   const created = await page.request.post("/api/conversations", {
     headers,
-    data: { conversation_id: id, tags: { acpserver: "claude-code" } },
+    data: { conversation_id: id },
     timeout: 120_000,
   });
   expect(created.status()).toBe(201);
@@ -84,7 +84,6 @@ test("sidebar layouts, sort orders, metadata and age filters", async ({
     }
     for (const name of [
       "toggle-show-archived",
-      "toggle-repo-branch-metadata",
       "toggle-llm-profiles",
       "toggle-tags-metadata",
       "toggle-hover-metadata",
@@ -118,29 +117,11 @@ test("sidebar layouts, sort orders, metadata and age filters", async ({
   });
 });
 
-test("Git actions and macros fill editable drafts without sending them", async ({
-  page,
-}) => {
+test("macros fill editable drafts without sending them", async ({ page }) => {
   await withConversation(page, async (cid) => {
     const input = page.getByTestId("chat-input");
     const url = `/api/conversations/${cid}/events/count`;
     const before = await (await page.request.get(url)).json();
-    for (const action of [
-      "commit",
-      "pull",
-      "push",
-      "create-pr",
-      "create-new-branch",
-    ]) {
-      await test.step(`preview Git ${action}`, async () => {
-        await input.fill("");
-        await page.getByTestId("conversation-git-actions-toggle").click();
-        await page
-          .getByTestId(`conversation-git-actions-${action}`)
-          .press("Enter");
-        await expect(input).toHaveText(/\S.{10,}/);
-      });
-    }
     for (const name of [
       "increase-test-coverage-button",
       "fix-readme-button",
@@ -254,7 +235,8 @@ test("command search, destinations, sidebar navigation and narrow-screen return"
     items.map((item) => (item as HTMLAnchorElement).pathname),
   );
   expect(paths).toContain("/projects");
-  expect(paths).toContain("/mcp");
+  expect(paths).toContain("/customize");
+  expect(paths).not.toContain("/mcp");
   await page.keyboard.press("Escape");
   for (const pathname of new Set(paths)) {
     await test.step(`command palette opens ${pathname}`, async () => {
@@ -265,15 +247,14 @@ test("command search, destinations, sidebar navigation and narrow-screen return"
         .click();
       await expect
         .poll(() => new URL(page.url()).pathname)
-        .toBe(pathname === "/settings" ? "/settings/llm" : pathname);
+        .toBe(pathname === "/settings" ? "/settings/account" : pathname);
     });
   }
   for (const name of [
     "sidebar-conversations-link",
-    "sidebar-skills-link",
+    "sidebar-extensions-link",
     "sidebar-automations-link",
     "sidebar-projects-link",
-    "settings-link",
   ]) {
     await test.step(`follow ${name}`, async () => {
       const link = id(name);
@@ -284,13 +265,12 @@ test("command search, destinations, sidebar navigation and narrow-screen return"
     });
   }
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const pathname of ["/skills", "/mcp"]) {
-    await page.goto(pathname);
-    await id("sidebar-mobile-back-button").click();
-    await expect(page).toHaveURL(/\/customize$/);
-    await page.locator("main").last().locator(`a[href="${pathname}"]`).click();
-    await expect.poll(() => new URL(page.url()).pathname).toBe(pathname);
-  }
+  await page.goto("/skills");
+  await expect(page).toHaveURL(/\/customize$/);
+  await id("extensions-tab-mcp").click();
+  await expect(page).toHaveURL(/\/mcp$/);
+  await id("extensions-tab-skills").click();
+  await expect(page).toHaveURL(/\/customize$/);
 });
 
 test("workspace files can be refreshed, previewed, downloaded and opened in a separate tab", async ({
@@ -345,6 +325,9 @@ test("workspace files can be refreshed, previewed, downloaded and opened in a se
       .getByRole("button");
     await button.click();
     await expect(button).toHaveText("Verified");
+    await capturePlatformEvidence(page, "real-workspace-html-preview", {
+      previewInteracted: true,
+    });
     const [file] = await Promise.all([
       page.waitForEvent("download"),
       id("files-tab-download").click(),
@@ -365,6 +348,10 @@ test("workspace files can be refreshed, previewed, downloaded and opened in a se
     }
     await tree.getByText("note.md", { exact: true }).click();
     await expect(id("file-content-viewer-markdown")).toContainText(note);
+    await capturePlatformEvidence(page, "real-workspace-markdown-preview", {
+      verifiedHtmlDownload: true,
+      verifiedIndependentPreview: true,
+    });
     await id("file-quick-row-tree-toggle").click();
     await expect(tree).not.toBeVisible();
     await id("file-quick-row-tree-toggle").click();
@@ -432,7 +419,7 @@ test("the assistant creates two workspace artifacts and its visible reply can be
     await page
       .getByTestId("chat-input")
       .fill(
-        `Create /workspace/summary.md and /workspace/preview.html using a file tool. Put ${token} in the visible text of both files. Reply with only the token.`,
+        `Create /workspace/summary.md and /workspace/preview.html using a file tool. Put ${token} in the visible text of both files. Then reply with exactly these three lines:\n${token}\n- [Summary](summary.md)\n- [Preview](preview.html)`,
       );
     await page.getByTestId("submit-button").click();
     const reply = page
@@ -442,6 +429,10 @@ test("the assistant creates two workspace artifacts and its visible reply can be
     await expect(reply.getByTestId("read-aloud")).toBeVisible({
       timeout: 120_000,
     });
+    await expect(reply.getByTestId("reply-workspace-file")).toHaveText([
+      "summary.md",
+      "preview.html",
+    ]);
     for (const file of ["summary.md", "preview.html"]) {
       const response = await page.request.get(
         `/api/conversations/${cid}/workspace/${file}`,
@@ -449,20 +440,19 @@ test("the assistant creates two workspace artifacts and its visible reply can be
       await expect(response).toBeOK();
       expect(await response.text()).toContain(token);
     }
-    const group = page.getByTestId("event-group-toggle").first();
-    const initial = await group.getAttribute("aria-label");
+    const group = page
+      .locator('[data-testid="event-group"][data-has-tools="true"]')
+      .getByTestId("event-group-toggle")
+      .last();
+    if ((await group.getAttribute("aria-expanded")) !== "true")
+      await group.click();
+    await expect(group).toHaveAttribute("aria-expanded", "true");
+    const details = page.locator(
+      `[id="${await group.getAttribute("aria-controls")}"]`,
+    );
+    await expect(details).toBeVisible();
     await group.click();
-    await expect(group).not.toHaveAttribute("aria-label", initial!);
-    const details = page.getByRole("button", {
-      name: /^(展开|展開|expand)$/i,
-    });
-    await expect(details.first()).toBeVisible();
-    const detailCount = await details.count();
-    for (let i = 0; i < detailCount; i++) await details.first().click();
-    await expect(
-      page.getByRole("button", { name: /^(收起|摺疊|collapse)$/i }).first(),
-    ).toBeVisible();
-    await group.click();
+    await expect(group).toHaveAttribute("aria-expanded", "false");
     await page
       .context()
       .grantPermissions(["clipboard-read", "clipboard-write"], {
@@ -473,6 +463,10 @@ test("the assistant creates two workspace artifacts and its visible reply can be
     await expect
       .poll(() => page.evaluate(() => navigator.clipboard.readText()))
       .toContain(token);
+    await capturePlatformEvidence(page, "real-agent-output-and-copy", {
+      files: ["summary.md", "preview.html"],
+      clipboardVerified: true,
+    });
     for (const format of ["markdown", "html"]) {
       for (const [toolDetails, timestamps] of [
         [false, false],

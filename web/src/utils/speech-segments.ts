@@ -25,7 +25,7 @@ function prose(node: Nodes): string {
   return node.children.map(prose).join(inline ? "" : "\n");
 }
 
-/** Keep sentences together, accounting for the JSON escapes and UTF-8 bytes sent upstream. */
+/** Synthesize the whole text unless it exceeds the provider's character or byte limit. */
 export function speechSegments(
   markdown: string,
   maxChars: number,
@@ -35,25 +35,46 @@ export function speechSegments(
   const text = prose(fromMarkdown(body)).trim();
   const segments: string[] = [];
   const encoder = new TextEncoder();
-  let buffer = "",
-    chars = 0,
-    bytes = 0;
-  const flush = () => {
-    if (buffer.trim()) segments.push(buffer.trim());
-    buffer = "";
-    chars = 0;
-    bytes = 0;
-  };
-  for (const ch of text) {
-    const size = encoder.encode(JSON.stringify(ch)).length - 2;
-    if (size > maxBytes || maxChars < 1)
-      throw new Error("Unsupported speech limit");
-    if (chars === Math.min(maxChars, 300) || bytes + size > maxBytes) flush();
-    buffer += ch;
-    bytes += size;
-    chars++;
-    if (/[。！？!?\n]/u.test(ch) || (ch === "." && chars > 40)) flush();
+  const chars = Array.from(text);
+  const sizes = chars.map(
+    (char) => encoder.encode(JSON.stringify(char)).length - 2,
+  );
+  for (let start = 0; start < chars.length;) {
+    let end = start;
+    let bytes = 0;
+    let sentence = start;
+    let word = start;
+    while (
+      end < chars.length &&
+      end - start < maxChars &&
+      bytes + sizes[end] <= maxBytes
+    ) {
+      const char = chars[end];
+      bytes += sizes[end++];
+      if (/\s/u.test(char)) word = end - 1;
+      if (
+        /[。！？!?\n]/u.test(char) ||
+        (char === "." && /\s/u.test(chars[end] ?? ""))
+      ) {
+        sentence = end;
+      }
+    }
+    if (end === start) throw new Error("Unsupported speech limit");
+    // Prefer a natural break only when this request would exceed the limit.
+    // An oversized token still has a code-point boundary to make progress.
+    const wordBoundary = /\s/u.test(chars[end] ?? "") ? end : word;
+    const cut =
+      end === chars.length
+        ? end
+        : sentence > start
+          ? sentence
+          : wordBoundary > start
+            ? wordBoundary
+            : end;
+    const segment = chars.slice(start, cut).join("").trim();
+    if (segment) segments.push(segment);
+    start = cut;
+    while (start < chars.length && /\s/u.test(chars[start])) start += 1;
   }
-  flush();
   return segments;
 }

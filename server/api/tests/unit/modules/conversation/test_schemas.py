@@ -6,10 +6,8 @@ import pytest
 from pydantic import ValidationError
 
 from src.modules.conversation.schemas import (
-    ACP_AGENT_KIND,
     TAG_VALUE_MAX_LENGTH,
     TITLE_MAX_LENGTH,
-    AgentRead,
     ConversationPage,
     ConversationRead,
     ConversationUpdate,
@@ -46,13 +44,13 @@ def test_a_field_cannot_be_set_to_null(field: str):
         ConversationUpdate.model_validate({field: None})
 
 
-@pytest.mark.parametrize("key", ["Pinned", "pinned-flag", "pinned_flag", "pin ned", "", "é", "a.b"])
+@pytest.mark.parametrize("key", ["Pinned", "pinned-flag", "pinned_flag", "pin ned", "", "é", "a.b", "acpserver", "executor"])
 def test_a_tag_key_is_lowercase_letters_and_digits_only(key: str):
     with pytest.raises(ValidationError):
         ConversationUpdate.model_validate({"tags": {key: "true"}})
 
 
-@pytest.mark.parametrize("key", ["pinned", "acpserver", "selectedbranch", "a1", "0"])
+@pytest.mark.parametrize("key", ["pinned", "selectedbranch", "a1", "0"])
 def test_the_keys_the_frontend_writes_are_accepted(key: str):
     assert ConversationUpdate.model_validate({"tags": {key: "v"}}).tags == {key: "v"}
 
@@ -73,18 +71,17 @@ def test_text_no_column_can_hold_is_refused():
         ConversationUpdate.model_validate({"title": "a\x00b"})
 
 
-def test_a_list_item_names_an_acp_agent_so_the_frontend_shows_the_adapter():
+def test_a_list_item_contains_only_public_chat_metadata():
     item = ConversationRead(
         id="0e851eab-6fe3-4f89-8f87-0e2df18cd102",
         created_at=datetime(2026, 12, 3, tzinfo=UTC),
         execution_status="idle",
         can_write=True,
         can_move=True,
-        agent=AgentRead(acp_server="claude-code", acp_model=None),
     )
     dumped = item.model_dump(mode="json")
 
-    assert dumped["agent"] == {"kind": ACP_AGENT_KIND, "acp_server": "claude-code", "acp_model": None}
+    assert "agent" not in dumped
     assert dumped["workspace"] == {"working_dir": "/workspace"}
     assert dumped["tags"] == {}
     assert dumped["title"] is None

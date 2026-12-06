@@ -37,12 +37,6 @@ class McpInvalidChangeError(ValidationError):
     public_detail = "That change does not fit this kind of MCP server."
 
 
-class McpProjectScopeDeferredError(ValidationError):
-    """The project scope is not offered yet."""
-
-    public_detail = "MCP servers cannot be put in force for a project yet; use the global or your own scope."
-
-
 class ScopedCredentialCannotWriteMcpError(PermissionDeniedError):
     """A credential narrowed to a scope may read MCP servers but not define or change them."""
 
@@ -53,12 +47,6 @@ class McpSecretsUnreadableError(ValidationError):
     """The sealed values of a server do not open under this deployment's key."""
 
     public_detail = "The stored secret values of this MCP server can no longer be read; set them again."
-
-
-class McpNotTestableError(ValidationError):
-    """A server that cannot be tested from the API."""
-
-    public_detail = "Only a remote MCP server can be tested here; a command server runs in a sandbox."
 
 
 class GlobalMcpAdminOnlyError(PermissionDeniedError):

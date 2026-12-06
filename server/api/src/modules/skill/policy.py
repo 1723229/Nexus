@@ -3,7 +3,6 @@
 from .exceptions import (
     GlobalSkillAdminOnlyError,
     NotAllowedToChangeSkillError,
-    ProjectScopeNotOpenError,
     ScopedCredentialRefusedError,
 )
 
@@ -22,11 +21,8 @@ def require_binding_write(scope: str, is_superuser: bool) -> None:
     """Raise unless the caller may put a skill in force, or take it out, in this scope.
 
     Raises:
-        ProjectScopeNotOpenError: The scope is a project; those are not open yet.
         GlobalSkillAdminOnlyError: The scope is global and the caller is not an administrator.
     """
-    if scope == "project":
-        raise ProjectScopeNotOpenError()
     if scope == "global" and not is_superuser:
         raise GlobalSkillAdminOnlyError()
 

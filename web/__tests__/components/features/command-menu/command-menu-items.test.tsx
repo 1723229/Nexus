@@ -23,13 +23,14 @@ describe("the command menu", () => {
   it("offers every place of the app once", () => {
     expect(createItems().map((item) => item.id)).toEqual([
       "new-chat",
-      "skills",
+      "extensions",
       "automations",
       "projects",
-      "mcp",
       "settings",
       "llm-settings",
       "agent-context-settings",
+      "/settings/account",
+      "/settings/appearance",
       "toggle-sidebar",
     ]);
   });
@@ -51,8 +52,8 @@ describe("the command menu administrator pages", () => {
   it("leaves the platform pages out for an ordinary account", () => {
     const routes = createItems().map((item) => item.to);
 
-    expect(routes).not.toContain("/settings/admin-models");
-    expect(routes).not.toContain("/settings/admin-sandbox");
+    expect(routes).not.toContain("/manage/models");
+    expect(routes).not.toContain("/manage/sandbox");
   });
 
   it("offers an entry for every administrator page of the settings nav", () => {

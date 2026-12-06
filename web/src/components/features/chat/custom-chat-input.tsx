@@ -1,3 +1,4 @@
+import styles from "#/components/features/chat/composer.module.css";
 import React, { useEffect, useRef } from "react";
 import { useChatInputLogic } from "#/hooks/chat/use-chat-input-logic";
 import { useFileHandling } from "#/hooks/chat/use-file-handling";
@@ -11,11 +12,13 @@ import { ChatInputContainer } from "./components/chat-input-container";
 import { HiddenFileInput } from "./components/hidden-file-input";
 import { useConversationStore } from "#/stores/conversation-store";
 import { cn } from "#/utils/utils";
+import { ChatResources } from "#/components/features/skills/chat-resources";
 
 export interface CustomChatInputProps {
+  home?: boolean;
+  pending?: boolean;
   disabled?: boolean;
   isNewConversationPending?: boolean;
-  hasStartedConversation?: boolean;
   showButton?: boolean;
   /** Overrides the input's default placeholder text. */
   placeholder?: string;
@@ -36,9 +39,10 @@ export interface CustomChatInputProps {
 }
 
 export function CustomChatInput({
+  home = false,
+  pending = false,
   disabled = false,
   isNewConversationPending = false,
-  hasStartedConversation,
   showButton = true,
   placeholder,
   persistDraft = true,
@@ -57,6 +61,8 @@ export function CustomChatInput({
     setSubmittedMessage,
     images,
     files,
+    loadingFiles,
+    loadingImages,
   } = useConversationStore();
 
   // Note: we intentionally do NOT disable the input when the conversation is
@@ -94,8 +100,12 @@ export function CustomChatInput({
   const syncCanSubmit = React.useCallback(() => {
     const text = chatInputRef.current?.innerText ?? "";
     const hasAttachments = images.length > 0 || files.length > 0;
-    setCanSubmit(text.trim().length > 0 || hasAttachments);
-  }, [chatInputRef, images, files]);
+    setCanSubmit(
+      !loadingFiles.length &&
+        !loadingImages.length &&
+        (text.trim().length > 0 || hasAttachments),
+    );
+  }, [chatInputRef, images, files, loadingFiles.length, loadingImages.length]);
 
   const {
     fileInputRef,
@@ -137,7 +147,7 @@ export function CustomChatInput({
       chatInputRef as React.RefObject<HTMLDivElement | null>,
       smartResize,
       increaseHeightForEmptyContent,
-      checkIsContentEmpty,
+      () => checkIsContentEmpty() && !images.length && !files.length,
       onFocus,
       onBlur,
     );
@@ -174,7 +184,10 @@ export function CustomChatInput({
   );
   useEffect(() => {
     syncCanSubmit();
-  }, [syncCanSubmit, images.length, files.length]);
+  }, [syncCanSubmit, messageToSend]);
+  useEffect(() => {
+    if (messageToSend?.target === "home") saveDraft();
+  }, [messageToSend, saveDraft]);
   return (
     <div className={cn("w-full", className)}>
       {/* Hidden file input */}
@@ -184,7 +197,7 @@ export function CustomChatInput({
       />
 
       {/* Container with grip */}
-      <div className="relative w-full">
+      <div className={styles.frame}>
         <ChatInputGrip
           canResize={canResize}
           handleGripMouseDown={handleGripMouseDown}
@@ -192,11 +205,12 @@ export function CustomChatInput({
         />
 
         <ChatInputContainer
+          pending={pending}
+          leading={home && <ChatResources inputRef={chatInputRef} />}
           chatContainerRef={chatContainerRef}
           isDragOver={isDragOver}
           disabled={isDisabled}
           canSubmit={canSubmit}
-          hasStartedConversation={hasStartedConversation}
           isNewConversationPending={isNewConversationPending}
           showButton={showButton}
           buttonClassName={buttonClassName}
@@ -216,6 +230,8 @@ export function CustomChatInput({
           }}
           onPaste={handlePaste}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229)
+              return;
             if (handleSlashKeyDown(e)) return;
             if (handleMentionKeyDown(e)) return;
             handleKeyDown(e, isDisabled, handleSubmitAndSync);

@@ -184,6 +184,7 @@ describe("conversation confirmation controls", () => {
     expect(screen.queryByTestId("risk-alert")).not.toBeInTheDocument();
     expect(addSubmittedEventIdMock).toHaveBeenCalledWith("latest-action");
     expect(respondToConfirmationMock).toHaveBeenCalledWith({
+      eventId: "latest-action",
       conversationId: "conv-1",
       conversationUrl: "https://runtime.example.com",
       sessionApiKey: "session-key",
@@ -208,6 +209,7 @@ describe("conversation confirmation controls", () => {
     fireEvent.click(screen.getByTestId("action-confirm-button"));
     expect(addSubmittedEventIdMock).toHaveBeenCalledWith("risky-action");
     expect(respondToConfirmationMock).toHaveBeenCalledWith({
+      eventId: "risky-action",
       conversationId: "conv-1",
       conversationUrl: "",
       sessionApiKey: null,
@@ -265,6 +267,7 @@ describe("conversation confirmation controls", () => {
 
     expect(addSubmittedEventIdMock).toHaveBeenCalledWith("latest-action");
     expect(respondToConfirmationMock).toHaveBeenCalledWith({
+      eventId: "latest-action",
       conversationId: "conv-2",
       conversationUrl: "https://latest-runtime.example.com",
       sessionApiKey: "latest-session-key",
@@ -363,12 +366,10 @@ describe("conversation confirmation controls", () => {
       // The shortcut is its own element, not part of the label text, so the
       // label stays whole on narrow layouts that drop the hint.
       const confirm = within(screen.getByTestId("action-confirm-button"));
-      expect(
-        confirm.getByText("CHAT_INTERFACE$INPUT_CONTINUE_MESSAGE"),
-      ).toBeInTheDocument();
+      expect(confirm.getByText("ACTION$CONFIRM")).toBeInTheDocument();
       expect(confirm.getByText(continueHint)).toBeInTheDocument();
       const reject = within(screen.getByTestId("action-reject-button"));
-      expect(reject.getByText("BUTTON$CANCEL")).toBeInTheDocument();
+      expect(reject.getByText("ACTION$REJECT")).toBeInTheDocument();
       expect(reject.getByText(cancelHint)).toBeInTheDocument();
     },
   );

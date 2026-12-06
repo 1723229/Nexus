@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { expect, login, test } from "./fixtures";
+import { capturePlatformEvidence, expect, login, selectPlatformExecutor, test } from "./fixtures";
 
 for (const provider of ["codex", "claude-code"] as const) {
   test(`${provider}: chat can find, create and pause tasks shown on Automations`, async ({ page }) => {
     const { csrfToken } = await login(page, "chatuser");
+    await selectPlatformExecutor(page, provider);
     const headers = { "X-CSRF-Token": csrfToken };
     const cid = randomUUID();
     const existingTask = `QA-check-${randomUUID().slice(0, 8)}`;
@@ -26,7 +27,7 @@ for (const provider of ["codex", "claude-code"] as const) {
       await expect(tasks.getByText(existingTask, { exact: true })).toBeVisible();
 
       const create = await page.request.post("/api/conversations", {
-        headers, timeout: 120_000, data: { conversation_id: cid, tags: { acpserver: provider } },
+        headers, timeout: 120_000, data: { conversation_id: cid },
       });
       expect(create.status()).toBe(201);
       conversationCreated = true;
@@ -48,6 +49,8 @@ for (const provider of ["codex", "claude-code"] as const) {
       expect((await jobs()).find(item => item.id === job!.id)?.enabled).toBe(false);
       await tasks.reload();
       await expect(tasks.getByTestId(`schedule-toggle-${job!.id}`)).toHaveAttribute("aria-checked", "false");
+      await capturePlatformEvidence(page, `${provider}-chat-schedule-reply`, { conversationId: cid });
+      await capturePlatformEvidence(tasks, `${provider}-chat-schedule-paused`, { conversationId: cid, jobId: job!.id });
     } finally {
       if (conversationCreated) await expect(await page.request.delete(`/api/conversations/${cid}`, { headers })).toBeOK();
       for (const job of await jobs()) {

@@ -41,7 +41,7 @@ export function ConversationConfirmationButtons() {
 
   const handleConfirmation = useCallback(
     (accept: boolean) => {
-      if (!awaitingAction || !conversation) {
+      if (!awaitingAction || !conversation || hasSubmitted) {
         return;
       }
 
@@ -52,13 +52,20 @@ export function ConversationConfirmationButtons() {
 
       // Call the agent-server API endpoint
       respondToConfirmation({
+        eventId: awaitingAction.id,
         conversationId: conversation.id,
         conversationUrl: conversation.conversation_url || "",
         sessionApiKey: conversation.session_api_key,
         accept,
       });
     },
-    [awaitingAction, conversation, addSubmittedEventId, respondToConfirmation],
+    [
+      awaitingAction,
+      conversation,
+      hasSubmitted,
+      addSubmittedEventId,
+      respondToConfirmation,
+    ],
   );
 
   // Handle keyboard shortcuts

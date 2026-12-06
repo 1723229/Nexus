@@ -215,6 +215,8 @@ PRESETS: dict[str, tuple[str, ...]] = {
 
 COPY_EXCLUDES = (
     ".git",
+    ".agents",
+    ".claude",
     ".venv",
     ".env",
     "agent",

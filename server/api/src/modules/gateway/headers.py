@@ -26,7 +26,7 @@ HOP_BY_HOP = frozenset(
     }
 )
 
-CREDENTIALS = frozenset({"authorization", "cookie", SESSION_KEY_HEADER})
+CREDENTIALS = frozenset({"authorization", "cookie", "x-api-key", "x-csrf-token", "x-expose-secrets", SESSION_KEY_HEADER})
 """What a caller proves who they are with; none of it goes on to the engine."""
 
 HOST = "host"

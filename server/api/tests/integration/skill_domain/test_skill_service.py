@@ -14,7 +14,6 @@ from src.modules.skill.exceptions import (
     NoDraftError,
     NotAllowedToChangeSkillError,
     NotRollbackableError,
-    ProjectScopeNotOpenError,
     ScopedCredentialRefusedError,
     SkillBindingNotFoundError,
     SkillFileNotFoundError,
@@ -407,8 +406,6 @@ def test_project_scope_is_refused_by_the_request_schema_and_by_the_policy() -> N
         SkillCreate(name="x", content="y", scope="project")
     with pytest.raises(ValidationError):
         SkillBindingCreate(scope="project")
-    with pytest.raises(ProjectScopeNotOpenError):
-        policy.require_binding_write("project", True)
 
 
 def test_a_scoped_credential_is_refused_for_writes() -> None:

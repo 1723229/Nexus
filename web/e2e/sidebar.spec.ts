@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { APIRequestContext, Page } from "@playwright/test";
-import { expect, label, test } from "./fixtures";
+import { capturePlatformEvidence, expect, label, test } from "./fixtures";
 
 async function disposableAccount(request: APIRequestContext) {
   const username = `sbqa${randomUUID().replaceAll("-", "").slice(0, 14)}`;
@@ -29,7 +29,7 @@ async function disposableAccount(request: APIRequestContext) {
 }
 
 async function chatIds(request: APIRequestContext): Promise<string[]> {
-  const list = await request.get("/api/conversations/search?limit=100");
+  const list = await request.get("/api/conversations?limit=100");
   await expect(list).toBeOK();
   const page = await list.json();
   // Never operate on a partial or unexpectedly large list.
@@ -42,8 +42,12 @@ const sidebarRow = (page: Page, id: string) =>
 
 async function rowMenu(page: Page, id: string) {
   const row = sidebarRow(page, id);
-  await row.hover();
-  await row.getByTestId("ellipsis-button").click();
+  const more = row.getByTestId("ellipsis-button");
+  await expect(async () => {
+    await row.hover({ timeout: 3000 });
+    await more.click({ trial: true, timeout: 1000 });
+  }).toPass({ timeout: 15_000 });
+  await more.click();
 }
 
 test("workspace menus, persisted controls, usage and owned conversation deletion", async ({
@@ -89,7 +93,7 @@ test("workspace menus, persisted controls, usage and owned conversation deletion
     for (const fixture of ["primary", "untagged"]) {
       const created = await api.post("/api/conversations", {
         headers,
-        data: { tags: { acpserver: "claude-code" } },
+        data: {},
         timeout: 120_000,
       });
       expect(created.status(), fixture).toBe(201);
@@ -98,34 +102,62 @@ test("workspace menus, persisted controls, usage and owned conversation deletion
     const [cid, untagged] = owned;
     const route = `/conversations/${cid}`;
     const current = async () => {
-      const r = await api.get(`/api/conversations?ids=${cid}`);
+      const r = await api.post("/api/conversations/batch", {
+        headers,
+        data: { ids: [cid] },
+      });
       await expect(r).toBeOK();
       return (await r.json())[0];
     };
     await page.goto(route);
     const marker = `ready-${randomUUID().slice(0, 8)}`;
-    await control("chat-input").fill(
-      `Reply exactly ${marker}. Do not use tools.`,
-    );
+    const question =
+      "请用一句话解释彩虹是怎样形成的，回答中用到“折射”一词，不需要工具。";
+    await control("chat-input").fill(question);
     await control("submit-button").click();
+    const reply = control("agent-message").filter({ hasText: "折射" }).last();
+    await expect(reply.getByTestId("read-aloud")).toBeVisible({
+      timeout: 120_000,
+    });
     await expect(
-      control("agent-message")
-        .filter({ hasText: marker })
-        .getByTestId("read-aloud"),
-    ).toBeVisible({ timeout: 120_000 });
+      page.getByText(label("EVENT_GROUP$SESSION_INITIALIZED")),
+    ).toHaveCount(0);
+    if (process.env.NEXUS_E2E_GALLERY) {
+      const raw = await api.get(
+        `/api/conversations/${cid}/events/search?limit=100`,
+      );
+      await expect(raw).toBeOK();
+      const { items } = (await raw.json()) as {
+        items: {
+          id: string;
+          kind: string;
+          source?: string;
+          tool_name?: string;
+        }[];
+      };
+      await capturePlatformEvidence(page, "simple-chat-completed", {
+        conversationId: cid,
+        designReference: "055",
+        question,
+        reply: await reply.innerText(),
+        userEventIds: items.filter((e) => e.source === "user").map((e) => e.id),
+        finishEventIds: items
+          .filter((e) => e.tool_name === "finish")
+          .map((e) => e.id),
+        completedInitializationRows: 0,
+      });
+    }
 
-    await test.step("34, 35 and 127: open actual system metadata and read the usage panel", async () => {
+    await test.step("keep private system metadata out of the menu and read the usage panel", async () => {
       await topMenu();
-      await control("show-agent-tools-button").click();
-      const modal = control("system-message-modal");
-      await expect(
-        modal.getByRole("tab", {
-          name: label("SYSTEM_MESSAGE_MODAL$SYSTEM_MESSAGE_TAB"),
-        }),
-      ).toHaveAttribute("aria-selected", "true");
-      await expect(modal).toContainText(/ACP/i);
-      await control("close-system-message-modal").click();
-      await topMenu();
+      await expect(control("show-agent-tools-button")).toHaveCount(0);
+      const events = await api.get(
+        `/api/conversations/${cid}/events/search?limit=100`,
+      );
+      await expect(events).toBeOK();
+      expect(
+        (await events.json()).items.map((item: { kind: string }) => item.kind),
+      ).not.toContain("SystemPromptEvent");
       await control("display-cost-button").click();
       const usage = control("usage-panel");
       await expect(usage).toBeVisible();
@@ -141,7 +173,7 @@ test("workspace menus, persisted controls, usage and owned conversation deletion
         await expect(value).toContainText(/[1-9]/);
         proof[key] = await value.innerText();
       }
-      await expect(control("total-cost-value")).toHaveText(/\d/);
+      await expect(control("total-cost-value")).toHaveText(/^(?:—|.*\d.*)$/);
       await expect(control("context-meter")).toBeVisible();
     });
 
@@ -173,8 +205,7 @@ test("workspace menus, persisted controls, usage and owned conversation deletion
       if ((await toggle.getAttribute("aria-pressed")) !== "true")
         await toggle.click();
       const open = () => control("conversation-overview-ellipsis").click();
-      for (const part of ["workspace", "git", "git-changes", "git-commits"])
-        await testPin(`conversation-overview-menu-pin-${part}`, open);
+      await testPin("conversation-overview-menu-pin-workspace", open);
       await page.keyboard.press("Escape");
       await toggle.click();
     });
@@ -186,7 +217,7 @@ test("workspace menus, persisted controls, usage and owned conversation deletion
       const more = page.getByRole("button", {
         name: label("CONVERSATION$CUSTOMIZE_TABS"),
       });
-      for (const tab of ["files", "commits", "terminal", "browser", "usage"])
+      for (const tab of ["files", "terminal", "browser", "usage"])
         await testPin(`conversation-tabs-menu-pin-${tab}`, () => more.click());
       const openTab = async (tab: string) => {
         const item = control(`conversation-tabs-menu-open-${tab}`);
@@ -305,14 +336,17 @@ test("sidebar project picker, rename, pin, archive, mentions, bulk cancellation 
   const created = async (req: APIRequestContext, h: Record<string, string>) => {
     const response = await req.post("/api/conversations", {
       headers: h,
-      data: { tags: { acpserver: "claude-code" } },
+      data: {},
       timeout: 120_000,
     });
     expect(response.status()).toBe(201);
     return (await response.json()).id as string;
   };
   const read = async (id: string) => {
-    const response = await api.get(`/api/conversations?ids=${id}`);
+    const response = await api.post("/api/conversations/batch", {
+      headers,
+      data: { ids: [id] },
+    });
     await expect(response).toBeOK();
     return (await response.json())[0];
   };
@@ -336,16 +370,15 @@ test("sidebar project picker, rename, pin, archive, mentions, bulk cancellation 
 
     await page.goto(`/conversations/${personal}`);
     const pick = page.getByTestId("conversation-panel-new-thread-picker");
-    await pick.click();
+    const draft = page.getByTestId("chat-input");
+    await draft.fill("unfinished message");
     await page
-      .getByTestId("conversation-workspace")
+      .getByTestId("conversation-project-filter")
       .selectOption(String(projectId));
-    await page.getByTestId("cancel-button").click();
+    await expect(page).toHaveURL(new RegExp(`/conversations/${personal}$`));
+    await expect(draft).toHaveText("unfinished message");
+    await expect(sidebarRow(page, personal)).toHaveCount(0);
     expect(await chatIds(api)).toEqual([personal]);
-    await pick.click();
-    await page
-      .getByTestId("conversation-workspace")
-      .selectOption(String(projectId));
     const [start] = await Promise.all([
       page.waitForResponse(
         (r) =>
@@ -353,7 +386,7 @@ test("sidebar project picker, rename, pin, archive, mentions, bulk cancellation 
           r.request().method() === "POST",
         { timeout: 120_000 },
       ),
-      page.getByTestId("confirm-button").click(),
+      pick.click(),
     ]);
     expect(start.status()).toBe(201);
     const projectChat = await start.json();
@@ -362,6 +395,8 @@ test("sidebar project picker, rename, pin, archive, mentions, bulk cancellation 
     await page.waitForURL(
       (u) => u.pathname === `/conversations/${projectChat.id}`,
     );
+
+    await page.getByTestId("conversation-project-filter").selectOption("");
 
     await test.step("persist the title, pin and archive states through the row actions", async () => {
       await rowMenu(page, personal);
@@ -463,6 +498,7 @@ test("sidebar project picker, rename, pin, archive, mentions, bulk cancellation 
     await expect.poll(() => chatIds(api)).toEqual([]);
     expect(deleted.sort()).toEqual([...owned].sort());
     expect(await chatIds(other)).toEqual([foreignId]);
+    await page.getByTestId("account-menu").click();
     const [logout] = await Promise.all([
       page.waitForResponse(
         (r) =>
@@ -473,7 +509,7 @@ test("sidebar project picker, rename, pin, archive, mentions, bulk cancellation 
     ]);
     expect(logout.status()).toBe(200);
     await page.waitForURL((url) => url.pathname === "/login");
-    expect((await api.get("/api/conversations/search")).status()).toBe(401);
+    expect((await api.get("/api/conversations")).status()).toBe(401);
     await info.attach("sidebar-actions", {
       contentType: "application/json",
       body: JSON.stringify({

@@ -9,22 +9,25 @@ import {
   MessageEditedMark,
   useMessageEdit,
 } from "../../../features/chat/message-edits";
-import { getEventContent } from "../event-content-helpers/get-event-content";
+import { splitInlineThink } from "../event-thought-helpers";
 import { CriticResultDisplay } from "./critic-result-display";
 
 interface FinishEventMessageProps {
   event: ActionEvent<FinishAction>;
+  replyText?: string;
+  replyPartial?: boolean;
 }
 
-export function FinishEventMessage({ event }: FinishEventMessageProps) {
+export function FinishEventMessage({
+  event,
+  replyText,
+  replyPartial,
+}: FinishEventMessageProps) {
   const reactions = useMessageReactions(event.id, "agent");
   const editedText = useMessageEdit(event.id);
-  const eventContent = getEventContent(event);
-  const message =
-    editedText ??
-    (typeof eventContent.details === "string"
-      ? eventContent.details
-      : String(eventContent.details));
+  const { message } = splitInlineThink(
+    editedText ?? event.action.message.trim(),
+  );
 
   return (
     <>
@@ -32,7 +35,11 @@ export function FinishEventMessage({ event }: FinishEventMessageProps) {
         type="agent"
         message={message}
         timestamp={event.timestamp}
-        readAloudId={event.id}
+        reply={
+          replyText
+            ? { id: event.id, text: replyText, partial: replyPartial }
+            : undefined
+        }
       >
         {editedText !== undefined && <MessageEditedMark />}
         {reactions.visible && <MessageReactions state={reactions} />}

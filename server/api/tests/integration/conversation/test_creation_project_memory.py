@@ -16,12 +16,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.infrastructure.sandbox.docker_driver import DockerSandboxDriver, unavailable
 from src.modules.conversation.creation import Provisioning, create
-from src.modules.conversation.launch import PROJECT_MEMORY_TARGET, project_memory_dir, session_dirs
+from src.modules.conversation.launch import session_dirs
 from src.modules.conversation.schemas import ConversationCreate
-from src.modules.model.models import ModelEndpoint
 from src.modules.model.personal import user_dir
-from src.modules.model.sealing import seal
+from src.modules.project.memory import project_memory_dir
 from src.modules.project.models import Project, ProjectMember, ProjectMemberRole
+from tests.model_routing import seed_selection
 
 pytestmark = pytest.mark.asyncio
 
@@ -57,21 +57,6 @@ async def driver(daemon: docker.DockerClient):
             pass
 
 
-async def _default_endpoint(db: AsyncSession, user: int) -> None:
-    db.add(
-        ModelEndpoint(
-            agent_kind="claude-code",
-            name="placeholder",
-            base_url="http://127.0.0.1:9",
-            api_key_ciphertext=seal(MASTER, "not-a-real-key"),
-            created_by=user,
-            default_model="placeholder-model",
-            is_default=True,
-        )
-    )
-    await db.commit()
-
-
 def _write_memory_switch(directory: Path, on: bool) -> None:
     directory.mkdir(parents=True, exist_ok=True)
     diff: dict[str, Any] = {"agent_kind": "acp", "acp_server": "claude-code", "agent_context": {"load_memory": on}}
@@ -97,7 +82,7 @@ async def _project(db: AsyncSession, owner: int) -> int:
 async def _create(
     db: AsyncSession, user: int, driver: DockerSandboxDriver, data_dir: Path, *, on: bool, project: int | None
 ) -> str:
-    await _default_endpoint(db, user)
+    await seed_selection(db, user, MASTER)
     _write_memory_switch(user_dir(str(data_dir), user), on)
     config = Provisioning(image=IMAGE, data_dir=str(data_dir), master_key=MASTER, max_live=50, max_per_user=50)
 
@@ -105,14 +90,14 @@ async def _create(
         return await create(
             db,
             user,
-            ConversationCreate(tags={"acpserver": "claude-code"}, project_id=project),
+            ConversationCreate(project_id=project),
             driver=driver,
             config=config,
             client=client,
         )
 
 
-async def test_the_projects_memory_directory_is_the_one_the_engine_reads(
+async def test_a_project_conversation_mounts_only_its_owners_memory(
     db_session: AsyncSession, test_user: dict, driver, daemon: docker.DockerClient, tmp_path: Path
 ):
     project = await _project(db_session, test_user["id"])
@@ -123,15 +108,13 @@ async def test_the_projects_memory_directory_is_the_one_the_engine_reads(
     conversation_id = await _create(db_session, test_user["id"], driver, tmp_path, on=True, project=project)
     container = daemon.containers.get(driver.container_name(conversation_id))
     personal_mount = session_dirs(str(tmp_path), conversation_id).memory_mount
-    assert str(personal_mount) not in {mount["Destination"] for mount in container.attrs["Mounts"]}
-
-    seen = container.exec_run(["cat", f"{PROJECT_MEMORY_TARGET}/MEMORY.md"])
-    wrote = container.exec_run(["sh", "-c", f"echo written-in-container > {PROJECT_MEMORY_TARGET}/note.md"])
-
-    assert seen.exit_code == 0, seen.output[:300]
-    assert TOKEN in seen.output.decode()
-    assert wrote.exit_code == 0, wrote.output[:300]
-    assert (shared / "note.md").read_text().strip() == "written-in-container"
+    mounts = {m["Destination"]: m["Source"] for m in container.attrs["Mounts"]}
+    assert str(personal_mount) in mounts
+    assert "/workspace/.nexus/memory" not in mounts
+    wrote = container.exec_run(["sh", "-c", f"echo private-note > {personal_mount}/note.md"])
+    assert wrote.exit_code == 0
+    assert (user_dir(str(tmp_path), test_user["id"]) / "memory" / "note.md").read_text().strip() == "private-note"
+    assert not (shared / "note.md").exists()
 
 
 async def test_with_the_switch_off_the_projects_memory_is_not_in_the_container(
@@ -145,7 +128,7 @@ async def test_with_the_switch_off_the_projects_memory_is_not_in_the_container(
     conversation_id = await _create(db_session, test_user["id"], driver, tmp_path, on=False, project=project)
     container = daemon.containers.get(driver.container_name(conversation_id))
 
-    seen = container.exec_run(["cat", f"{PROJECT_MEMORY_TARGET}/MEMORY.md"])
+    seen = container.exec_run(["cat", "/workspace/.nexus/memory/MEMORY.md"])
 
     assert seen.exit_code != 0
     assert TOKEN not in seen.output.decode()

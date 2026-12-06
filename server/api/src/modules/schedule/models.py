@@ -47,7 +47,6 @@ class ScheduleJob(Base, TimestampMixin, SoftDeleteMixin):
     project_id: Mapped[int | None] = mapped_column(ForeignKey("project.id", ondelete="RESTRICT"), default=None, index=True)
     sandbox_profile_id: Mapped[int | None] = mapped_column(ForeignKey("sandbox_profile.id"), default=None)
     timezone: Mapped[str] = mapped_column(String(64), default="UTC")
-    agent_kind: Mapped[str] = mapped_column(String(20), default="claude-code")
     trigger_type: Mapped[str] = mapped_column(String(20), default="cron")
     overlap_policy: Mapped[str] = mapped_column(String(20), default=OverlapPolicy.SKIP.value)
     enabled: Mapped[bool] = mapped_column(default=True)
@@ -62,7 +61,6 @@ class ScheduleJob(Base, TimestampMixin, SoftDeleteMixin):
         Index("uq_schedule_job_owner_name", "owner_id", "name", unique=True, postgresql_where=text("is_deleted = false")),
         CheckConstraint("trigger_type IN ('cron')", name="trigger_type"),
         CheckConstraint("overlap_policy IN ('skip', 'allow')", name="overlap_policy"),
-        CheckConstraint("agent_kind IN ('claude-code', 'codex')", name="agent_kind"),
     )
 
     def __repr__(self) -> str:

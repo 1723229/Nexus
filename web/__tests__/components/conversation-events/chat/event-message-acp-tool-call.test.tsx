@@ -49,11 +49,9 @@ describe("EventMessage - ACPToolCallEvent dispatch", () => {
       />,
     );
 
-    // The test-utils i18n instance doesn't load the real translation bundle,
-    // so createTitleFromKey falls back to the key literal. Assert on the
-    // key — the integration case (rendered string) is covered by a Storybook
-    // story + manual verification listed in the PR description.
-    expect(screen.getByText("ACTION_MESSAGE$ACP_RUN")).toBeInTheDocument();
+    // This fixture's i18n instance exposes keys instead of translated text.
+    expect(screen.getByText("OBSERVATION_MESSAGE$RUN")).toBeInTheDocument();
+    expect(screen.getByText("COMMON$FINISHED")).toBeVisible();
   });
 
   it("shows the command event's recorded timestamp on hover", async () => {

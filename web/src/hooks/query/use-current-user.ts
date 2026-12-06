@@ -15,6 +15,7 @@ export function useCurrentUser() {
     retry: (count, error) =>
       !(error instanceof HttpError && error.status === 401) && count < 1,
     staleTime: 1000 * 60 * 5,
+    refetchOnWindowFocus: "always",
     meta: { disableToast: true },
   });
 }

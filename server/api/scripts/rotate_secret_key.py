@@ -43,8 +43,8 @@ async def main() -> int:
         await close_database()
 
     print(
-        f"Moved {report.endpoints} model endpoints, {report.mcp_servers} MCP servers and {report.secrets} sealed values "
-        f"in {report.files} files to the new key."
+        f"Moved {report.providers} model providers, {report.mcp_servers} MCP credential envelopes "
+        f"and {report.secrets} sealed values in {report.files} files to the new key."
     )
     if report.unreadable:
         print(f"Left {len(report.unreadable)} values the old key could not open.", file=sys.stderr)

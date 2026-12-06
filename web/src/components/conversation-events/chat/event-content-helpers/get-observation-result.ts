@@ -1,5 +1,9 @@
-import { ObservationEvent } from "#/types/agent-server/core";
+import { AgentEvent, ObservationEvent } from "#/types/agent-server/core";
 import { ACPToolCallEvent } from "#/types/agent-server/core/events/acp-tool-call-event";
+import {
+  isACPToolCallEvent,
+  isObservationEvent,
+} from "#/types/agent-server/type-guards";
 
 export type ObservationResultStatus = "success" | "error" | "timeout";
 
@@ -68,4 +72,12 @@ export const getObservationResult = (
     default:
       return "success";
   }
+};
+
+export const getToolEventResult = (
+  event: AgentEvent,
+): ObservationResultStatus | undefined => {
+  if (isACPToolCallEvent(event)) return getACPToolCallResult(event);
+  if (isObservationEvent(event)) return getObservationResult(event);
+  return undefined;
 };

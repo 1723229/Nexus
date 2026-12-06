@@ -1,10 +1,18 @@
 import React from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Navigate, Outlet, useLocation } from "react-router";
 import { useTranslation } from "react-i18next";
 import { I18nKey } from "#/i18n/declaration";
-import { useCurrentUser } from "#/hooks/query/use-current-user";
-import { LoadingSpinner } from "#/components/shared/loading-spinner";
+import {
+  CURRENT_USER_QUERY_KEY,
+  useCurrentUser,
+} from "#/hooks/query/use-current-user";
+import { MatrixLoader } from "#/components/shared/MatrixLoader";
 import { BrandButton } from "#/components/features/settings/brand-button";
+import {
+  bindHomeComposerAccount,
+  useResourceChoices,
+} from "#/stores/resource-choices";
 
 export const LOGIN_PATH = "/login";
 const PUBLIC_PATHS = new Set([
@@ -28,7 +36,7 @@ function CenteredSpinner() {
       data-testid="auth-checking"
       className="flex min-h-screen items-center justify-center bg-canvas-base"
     >
-      <LoadingSpinner size="large" />
+      <MatrixLoader />
     </main>
   );
 }
@@ -41,6 +49,20 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   const { t } = useTranslation("nexus");
   const location = useLocation();
   const user = useCurrentUser();
+  const cache = useQueryClient();
+  const owner = useResourceChoices((state) => state.accountId);
+  const accountId =
+    user.data === undefined ? undefined : (user.data?.id ?? null);
+  React.useLayoutEffect(() => {
+    if (accountId === undefined) return;
+    const previous = useResourceChoices.getState().accountId;
+    if (previous != null && previous !== accountId) {
+      cache.removeQueries({
+        predicate: (query) => query.queryKey[0] !== CURRENT_USER_QUERY_KEY[0],
+      });
+    }
+    bindHomeComposerAccount(accountId);
+  }, [accountId, cache]);
 
   if (PUBLIC_PATHS.has(location.pathname.replace(/\/$/, ""))) return <Outlet />;
   if (user.isPending) return <CenteredSpinner />;
@@ -73,5 +95,6 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     );
   }
 
-  return <>{children}</>;
+  if (owner !== accountId) return <CenteredSpinner />;
+  return <React.Fragment key={accountId}>{children}</React.Fragment>;
 }

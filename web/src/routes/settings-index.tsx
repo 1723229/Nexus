@@ -1,4 +1,4 @@
-import { Navigate } from "react-router";
+import { Navigate, useLocation } from "react-router";
 import {
   SETTINGS_COMPACT_MAX_WIDTH,
   useBreakpoint,
@@ -7,6 +7,7 @@ import { useSettingsNavItems } from "#/hooks/use-settings-nav-items";
 import { SettingsMobileHub } from "#/components/features/settings/settings-mobile-hub";
 
 export default function SettingsIndex() {
+  const manage = useLocation().pathname.startsWith("/manage");
   const isMobile = useBreakpoint(SETTINGS_COMPACT_MAX_WIDTH);
   const navigationItems = useSettingsNavItems();
 
@@ -14,5 +15,7 @@ export default function SettingsIndex() {
     return <SettingsMobileHub navigationItems={navigationItems} />;
   }
 
-  return <Navigate to="/settings/llm" replace />;
+  return (
+    <Navigate to={manage ? "/manage/executors" : "/settings/account"} replace />
+  );
 }

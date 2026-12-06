@@ -1,11 +1,4 @@
-"""The gateway's routes: a signed-in member reaches one conversation's engine, and nothing else.
-
-Mounted at the app root, since the engine's own paths are what the frontend already speaks. A
-request is matched against the allowlist first, then the caller is looked up for that
-conversation, then read-only callers are held to reads, and only then is a lease taken on the
-running container and the request signed with that conversation's own key. Whatever the caller
-may not see answers 404, the same as an id that was never used.
-"""
+"""Forward requests to a single sandbox after checking the conversation owner."""
 
 import uuid
 from collections.abc import AsyncIterator
@@ -16,7 +9,7 @@ from urllib.parse import quote
 import httpx
 from crudauth import Principal
 from fastapi import APIRouter, Depends, Request, WebSocket
-from starlette.responses import Response
+from starlette.responses import JSONResponse, Response
 
 from ...infrastructure.auth.deps import CurrentPrincipalDep
 from ...infrastructure.auth.scope import carries_a_scope
@@ -24,16 +17,18 @@ from ...infrastructure.auth.setup import auth
 from ...infrastructure.composition import Lifecycle
 from ...infrastructure.config.settings import settings
 from ...infrastructure.database.session import local_session
+from ..conversation.engine_status import EngineStatusError, engine_info
 from ..conversation.recovery import ensure_runtime
 from ..conversation.runtime import get_driver, provisioning
+from ..conversation.status_sync import kept_metrics
 from ..model.rotation import verify_secret_key
-from .access import OWNER, Access, authorize
+from ..model.routing import pin_available
+from .access import authorize
 from .allowlist import match, match_socket
 from .bridge import bridge
 from .instance import Target, acquire, active_state, hold_lease
 from .keys import session_key
 from .proxy import SandboxNotConnected, forward, new_client
-from .viewer import http_allowed
 
 NOT_FOUND_CLOSE = 4004
 UNAUTHENTICATED_CLOSE = 4001
@@ -79,15 +74,19 @@ def _not_found() -> Response:
     return Response(status_code=404, content=b'{"detail":"Not Found"}', media_type="application/json")
 
 
-async def _lease(conversation_id: str, principal: Principal, method: str) -> tuple[Access, Target | None] | Response:
-    """Authorize and acquire the matching runtime generation before a move can change the workspace."""
+async def _lease(conversation_id: str, principal: Principal, *, starts_work: bool = False) -> Target | None | Response:
+    """Check the owner and lease the current runtime generation in the same transaction."""
     async with local_session() as db:
         access = await authorize(db, conversation_id, principal.user_id, scoped=carries_a_scope(principal), lock=True)
         if access is None:
             return _not_found()
-        if not http_allowed(method, access.can_write):
-            return Response(status_code=403, content=b'{"detail":"Read-only access."}', media_type="application/json")
-        return access, await acquire(db, conversation_id, hold=True)
+        if starts_work and not await pin_available(db, conversation_id):
+            return Response(
+                status_code=409,
+                content=b'{"detail":"A pinned credential is unavailable. Start a new conversation."}',
+                media_type="application/json",
+            )
+        return await acquire(db, conversation_id, hold=True)
 
 
 async def _unavailable(conversation_id: str) -> Response:
@@ -126,6 +125,15 @@ async def gateway_http(
         await lifetime.enter_async_context(hold_lease(conversation_id, target))
         key = session_key(settings.SECRET_KEY, conversation_id, target.key_generation)
         path = request.url.path
+        if request.method == "GET" and path == f"/api/conversations/{matched.conversation_id}":
+            try:
+                info = await engine_info(get_client(), target.endpoint, key, conversation_id)
+            except EngineStatusError:
+                return Response(status_code=502, content=b"The conversation's sandbox did not answer.")
+            if info is None:
+                return _not_found()
+            fields = ("id", "title", "created_at", "updated_at", "execution_status", "max_budget_per_run")
+            return JSONResponse({**{name: info[name] for name in fields if name in info}, "metrics": kept_metrics(info)})
         if "/workspace/" in path:
             # Preserve literal percent signs in filenames across the second HTTP hop.
             response = await forward(request, target.endpoint, quote(path, safe="/"), key, get_client())
@@ -139,10 +147,10 @@ async def gateway_http(
             return response
         return await forward(request, target.endpoint, path, key, get_client())
 
-    lease = await _lease(conversation_id, principal, request.method)
+    lease = await _lease(conversation_id, principal, starts_work=matched.mutates)
     if isinstance(lease, Response):
         return lease
-    _, target = lease
+    target = lease
     if target is not None:
         answer = await send(target)
         if not matched.wakes_runtime or not isinstance(answer, SandboxNotConnected):
@@ -160,11 +168,12 @@ async def gateway_http(
             config=provisioning(),
             client=get_client(),
             disconnected_generation=target.key_generation if target is not None else None,
+            scoped=carries_a_scope(principal),
         )
-    lease = await _lease(conversation_id, principal, request.method)
+    lease = await _lease(conversation_id, principal, starts_work=matched.mutates)
     if isinstance(lease, Response):
         return lease
-    _, target = lease
+    target = lease
     if target is None:
         return await _unavailable(conversation_id)
 
@@ -206,12 +215,12 @@ async def gateway_socket(websocket: WebSocket) -> None:
         return
 
     conversation_id = canonical(raw)
-    lease = await _lease(conversation_id, principal, "GET")
+    lease = await _lease(conversation_id, principal)
     if isinstance(lease, Response):
         await websocket.close(code=NOT_FOUND_CLOSE)
         return
 
-    access, target = lease
+    target = lease
     if target is None:
         await websocket.close(code=1013, reason="sandbox_unavailable")
         return
@@ -219,9 +228,18 @@ async def gateway_socket(websocket: WebSocket) -> None:
     key = session_key(settings.SECRET_KEY, conversation_id, target.key_generation)
 
     async def still_authorized() -> bool:
+        sid = principal.metadata.get("session_id")
+        if sid:
+            # The idle watch must never extend the caller's session on its own.
+            if not await auth.sessions.validate_session(sid, update_activity=False):
+                return False
         async with local_session() as db:
-            held = await authorize(db, conversation_id, principal.user_id, scoped=carries_a_scope(principal))
-        return held is not None and held.role == access.role
+            if not sid:
+                transport = next((t for t in auth.transports if t.name == principal.transport), None)
+                live_grant = getattr(transport, "socket_grant_active", None)
+                if live_grant is None or not await live_grant(principal, db):
+                    return False
+            return await pin_available(db, conversation_id)
 
     async with hold_lease(conversation_id, target):
         await bridge(
@@ -229,8 +247,7 @@ async def gateway_socket(websocket: WebSocket) -> None:
             target.endpoint,
             conversation_id,
             key,
-            access.can_write,
+            True,
             _after_seq(websocket),
-            # A move stops the personal runtime before publishing its new project.
-            still_authorized=still_authorized if access.role != OWNER else None,
+            still_authorized=still_authorized,
         )
