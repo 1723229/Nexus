@@ -6,10 +6,14 @@ the conversion logic in ``fn_call_converter`` so that the large data literals
 don't clutter the algorithmic code.
 """
 
-import sys
-from typing import Final
+from __future__ import annotations
 
-from litellm import ChatCompletionToolParam
+import sys
+from typing import TYPE_CHECKING, Final
+
+
+if TYPE_CHECKING:
+    from litellm import ChatCompletionToolParam
 
 
 # Tool name constants used to map tool definitions to example keys

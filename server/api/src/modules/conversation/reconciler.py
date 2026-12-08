@@ -25,13 +25,14 @@ import logging
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select, update
+from sqlalchemy import case, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..sandbox.driver import SandboxDriver
-from ..sandbox.models import ACTIVE_STATES, InstanceState, SandboxInstance
+from ..sandbox.events import record
+from ..sandbox.models import ACTIVE_STATES, EventKind, InstanceState, SandboxInstance
+from .lifecycle import finish_stop
 from .models import Conversation, ExecutionStatus
-from .reaper import finish_stop
 
 logger = logging.getLogger(__name__)
 
@@ -62,35 +63,36 @@ async def _has_active_instance(db: AsyncSession, conversation_id: str) -> bool:
     return found.first() is not None
 
 
-async def _mark_vanished(db: AsyncSession, conversation_ids: list[str], instance_ids: list[int]) -> None:
+async def _mark_vanished(db: AsyncSession, conversation_ids: list[str], instance_ids: list[int]) -> list[str]:
     now = datetime.now(UTC)
     # Match ensure/delete lock order, then retire only the observed incarnation.
     await db.execute(
         select(Conversation.id).where(Conversation.id.in_(conversation_ids)).order_by(Conversation.id).with_for_update()
     )
-    removed = await db.scalars(
+    retired = await db.execute(
         update(SandboxInstance)
         .where(
             SandboxInstance.id.in_(instance_ids),
-            SandboxInstance.state == InstanceState.RUNNING.value,
+            SandboxInstance.state.in_((InstanceState.RUNNING.value, InstanceState.STOPPING.value)),
         )
-        .values(state=InstanceState.REMOVED.value, removed_at=now, key_generation=SandboxInstance.key_generation + 1)
-        .returning(SandboxInstance.conversation_id)
-    )
-    stopped = await db.scalars(
-        update(SandboxInstance)
-        .where(
-            SandboxInstance.id.in_(instance_ids),
-            SandboxInstance.state == InstanceState.STOPPING.value,
+        .values(
+            state=InstanceState.REMOVED.value,
+            removed_at=now,
+            key_generation=SandboxInstance.key_generation
+            + case((SandboxInstance.state == InstanceState.RUNNING.value, 1), else_=0),
         )
-        .values(state=InstanceState.REMOVED.value, removed_at=now)
-        .returning(SandboxInstance.conversation_id)
+        .returning(SandboxInstance.id, SandboxInstance.conversation_id)
     )
+    changed = []
+    for instance_id, conversation_id in retired:
+        changed.append(conversation_id)
+        record(db, EventKind.RECONCILE_REMOVED, conversation_id=conversation_id, instance_id=instance_id, reason="vanished")
     await db.execute(
         update(Conversation)
-        .where(Conversation.id.in_([*removed, *stopped]), Conversation.execution_status.in_(BUSY))
+        .where(Conversation.id.in_(changed), Conversation.execution_status.in_(BUSY))
         .values(execution_status=ExecutionStatus.IDLE.value, updated_at=now)
     )
+    return sorted(changed)
 
 
 async def reconcile(db: AsyncSession, *, driver: SandboxDriver) -> Report | None:
@@ -117,12 +119,14 @@ async def reconcile(db: AsyncSession, *, driver: SandboxDriver) -> Report | None
         if row.state in (InstanceState.RUNNING.value, InstanceState.STOPPING.value) and conversation_id not in present
     )
     if report.vanished:
-        await _mark_vanished(db, report.vanished, [active[c].id for c in report.vanished])
+        report.vanished = await _mark_vanished(db, report.vanished, [active[c].id for c in report.vanished])
     await db.commit()
 
     for conversation_id in sorted(c for c, row in active.items() if row.state == InstanceState.STOPPING.value and c in present):
         try:
-            if await finish_stop(db, conversation_id, active[conversation_id].key_generation, driver):
+            if await finish_stop(
+                db, conversation_id, active[conversation_id].key_generation, driver, event=EventKind.RECONCILE_REMOVED
+            ):
                 report.retried.append(conversation_id)
         except Exception:
             await db.rollback()
@@ -140,12 +144,16 @@ async def reconcile(db: AsyncSession, *, driver: SandboxDriver) -> Report | None
             continue
 
         try:
+            if conversation_id not in await driver.conversations():
+                await db.rollback()
+                continue
             await driver.stop(conversation_id)
         except Exception:
             await db.rollback()
             logger.exception("could not stop the orphan container of conversation %s", conversation_id)
             report.failed.append(conversation_id)
             continue
+        record(db, EventKind.RECONCILE_ORPHAN_STOPPED, conversation_id=conversation_id)
         await db.commit()
         report.orphans.append(conversation_id)
 
@@ -166,6 +174,15 @@ async def reconcile(db: AsyncSession, *, driver: SandboxDriver) -> Report | None
             .where(SandboxInstance.id.in_([row.id for row in expired]))
             .values(state=InstanceState.STOPPING.value, key_generation=SandboxInstance.key_generation + 1)
         )
+        for row in expired:
+            record(
+                db,
+                EventKind.START_FAILED,
+                conversation_id=row.conversation_id,
+                instance_id=row.id,
+                operation="create" if row.image_digest is None else "restore",
+                reason="startup_expired",
+            )
         # A first launch never committed conversation state. In contrast, a failed restore must keep the original.
         first_starts = [row.conversation_id for row in expired if row.image_digest is None]
         if first_starts:

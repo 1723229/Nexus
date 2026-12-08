@@ -22,6 +22,7 @@ import contextlib
 import functools
 import inspect
 import json
+import logging
 import os
 import re
 import shutil
@@ -52,6 +53,8 @@ from acp.schema import (
     AgentThoughtChunk,
     AllowedOutcome,
     AvailableCommandsUpdate,
+    ClientCapabilities,
+    ClientSessionCapabilities,
     ConnectMcpResponse,
     CreateElicitationResponse,
     CreateTerminalResponse,
@@ -66,12 +69,14 @@ from acp.schema import (
     McpServerStdio,
     NewSessionRequest,
     NewSessionResponse,
+    NoticeCapabilities,
     PermissionOption,
     Plan,
     PromptResponse,
     ReadTextFileResponse,
     ReleaseTerminalResponse,
     RequestPermissionResponse,
+    SessionUpdateNotice,
     SseMcpServer,
     TerminalOutputResponse,
     TextContentBlock,
@@ -134,6 +139,8 @@ from nexus.sdk.event import (
 )
 from nexus.sdk.event.conversation_error import ConversationErrorEvent
 from nexus.sdk.llm import LLM, ImageContent, Message, MessageToolCall, TextContent
+from nexus.sdk.llm._litellm import litellm
+from nexus.sdk.llm.llm import ACP_SENTINEL_USAGE_ID
 from nexus.sdk.logger import get_logger
 from nexus.sdk.mcp.config import MCPOAuthAuthCredential, MCPServer
 from nexus.sdk.observability.laminar import maybe_init_laminar, observe
@@ -286,14 +293,6 @@ class _PromptDrainResult(NamedTuple):
     completed: bool
     response: PromptResponse | None
     error: BaseException | None
-
-
-# Stable identifier stamped onto the sentinel LLM so downstream code
-# (e.g. title_utils) can detect "this LLM cannot be called" without
-# relying on the model name — which we overwrite with the real model
-# once ``acp_model`` is known, so logs and serialized state show the
-# actual model rather than "acp-managed".
-ACP_SENTINEL_USAGE_ID = "acp-managed"
 
 
 def _make_dummy_llm() -> LLM:
@@ -1081,9 +1080,7 @@ def _estimate_cost_from_tokens(
     Returns 0.0 if pricing is unavailable for the model.
     """
     try:
-        import litellm
-
-        cost_map = litellm.model_cost
+        cost_map = litellm().model_cost
         info = cost_map.get(model, {})
         input_cost = info.get("input_cost_per_token", 0) or 0
         output_cost = info.get("output_cost_per_token", 0) or 0
@@ -1611,6 +1608,22 @@ class _NexusACPBridge:
         # keeps a steadily-working agent alive (unthrottled, unlike the
         # heartbeat in ``_maybe_signal_activity``).
         self._last_activity_monotonic = time.monotonic()
+
+        if isinstance(update, SessionUpdateNotice):
+            # ACP notices are operational diagnostics, outside the transcript.
+            level = {"warning": logging.WARNING, "error": logging.ERROR}.get(
+                update.severity, logging.INFO
+            )
+            text = " — ".join(filter(None, (update.title, update.description)))
+            logger.log(
+                level,
+                "ACP notice: %s",
+                maybe_truncate(
+                    self._mask_value(redact_text_secrets(text)),
+                    truncate_after=_ACP_SUBPROCESS_LOG_LINE_CHARS,
+                ),
+            )
+            return
 
         # Route fork session updates to the fork accumulator. ask_agent() joins
         # and returns this text to the caller (a UI/network sink), so mask it
@@ -3291,6 +3304,11 @@ class ACPAgent(AgentBase):
         if provider is not None and provider.key == "claude-code":
             # Claude Code gates its structured task tools on the model name.
             env.setdefault("CLAUDE_CODE_ENABLE_TODO_TOOLS", "true")
+            if self.acp_model and self.acp_effort:
+                # Discover capabilities for the pinned model during session/load.
+                # The model in a gateway's transcript can have a different ID.
+                model, _ = provider.split_model_effort(self.acp_model)
+                env["ANTHROPIC_MODEL"] = model
         task_server_name = "nexus-workbench-tasks"
         task_state_dir = Path(state.persistence_dir) if state.persistence_dir else None
         conversations_root = os.getenv("NEXUS_CONVERSATIONS_PATH")
@@ -3452,7 +3470,12 @@ class ACPAgent(AgentBase):
             self._stderr_log_task = stderr_log_task
 
             # Initialize the protocol and discover server identity
-            init_response = await conn.initialize(protocol_version=1)
+            init_response = await conn.initialize(
+                protocol_version=1,
+                client_capabilities=ClientCapabilities(
+                    session=ClientSessionCapabilities(notices=NoticeCapabilities()),
+                ),
+            )
             agent_name = ""
             agent_version = ""
             if init_response.agent_info is not None:
@@ -3616,19 +3639,35 @@ class ACPAgent(AgentBase):
                         working_dir,
                     )
                 except ACPRequestError as e:
-                    # ``data`` is folded into the message: clients that only
-                    # show ``str(exc)`` would otherwise lose the real cause.
-                    # Providers often echo the id, which must not leak.
-                    provider_error = _acp_error_detail(e).replace(
-                        prior_session_id, _fingerprint_session_id(prior_session_id)
+                    error = normalize_acp_error(e)
+                    # Claude Code can hand out an id at warm-up before it has
+                    # a transcript that session/load can read.
+                    unstarted_claude_session = (
+                        provider is not None
+                        and provider.key == "claude-code"
+                        and self.acp_resume_session_id is None
+                        and error.code == ACPRequestError.resource_not_found().code
+                        and isinstance(error.data, dict)
+                        and error.data.get("sessionId") == prior_session_id
+                        and not any(
+                            isinstance(event, ConversationStateUpdateEvent)
+                            and event.key == "execution_status"
+                            and event.value == ConversationExecutionStatus.RUNNING
+                            for event in state.events
+                        )
                     )
-                    raise ACPRequestError(
-                        e.code,
-                        "Could not resume the existing ACP session, so the agent "
-                        "would not see the earlier conversation. No new session "
-                        "was started. Fix the provider error and try again, or "
-                        "start a new conversation. Provider error: " + provider_error,
-                    ) from e
+                    if not unstarted_claude_session:
+                        provider_error = _acp_error_detail(e).replace(
+                            prior_session_id, _fingerprint_session_id(prior_session_id)
+                        )
+                        raise ACPRequestError(
+                            e.code,
+                            "Could not resume the existing ACP session, so the agent "
+                            "would not see the earlier conversation. No new session "
+                            "was started. Fix the provider error and try again, or "
+                            "start a new conversation. Provider error: " + provider_error,
+                        ) from e
+                    logger.info("Opening a fresh Claude Code session after warm-up")
 
             # Track whether ``acp_model`` was actually pushed to the server so
             # ``current_model_id`` below can stay honest: a caller override that

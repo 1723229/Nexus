@@ -4,7 +4,7 @@ import asyncio
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import delete, select, text, update
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from src.modules.conversation.launch import session_dirs
@@ -19,7 +19,7 @@ from src.modules.project.policy import lock_projects
 from src.modules.project.schemas import ProjectCreate
 from src.modules.project.service import ProjectService
 from src.modules.sandbox.models import SandboxInstance
-from tests.model_routing import seed_selection
+from tests.model_routing import seed_selection, selection_identity
 
 pytestmark = pytest.mark.asyncio
 
@@ -53,7 +53,7 @@ async def test_project_deletion_serializes_with_new_references(
     async def attach(db):
         if operation == "reserve":
             request = ConversationCreate(project_id=pid)
-            await reserve(db, owner, request, max_live=8, max_per_user=8, selection=selection)
+            await reserve(db, owner, request, max_live=8, max_per_user=8, identity=selection_identity(selection))
         else:
             await ConversationService().update(cid, owner, ConversationUpdate(project_id=pid), db)
 
@@ -81,16 +81,19 @@ async def test_project_deletion_serializes_with_new_references(
 
 async def test_creator_retains_history_after_leaving_project(db_session, test_user, test_user_2):
     owner, colleague = test_user["id"], test_user_2["id"]
-    pid, cid = await fixture_rows(db_session, owner, colleague, attached=True)
-    await db_session.execute(delete(ProjectMember).where(ProjectMember.project_id == pid, ProjectMember.user_id == owner))
+    pid, _ = await fixture_rows(db_session, colleague, owner)
+    cid = str(uuid4())
+    db_session.add(Conversation(id=cid, owner_id=owner, project_id=pid))
     await db_session.commit()
+    await ProjectService().remove_member(pid, colleague, owner, db_session)
     service = ConversationService()
     authorized = await authorize(db_session, cid, owner)
     assert authorized is not None and authorized.owner_id == owner
     assert await authorize(db_session, cid, colleague) is None
     [visible] = await service.batch_get([UUID(cid)], owner, db_session)
     assert visible and visible.can_write and visible.can_move
-    assert [item.id for item in (await service.list_page(owner, db_session, project_id=pid)).items] == [cid]
+    assert (await service.list_page(owner, db_session, project_id=pid)).items == []
+    assert [item.id for item in (await service.list_page(owner, db_session, project_id="none")).items] == [cid]
     assert await service.batch_get([UUID(cid)], colleague, db_session) == [None]
     assert (await service.update(cid, owner, ConversationUpdate(project_id=None), db_session)).project_id is None
 

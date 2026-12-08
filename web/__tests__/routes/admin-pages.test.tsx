@@ -24,7 +24,7 @@ import { clearCsrfToken } from "@nexus/client";
 import { ActiveBackendProvider } from "#/contexts/active-backend-context";
 import AdminModels from "#/routes/admin-models";
 import Executors from "#/routes/executors";
-import AdminSandbox from "#/routes/admin-sandbox";
+import { SandboxProfilesPanel } from "#/components/features/sandbox-profiles/sandbox-profiles-panel";
 import {
   __resetActiveStoreForTests,
   setActiveSelection,
@@ -202,7 +202,7 @@ function renderAt(path: string) {
       <Routes>
         <Route path="/manage/models" element={<AdminModels />} />
         <Route path="/manage/executors" element={<Executors />} />
-        <Route path="/manage/sandbox" element={<AdminSandbox />} />
+        <Route path="/manage/sandbox" element={<SandboxProfilesPanel />} />
       </Routes>
     </MemoryRouter>,
     {

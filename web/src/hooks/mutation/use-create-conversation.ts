@@ -17,7 +17,7 @@ export interface CreateConversationVariables {
   sandboxProfileId?: number | null;
   skillSelections?: ResourcePin[];
   mcpSelections?: ResourcePin[];
-  entryPoint?: string;
+  acpEffort?: string;
 }
 
 export const CREATE_CONVERSATION_MUTATION_KEY = ["create-conversation"];
@@ -61,6 +61,7 @@ export const useCreateConversation = ({
           sandboxProfileId: variables.sandboxProfileId,
           skillSelections: variables.skillSelections,
           mcpSelections: variables.mcpSelections,
+          acpEffort: variables.acpEffort,
         });
       } catch (error) {
         useSessionActivityStore.getState().remove(activityKey);

@@ -1,8 +1,10 @@
 import styles from "#/components/features/chat/composer.module.css";
 import { NewChat } from "#/components/features/home/new-chat";
 import { LlmNotConfiguredBanner } from "#/components/features/home/llm-not-configured-banner";
+import { useConversationProjectFilter } from "#/stores/conversation-project-filter-store";
 
 function HomeScreen() {
+  const projectId = useConversationProjectFilter((state) => state.projectId);
   return (
     <div
       data-testid="home-screen"
@@ -11,7 +13,7 @@ function HomeScreen() {
       <div className="md:px-4 lg:px-0">
         <LlmNotConfiguredBanner />
       </div>
-      <NewChat />
+      <NewChat key={projectId ?? "none"} />
     </div>
   );
 }

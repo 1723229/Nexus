@@ -46,7 +46,7 @@ describe("ConversationStatusDot", () => {
       "COMMON$WORKING",
     ],
     [ExecutionStatus.ERROR, "conversation-status-error", "COMMON$ERROR"],
-    [ExecutionStatus.STUCK, "conversation-status-error", "COMMON$ERROR"],
+    [ExecutionStatus.STUCK, "conversation-status-stuck", "COMMON$STUCK"],
   ])("renders %s as %s", (status, testId, tooltipLabel) => {
     renderWithProviders(<ConversationStatusDot executionStatus={status} />);
 

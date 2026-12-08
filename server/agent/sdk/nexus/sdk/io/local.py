@@ -61,10 +61,23 @@ class LocalFileStore(FileStore):
         return full
 
     def write(self, path: str, contents: str | bytes) -> None:
+        self._write(path, contents, None)
+
+    def write_with_mode(self, path: str, contents: str, mode: int) -> None:
+        # Older subclasses may encrypt, mirror or otherwise handle every write.
+        # They opt into modes by overriding this method, not by being bypassed.
+        if type(self).write is not LocalFileStore.write:
+            self.write(path, contents)
+        else:
+            self._write(path, contents, mode)
+
+    def _write(self, path: str, contents: str | bytes, mode: int | None) -> None:
         full_path = self.get_full_path(path)
         os.makedirs(os.path.dirname(full_path), exist_ok=True)
         if isinstance(contents, str):
-            atomic_write_text(Path(full_path), contents)
+            atomic_write_text(
+                Path(full_path), contents, *(() if mode is None else (mode,))
+            )
             self.cache[full_path] = contents
         else:
             with open(full_path, "wb") as f:

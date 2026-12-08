@@ -1,6 +1,7 @@
 import styles from "#/components/features/chat/composer.module.css";
 import { useConversationProjectFilter } from "#/stores/conversation-project-filter-store";
 import React from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useNavigation } from "#/context/navigation-context";
 import { I18nKey } from "#/i18n/declaration";
@@ -15,8 +16,13 @@ import { convertImageToBase64 } from "#/utils/convert-image-to-base-64";
 import { useConversationStore } from "#/stores/conversation-store";
 import { useCreateConversation } from "#/hooks/mutation/use-create-conversation";
 import { useModelStatus } from "#/hooks/query/use-model-status";
+import { useCurrentUser } from "#/hooks/query/use-current-user";
+import { toAcpEffortChoices } from "#/constants/acp-providers";
 import NexusConversationService from "#/api/nexus-conversation/nexus-conversation.api";
-import { useConversationLaunchStore } from "#/stores/conversation-launch-store";
+import {
+  useConversationLaunchStore,
+  waitForLaunchSocket,
+} from "#/stores/conversation-launch-store";
 import { randomUUID } from "#/utils/random-uuid";
 import { titleFromFirstMessage } from "#/utils/conversation-title";
 import {
@@ -28,27 +34,57 @@ import {
 export function NewChat() {
   const { t } = useTranslation("nexus");
   const { navigate } = useNavigation();
-  const { data: status } = useModelStatus();
+  const queryClient = useQueryClient();
+  const { data: user } = useCurrentUser();
+  const { data: status, refetch: refreshModelStatus } = useModelStatus();
+  const [projectId] = React.useState(() => useConversationProjectFilter.getState().projectId);
+  const [accountId] = React.useState(() => useResourceChoices.getState().accountId);
   const [draft] = React.useState(
-    () => useConversationLaunchStore.getState().homeDraft,
+    () => useConversationLaunchStore.getState().homeDrafts[projectId ?? "none"],
   );
+  const [selection, setSelection] = React.useState(() => ({
+    model: draft?.effortModel,
+    value: draft?.acpEffort,
+  }));
+  const effortChoices = toAcpEffortChoices(status?.effort?.available_efforts);
+  const acpEffort =
+    selection.model === status?.model &&
+    effortChoices.some(({ value }) => value === selection.value)
+      ? selection.value
+      : undefined;
   React.useEffect(() => {
     if (!draft) return;
     // Idempotent on purpose: StrictMode runs this effect, tears the composer
     // down (which clears its attachments) and runs it again, so the second run
     // must restore the files too. The draft is a snapshot taken at mount.
-    useConversationLaunchStore.getState().setHomeDraft(undefined);
-    const composer = useConversationStore.getState();
-    composer.addFiles(draft.files);
-    composer.addImages(draft.images);
-    useResourceChoices.setState({
-      choices: draft.choices ?? [],
+    useConversationStore.setState({
+      files: draft.files,
+      images: draft.images,
+      imagesMarkedUploadAsFile: draft.imagesMarkedUploadAsFile ?? [],
+      pastedImageNames: draft.pastedImageNames ?? [],
     });
   }, [draft]);
   const { mutateAsync, isPending } = useCreateConversation({
     disableToast: true,
   });
   const submitting = React.useRef(false);
+  const selectionRef = React.useRef(selection);
+  selectionRef.current = selection;
+  React.useLayoutEffect(() => () => {
+    if (submitting.current || useResourceChoices.getState().accountId !== accountId) return;
+    const { files, images, imagesMarkedUploadAsFile, pastedImageNames } = useConversationStore.getState();
+    const { model, value } = selectionRef.current;
+    useConversationLaunchStore.getState().setHomeDraft(projectId, {
+      ...draft,
+      projectId,
+      files,
+      images,
+      imagesMarkedUploadAsFile,
+      pastedImageNames,
+      effortModel: model,
+      acpEffort: value,
+    });
+  }, [accountId, draft, projectId]);
   const noKey = status?.source === "none";
 
   const handleSubmit = async (
@@ -65,18 +101,18 @@ export function NewChat() {
     )
       return;
     submitting.current = true;
-    const projectId = useConversationProjectFilter.getState().projectId;
-    const { choices, accountId } = useResourceChoices.getState();
+    const { choices } = useResourceChoices.getState();
     useResourceChoices.getState().clear();
     try {
       if (accountId != null)
-        sessionStorage.removeItem(homePromptDraftKey(accountId));
+        sessionStorage.removeItem(homePromptDraftKey(accountId, projectId));
     } catch {
       // The in-memory launch still owns the prompt when storage is unavailable.
     }
     // Like the original home composer: go to the conversation at once and show
     // the first message while the sandbox starts, instead of waiting here.
     const launches = useConversationLaunchStore.getState();
+    launches.setHomeDraft(projectId);
     const fallbackTitle = titleFromFirstMessage(
       trimmed,
       files[0]?.name ?? images[0]?.name,
@@ -98,8 +134,9 @@ export function NewChat() {
             previous.version_id === item.version_id,
         ),
       )
-        ? draft.createdId
+        ? draft?.createdId
         : undefined;
+    let appliedEffort = createdId ? draft?.appliedEffort : undefined;
     let pendingSend =
       createdId &&
       draft?.pendingSend?.prompt === trimmed &&
@@ -117,15 +154,26 @@ export function NewChat() {
           .map(({ resource_id, version_id }) => ({ resource_id, version_id }));
       if (!useConversationLaunchStore.getState().launches[launchId]) return;
       // While the image picker is hidden, the API chooses the sandbox image.
-      createdId ??= (
-        await mutateAsync({
-          projectId,
-          fallbackTitle,
-          skillSelections: pins("skill"),
-          mcpSelections: pins("mcp"),
-        })
-      ).conversation_id;
+      if (!createdId) {
+        createdId = (
+          await mutateAsync({
+            projectId,
+            fallbackTitle,
+            skillSelections: pins("skill"),
+            mcpSelections: pins("mcp"),
+            acpEffort,
+          })
+        ).conversation_id;
+        appliedEffort = acpEffort;
+      }
       if (!useConversationLaunchStore.getState().launches[launchId]) return;
+      if (acpEffort && acpEffort !== appliedEffort) {
+        await AgentServerConversationService.switchAcpEffort(
+          createdId,
+          acpEffort,
+        );
+        appliedEffort = acpEffort;
+      }
       let text = pendingSend?.text ?? trimmed;
       if (files.length && !pendingSend) {
         const [conversation] =
@@ -155,16 +203,24 @@ export function NewChat() {
       }
       pendingSend ??= { id: randomUUID(), prompt: trimmed, text };
       if (!useConversationLaunchStore.getState().launches[launchId]) return;
+      await waitForLaunchSocket(launchId, createdId);
+      if (!useConversationLaunchStore.getState().launches[launchId]) return;
       await NexusConversationService.send(
         createdId,
         text,
         urls,
         pendingSend.id,
       );
-      useConversationLaunchStore
-        .getState()
-        .update(launchId, { targetId: createdId });
+      const handoff = useConversationLaunchStore.getState();
+      if (!handoff.launches[launchId]?.socketReady) {
+        // HTTP succeeded without a live echo. Refresh the pre-send history snapshot.
+        void queryClient.invalidateQueries({
+          queryKey: ["conversation-history", createdId],
+        });
+      }
+      handoff.update(launchId, { sent: true });
     } catch (error) {
+      if (!createdId) void refreshModelStatus();
       useConversationLaunchStore.getState().update(launchId, {
         error: launchErrorMessage(error, t(I18nKey.NEWCHAT$FAILED)),
         retryable: isRetryableLaunchError(error),
@@ -173,6 +229,9 @@ export function NewChat() {
           files,
           projectId,
           choices,
+          acpEffort,
+          effortModel: status?.model,
+          appliedEffort,
           createdId,
           pendingSend,
         },
@@ -184,14 +243,21 @@ export function NewChat() {
     <div data-testid="new-chat" className={styles.home}>
       <div className={styles.homeColumn}>
         <header className={styles.homeHeading}>
-          <h1>{t(I18nKey.NEWCHAT$TITLE)}</h1>
-          <p>{t(I18nKey.NEWCHAT$SUBTITLE)}</p>
+          {user && (
+            <h1>{t(I18nKey.NEWCHAT$TITLE, { username: user.username })}</h1>
+          )}
         </header>
         <div className="w-full">
           <InteractiveChatBox
             home
             onSubmit={handleSubmit}
             disabled={isPending || noKey}
+            effort={{
+              choices: effortChoices,
+              current: acpEffort ?? status?.effort?.current_effort ?? null,
+              select: (value) => setSelection({ model: status?.model, value }),
+              home: true,
+            }}
             placeholder={t(I18nKey.SUGGESTIONS$WHAT_TO_BUILD)}
           />
         </div>

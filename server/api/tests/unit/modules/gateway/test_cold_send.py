@@ -11,6 +11,7 @@ from crudauth import Principal
 from starlette.requests import Request
 from starlette.responses import Response
 
+from src.modules.conversation.creation import Provisioning
 from src.modules.conversation.exceptions import SandboxStartFailedError
 from src.modules.gateway import routes
 from src.modules.gateway.instance import Target
@@ -18,6 +19,7 @@ from src.modules.gateway.proxy import forward
 
 WRITER = object()
 TARGET = Target("http://engine", 5, 10)
+PROVISIONING = Provisioning(image="test-sandbox", data_dir="/data", master_key="test", max_live=8, max_per_user=3)
 
 
 @pytest.fixture
@@ -31,6 +33,7 @@ def gateway(monkeypatch):
         authorize=AsyncMock(return_value=WRITER),
         acquire=AsyncMock(side_effect=[None, TARGET]),
         _unavailable=AsyncMock(return_value=Response(status_code=503)),
+        provisioning=AsyncMock(return_value=PROVISIONING),
         ensure_runtime=AsyncMock(),
         forward=AsyncMock(return_value=Response(status_code=200)),
     )
@@ -54,7 +57,9 @@ async def test_cold_write_waits_for_recovery_then_forwards_once(gateway, path):
 
     gateway.ensure_runtime.side_effect = restore
     assert (await gateway.request(path=path)).status_code == 200
+    gateway.provisioning.assert_awaited_once_with(gateway.local_session.return_value.__aenter__.return_value, 12)
     gateway.ensure_runtime.assert_awaited_once()
+    assert gateway.ensure_runtime.await_args.kwargs["config"] is PROVISIONING
     gateway.forward.assert_awaited_once()
     assert gateway.forward.await_args.args[1] == TARGET.endpoint
 
@@ -63,6 +68,7 @@ async def test_warm_write_does_not_restore_or_replay_an_upstream_failure(gateway
     gateway.acquire.side_effect = [TARGET]
     gateway.forward.return_value = Response(status_code=502)
     assert (await gateway.request()).status_code == 502
+    gateway.provisioning.assert_not_awaited()
     gateway.ensure_runtime.assert_not_awaited()
     gateway.forward.assert_awaited_once()
 

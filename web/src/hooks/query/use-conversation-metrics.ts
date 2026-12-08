@@ -1,23 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import AgentServerConversationService from "#/api/conversation-service/agent-server-conversation-service.api";
 import { getCombinedMetrics } from "#/utils/conversation-metrics";
-import type {
-  MetricsSnapshot,
-  RuntimeConversationInfo,
-} from "#/api/conversation-service/agent-server-conversation-service.types";
 
 export const useConversationMetrics = (
   conversationId: string | null | undefined,
   conversationUrl: string | null | undefined,
   sessionApiKey: string | null | undefined,
   enabled: boolean = true,
-): {
-  data: MetricsSnapshot | undefined;
-  maxBudget: number | null;
-  runtime: RuntimeConversationInfo | undefined;
-  isLoading: boolean;
-  error: unknown;
-} => {
+) => {
   const query = useQuery({
     queryKey: [
       "conversation-metrics",
@@ -52,5 +42,6 @@ export const useConversationMetrics = (
     runtime: query.data?.runtime,
     isLoading: query.isLoading,
     error: query.error,
+    refetch: query.refetch,
   };
 };

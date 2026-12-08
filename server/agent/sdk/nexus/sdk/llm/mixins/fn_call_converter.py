@@ -6,19 +6,26 @@ can still be used with function calling agents.
 We follow format from: https://docs.litellm.ai/docs/completion/function_call
 """  # noqa: E501
 
+from __future__ import annotations
+
 import copy
 import json
 import re
 from collections.abc import Iterable
-from typing import Any, Final, Literal, NotRequired, TypedDict, cast
-
-from litellm import ChatCompletionToolParam, ChatCompletionToolParamFunctionChunk
+from typing import TYPE_CHECKING, Any, Final, Literal, NotRequired, TypedDict, cast
 
 from nexus.sdk.llm.exceptions import (
     FunctionCallConversionError,
     FunctionCallValidationError,
 )
 from nexus.sdk.llm.mixins.fn_call_examples import get_example_for_tools
+
+
+if TYPE_CHECKING:
+    from litellm import (
+        ChatCompletionToolParam,
+        ChatCompletionToolParamFunctionChunk,
+    )
 
 
 class CacheControl(TypedDict):

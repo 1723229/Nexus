@@ -16,9 +16,15 @@ import { isAcpAuthErrorCode } from "#/utils/acp-error-codes";
 import { convertImageToBase64 } from "#/utils/convert-image-to-base-64";
 import { createChatMessage } from "#/services/chat-service";
 import { ModelMessages } from "./model-messages";
-import { useModelStore } from "#/stores/model-store";
 import { InteractiveChatBox } from "./interactive-chat-box";
 import { AgentState } from "#/types/agent-state";
+import {
+  isAgentStatusConversationStateUpdateEvent,
+  isConversationStateUpdateEvent,
+  isDisplayableErrorEvent,
+  isFullStateConversationStateUpdateEvent,
+  isUserMessageEvent,
+} from "#/types/agent-server/type-guards";
 import { useFilteredEvents } from "#/hooks/use-filtered-events";
 import { usePersistHistoryConversationTitle } from "#/hooks/use-history-conversation-title";
 import { useScrollToBottom } from "#/hooks/use-scroll-to-bottom";
@@ -33,10 +39,10 @@ import {
 } from "./scroll-anchor";
 import { useAutoRefreshFilesOnEdit } from "#/hooks/use-auto-refresh-files-on-edit";
 import { WorkspaceFilesForChatProvider } from "./chat-markdown-path-code";
-import { ChatSuggestions } from "./chat-suggestions";
 import { ScrollProvider } from "#/context/scroll-context";
 import { useSendMessage } from "#/hooks/use-send-message";
 import { useAgentState } from "#/hooks/use-agent-state";
+import { useConversationEffort } from "#/hooks/chat/use-conversation-effort";
 import { useIsArchivedConversation } from "#/hooks/use-is-archived-conversation";
 
 import { ScrollToBottomButton } from "#/components/shared/buttons/scroll-to-bottom-button";
@@ -55,6 +61,7 @@ import {
   type MessagesHandle,
 } from "#/components/conversation-events/chat/messages";
 import { PendingUserMessages } from "./pending-user-messages";
+import { ActivityIndicator } from "./delayed-activity";
 import { useUnifiedUploadFiles } from "#/hooks/mutation/use-unified-upload-files";
 import { validateFiles } from "#/utils/file-validation";
 import { useConversationStore } from "#/stores/conversation-store";
@@ -73,13 +80,11 @@ import { I18nKey } from "#/i18n/declaration";
 import { ComposerDockedProvider } from "#/context/composer-docked-context";
 
 export function ChatInterface({
-  showEmptyStateSuggestions = true,
   composerDockTarget = null,
   onDockedComposerSubmit,
   minimalComposer = false,
   composerPlaceholder,
 }: {
-  showEmptyStateSuggestions?: boolean;
   composerDockTarget?: HTMLElement | null;
   onDockedComposerSubmit?: () => void;
   minimalComposer?: boolean;
@@ -99,13 +104,8 @@ export function ChatInterface({
   const navigate = useNavigate();
   const conversationWebSocket = useConversationWebSocket();
   const { send } = useSendMessage();
-  const {
-    renderableEvents,
-    allConversationEvents,
-    totalEvents,
-    hasSubstantiveAgentActions,
-    userEventsExist,
-  } = useFilteredEvents();
+  const { renderableEvents, allConversationEvents, totalEvents } =
+    useFilteredEvents();
   const enqueuePendingMessage = useOptimisticUserMessageStore(
     (state) => state.enqueuePendingMessage,
   );
@@ -114,6 +114,9 @@ export function ChatInterface({
   );
   const pendingMessages = useOptimisticUserMessageStore(
     (state) => state.pendingMessages,
+  );
+  const confirmedEventIds = useOptimisticUserMessageStore(
+    (state) => state.confirmedEventIds,
   );
   const { t } = useTranslation("nexus");
   const scrollRef = React.useRef<HTMLDivElement>(null);
@@ -161,6 +164,9 @@ export function ChatInterface({
   usePersistHistoryConversationTitle(activeConversation);
   const readOnly = activeConversation?.can_write === false;
   const sandboxStatus = activeConversation?.sandbox_status ?? null;
+  const sandboxStopped =
+    activeConversation?.runtime_managed === true &&
+    (sandboxStatus === "PAUSED" || sandboxStatus === "STARTING");
   const isArchivedConversation = useIsArchivedConversation();
 
   // Block sending in a resumed conversation that has no usable LLM, and show
@@ -170,6 +176,8 @@ export function ChatInterface({
   const llmBlocked = !isLlmConfigLoading && !isLlmConfigured;
 
   const { conversationId } = useOptionalConversationId();
+  const [preparingFor, setPreparingFor] = React.useState<string | null>(null);
+  const preparing = Boolean(conversationId && preparingFor === conversationId);
   const composerId = React.useRef(conversationId);
   React.useLayoutEffect(() => {
     composerId.current = conversationId;
@@ -348,15 +356,6 @@ export function ChatInterface({
   const session = sessions.at(-1);
   const isSessionStarting =
     session?.phase === "pending" || session?.phase === "connecting";
-  // An open socket can still be replaying saved messages after a failed REST
-  // preload. Every tab must wait for replay completion before declaring the
-  // chat empty, including tabs without a local session activity group.
-  const sessionHistoryKnown =
-    conversationWebSocket === null ||
-    (!isSessionStarting &&
-      conversationWebSocket.connectionState === "OPEN" &&
-      conversationWebSocket.isHistoryReady &&
-      !conversationWebSocket.isLoadingHistory);
   const hasSendingMessages = pendingMessages.some(
     (message) =>
       message.status === "sending" &&
@@ -391,6 +390,47 @@ export function ChatInterface({
       pendingMessageLabel = t(I18nKey.CHAT_INTERFACE$CONNECTING);
     }
   }
+  // The message echo confirms delivery. The next execution event can arrive
+  // separately, so keep the same feedback after the pending bubble is replaced.
+  const awaitingReply = React.useMemo(() => {
+    if (isSessionStarting || (pendingMessageLabel && hasSendingMessages))
+      return false;
+    if (hasSendingMessages) return true;
+    const tail = renderableEvents.at(-1);
+    if (
+      errorMessage ||
+      !conversationId ||
+      !tail ||
+      !isUserMessageEvent(tail) ||
+      !confirmedEventIds.has(`${conversationId}:${tail.id}`)
+    ) {
+      return false;
+    }
+    // Running, finished, and failed turns are owned by the live event stream
+    // once it reports an execution status after this prompt.
+    for (let i = allConversationEvents.length - 1; i >= 0; i -= 1) {
+      const event = allConversationEvents[i];
+      if (event.id === tail.id) return true;
+      if (
+        isDisplayableErrorEvent(event) ||
+        (isConversationStateUpdateEvent(event) &&
+          (isAgentStatusConversationStateUpdateEvent(event) ||
+            isFullStateConversationStateUpdateEvent(event)))
+      ) {
+        return false;
+      }
+    }
+    return false;
+  }, [
+    pendingMessageLabel,
+    isSessionStarting,
+    hasSendingMessages,
+    renderableEvents,
+    errorMessage,
+    conversationId,
+    confirmedEventIds,
+    allConversationEvents,
+  ]);
   const hideConnectionError =
     pendingMessageLabel !== undefined &&
     errorType === "connection" &&
@@ -401,12 +441,6 @@ export function ChatInterface({
         message.conversationId === conversationId &&
         message.status === "sending",
     );
-
-  const hasModelEntries = useModelStore((s) =>
-    conversationId
-      ? (s.entriesByConversation[conversationId]?.length ?? 0) > 0
-      : false,
-  );
 
   // Show V1 messages immediately if events exist in store (e.g., remount),
   // if the user already has a locally-tracked pending bubble (home-page cloud
@@ -424,6 +458,12 @@ export function ChatInterface({
   // If events exist (e.g., remount after data was already fetched), skip skeleton.
   const isHistoryLoading = !showConversationMessages;
   const isChatLoading = isHistoryLoading;
+  const isComposerDocked = Boolean(composerDockTarget);
+  const isMinimalComposer = isComposerDocked || minimalComposer;
+  const { prepareSend: prepareEffort, ...effort } = useConversationEffort(
+    activeConversation,
+    !readOnly && !isArchivedConversation && !isMinimalComposer,
+  );
 
   const handleSendMessage = async (
     content: string,
@@ -431,7 +471,7 @@ export function ChatInterface({
     originalFiles: File[],
   ) => {
     // Handle /new command for V1 conversations
-    if (readOnly) return;
+    if (readOnly || preparing || effort.isSaving) return;
     if (content.trim() === "/new") {
       if (!conversationId) {
         displayErrorToast(t(I18nKey.CONVERSATION$CLEAR_NO_ID));
@@ -447,7 +487,7 @@ export function ChatInterface({
       if (isNewConversationPending) {
         return;
       }
-      newConversationCommand();
+      void newConversationCommand(activeConversation?.project_id ?? null);
       return;
     }
 
@@ -471,8 +511,13 @@ export function ChatInterface({
     const timestamp = new Date().toISOString();
     let imageUrls: string[];
     let uploadedFiles: string[] = [];
+    const needsPreparation = !!prepareEffort || files.length > 0 || images.length > 0;
+    if (needsPreparation && conversationId) setPreparingFor(conversationId);
     try {
-      imageUrls = await Promise.all(images.map(convertImageToBase64));
+      if (prepareEffort) await prepareEffort();
+      imageUrls = images.length
+        ? await Promise.all(images.map(convertImageToBase64))
+        : [];
       if (files.length > 0) {
         const result = await uploadFiles({
           conversationId: conversationId!,
@@ -508,6 +553,9 @@ export function ChatInterface({
           : t(I18nKey.CHAT_INTERFACE$FAILED_TO_SEND_MESSAGE),
       );
       return;
+    } finally {
+      if (needsPreparation)
+        setPreparingFor((current) => current === conversationId ? null : current);
     }
 
     const filePrompt = `${t(I18nKey.CHAT_INTERFACE$AUGMENTED_PROMPT_FILES_TITLE)}: ${uploadedFiles.join("\n\n")}`;
@@ -668,13 +716,13 @@ export function ChatInterface({
     () => (
       <PendingUserMessages
         pendingLabel={pendingMessageLabel}
-        showPendingStatus={!isSessionStarting}
+        showPendingStatus={
+          !isSessionStarting && pendingMessageLabel !== undefined
+        }
       />
     ),
     [pendingMessageLabel, isSessionStarting],
   );
-  const isComposerDocked = Boolean(composerDockTarget);
-  const isMinimalComposer = isComposerDocked || minimalComposer;
   const composer = readOnly ? (
     <p role="status" className="px-4 py-3 text-center text-sm text-muted">
       {t(I18nKey.PROJ$CONVERSATION_VIEW_ONLY)}
@@ -688,11 +736,16 @@ export function ChatInterface({
         minimal={isMinimalComposer}
       >
         <InteractiveChatBox
+          pending={preparing}
           onSubmit={(content, images, files) => {
             if (isComposerDocked) onDockedComposerSubmit?.();
             return handleSendMessage(content, images, files);
           }}
-          disabled={isNewConversationPending || llmBlocked}
+          disabled={isNewConversationPending || llmBlocked || preparing}
+          effort={{
+            ...effort,
+            disabled: hasSendingMessages,
+          }}
           placeholder={
             isMinimalComposer
               ? t(I18nKey.AUTOMATION_SETUP$DOCKED_COMPOSER_PLACEHOLDER)
@@ -714,27 +767,6 @@ export function ChatInterface({
     <WorkspaceFilesForChatProvider>
       <ScrollProvider value={scrollProviderValue}>
         <div className={CHAT_BODY_CLASS_NAME} data-testid="chat-interface">
-          {sessionHistoryKnown &&
-            !hasSubstantiveAgentActions &&
-            !hasPendingUserMessages &&
-            !userEventsExist &&
-            !hasModelEntries &&
-            !isChatLoading &&
-            totalEvents === 0 &&
-            !isArchivedConversation &&
-            // With no usable LLM the suggestions can't be acted on (the input is
-            // disabled). Their chips would also
-            // sit over the LlmNotConfiguredBanner below and swallow clicks on its
-            // setup button — so hide them and let the banner be the lone CTA.
-            !llmBlocked &&
-            !readOnly &&
-            showEmptyStateSuggestions && (
-              <ChatSuggestions
-                onSuggestionsClick={(message) => setMessageToSend(message)}
-              />
-            )}
-          {/* Note: We only hide chat suggestions when there's a user message */}
-
           <div
             ref={setScrollNode}
             data-testid="chat-scroll-container"
@@ -778,9 +810,7 @@ export function ChatInterface({
              * any `source: "user"` events (long agent runs between user
              * turns). That left the chat blank, leaving the user nothing to
              * scroll — which is why "scroll up to load older" appeared
-             * broken. The empty-state ChatSuggestions block above still
-             * keeps its own gate (`!userEventsExist && !hasSubstantiveAgentActions`)
-             * so brand-new conversations show suggestions, not an empty chat.
+             * broken.
              */}
             {/* Switches before the first rendered event go above the list. */}
             <ModelMessages
@@ -802,13 +832,20 @@ export function ChatInterface({
                 }
                 pendingMessages={pendingUserMessages}
                 pendingSessionId={isSessionStarting ? session?.id : undefined}
+                awaitingReply={awaitingReply}
                 scrollParent={scrollElement}
               />
             )}
           </div>
 
           <div className={CHAT_COMPOSER_CLASS_NAME}>
+            {preparing && (
+              <ActivityIndicator
+                label={pendingMessageLabel ?? t(I18nKey.CHAT_INTERFACE$MESSAGE_SENDING)}
+              />
+            )}
             {recoveryAgentState === AgentState.RUNNING &&
+              !sandboxStopped &&
               !errorMessage &&
               !isArchivedConversation &&
               !(pendingMessageLabel && hasPendingUserMessages) &&
@@ -867,7 +904,7 @@ export function ChatInterface({
                   <div className="flex justify-between relative">
                     <div className="flex items-end gap-1 pointer-events-auto">
                       <ConfirmationModeEnabled />
-                      {isStartingStatus && !hasPendingUserMessages && (
+                      {!sandboxStopped && isStartingStatus && !hasPendingUserMessages && (
                         <ChatStatusIndicator
                           statusColor={serverStatusColor}
                           status={serverStatusText}

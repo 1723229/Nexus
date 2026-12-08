@@ -165,7 +165,6 @@ test("retry the failed project memory listing and selected file read", async ({
     headers,
     data: {
       name: "Memory retry " + randomUUID().slice(0, 8),
-      visibility: "private",
     },
   });
   expect(created.status()).toBe(201);

@@ -14,7 +14,6 @@ from docker.errors import ImageNotFound, NotFound
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.infrastructure.config.settings import settings
 from src.infrastructure.sandbox.docker_driver import DockerSandboxDriver, unavailable
 from src.modules.conversation.creation import Provisioning, create
 from src.modules.conversation.exceptions import (
@@ -26,7 +25,7 @@ from src.modules.conversation.launch import session_dirs
 from src.modules.conversation.models import Conversation
 from src.modules.conversation.schemas import ConversationCreate
 from src.modules.gateway.keys import session_key
-from src.modules.sandbox.models import InstanceState, SandboxInstance
+from src.modules.sandbox.models import InstanceState, SandboxInstance, SandboxQuota
 from tests.model_routing import seed_selection
 
 pytestmark = pytest.mark.asyncio
@@ -82,10 +81,10 @@ async def _count(db: AsyncSession, model) -> int:
 
 
 async def test_a_started_conversation_is_running_and_its_engine_knows_it(
-    db_session: AsyncSession, test_user: dict, driver, daemon, tmp_path, monkeypatch
+    db_session: AsyncSession, test_user: dict, driver, daemon, tmp_path
 ):
-    monkeypatch.setattr(settings, "SANDBOX_HOST_MAX_CPU_MILLICORES", 900)
-    monkeypatch.setattr(settings, "SANDBOX_HOST_MAX_MEMORY_MIB", 1000)
+    db_session.add(SandboxQuota(scope="platform", cpu_millicores=900, memory_mib=1000))
+    await db_session.commit()
     await _default_endpoint(db_session, test_user["id"])
 
     async with httpx.AsyncClient(timeout=30) as client:
@@ -161,3 +160,81 @@ async def test_the_limit_is_checked_before_any_container_is_started(
 
     assert await _count(db_session, Conversation) == 0
     assert not list(tmp_path.glob("sessions/*"))
+
+
+async def _events_of(client: httpx.AsyncClient, instance: SandboxInstance, conversation_id: str) -> list[dict]:
+    found = await client.get(
+        f"{instance.endpoint}/api/conversations/{conversation_id}/events/search",
+        headers={"x-session-api-key": session_key(MASTER, conversation_id, 0)},
+        params={"limit": 100},
+    )
+    assert found.status_code == 200, found.text[:300]
+    items: list[dict] = found.json()["items"]
+
+    return items
+
+
+async def test_a_created_conversation_has_its_agent_started_before_the_first_message(
+    db_session: AsyncSession, test_user: dict, driver, tmp_path
+):
+    await _default_endpoint(db_session, test_user["id"])
+
+    async with httpx.AsyncClient(timeout=60) as client:
+        conversation_id = await create(
+            db_session, test_user["id"], _request(), driver=driver, config=_config(tmp_path), client=client
+        )
+        instance = (
+            await db_session.execute(select(SandboxInstance).where(SandboxInstance.conversation_id == conversation_id))
+        ).scalar_one()
+
+        events = await _events_of(client, instance, conversation_id)
+
+    kinds = [item.get("kind") for item in events]
+    assert "SystemPromptEvent" in kinds
+    assert "MessageEvent" not in kinds
+
+
+async def test_a_conversation_whose_warm_up_cannot_reach_the_engine_is_still_created_and_running(
+    db_session: AsyncSession, test_user: dict, driver, tmp_path, monkeypatch
+):
+    real_post = httpx.AsyncClient.post
+
+    async def unreachable_warmup(self, url, *args, **kwargs):
+        if str(url).endswith("/warmup"):
+            raise httpx.ConnectError("the engine refused the warm-up")
+        return await real_post(self, url, *args, **kwargs)
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", unreachable_warmup)
+    await _default_endpoint(db_session, test_user["id"])
+
+    async with httpx.AsyncClient(timeout=60) as client:
+        conversation_id = await create(
+            db_session, test_user["id"], _request(), driver=driver, config=_config(tmp_path), client=client
+        )
+
+    instance = (
+        await db_session.execute(select(SandboxInstance).where(SandboxInstance.conversation_id == conversation_id))
+    ).scalar_one()
+    assert instance.state == InstanceState.RUNNING.value
+
+
+async def test_a_warm_up_the_engine_answers_with_an_error_does_not_fail_the_creation(
+    db_session: AsyncSession, test_user: dict, driver, tmp_path, monkeypatch
+):
+    real_post = httpx.AsyncClient.post
+
+    async def failing_warmup(self, url, *args, **kwargs):
+        if str(url).endswith("/warmup"):
+            return httpx.Response(500, request=httpx.Request("POST", url))
+        return await real_post(self, url, *args, **kwargs)
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", failing_warmup)
+    await _default_endpoint(db_session, test_user["id"])
+
+    async with httpx.AsyncClient(timeout=60) as client:
+        conversation_id = await create(
+            db_session, test_user["id"], _request(), driver=driver, config=_config(tmp_path), client=client
+        )
+
+    row = await db_session.get(Conversation, conversation_id, populate_existing=True)
+    assert row is not None and not row.is_deleted

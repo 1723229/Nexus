@@ -199,20 +199,18 @@ describe("FilesTab", () => {
     expect(useFilesTabStore.getState().openPaths).toEqual([]);
   });
 
-  it("keeps vertical edges on every open tab", () => {
+  it("marks only the current file as selected in the open tabs", () => {
     openFile("README.md");
     openFile("src/main.ts");
     renderTab();
 
-    const firstTab = screen.getByTestId(
-      "file-quick-row-item-README.md",
-    ).parentElement;
-    const secondTab = screen.getByTestId(
-      "file-quick-row-item-src/main.ts",
-    ).parentElement;
-    expect(firstTab).toHaveClass("border-l");
-    expect(firstTab).toHaveClass("border-r");
-    expect(secondTab).toHaveClass("border-r");
+    expect(screen.getByTestId("file-quick-row-item-README.md")).toHaveAttribute(
+      "aria-selected",
+      "false",
+    );
+    expect(
+      screen.getByTestId("file-quick-row-item-src/main.ts"),
+    ).toHaveAttribute("aria-selected", "true");
   });
 
   it("renders the binary fallback in plain mode for binary files", async () => {

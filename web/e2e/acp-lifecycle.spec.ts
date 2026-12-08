@@ -144,16 +144,22 @@ for (const provider of ["codex", "claude-code"] as const) {
       await test.step("ordinary chat keeps the configured model and cannot override its execution policy", async () => {
         const original = await created.json();
         expect(original.model).toBeTruthy();
-        for (const endpoint of ["switch_acp_model", "switch_acp_effort"]) {
-          expect(
-            (
-              await page.request.post(`${api}/${endpoint}`, {
-                headers,
-                data: { model: "other", effort: "high" },
-              })
-            ).status(),
-          ).toBe(404);
-        }
+        const blockedModel = await page.request.post(
+          `${api}/switch_acp_model`,
+          {
+            headers,
+            data: { model: "other" },
+          },
+        );
+        expect(blockedModel.status()).toBe(404);
+        const unsupportedEffort = await page.request.post(
+          `${api}/switch_acp_effort`,
+          {
+            headers,
+            data: { effort: "qa-unsupported-effort" },
+          },
+        );
+        expect(unsupportedEffort.status()).toBe(400);
         const batch = await page.request.post("/api/conversations/batch", {
           headers,
           data: { ids: [id] },
@@ -181,13 +187,31 @@ for (const provider of ["codex", "claude-code"] as const) {
             .filter({ hasText: replacement })
             .last(),
         ).toBeVisible({ timeout: 120000 });
-        expect((await events()).length).toBeGreaterThanOrEqual(log.length);
+        expect(containerId()).toBe("");
+        const history = await page.request.get(`${api}/history`);
+        await expect(history).toBeOK();
+        expect((await history.json()).items.length).toBeGreaterThanOrEqual(
+          log.length,
+        );
+        const restored = `RESTORED-${id.slice(0, 8)}`;
+        await send(`Reply with only ${restored}. No tools.`);
+        await expect(
+          page
+            .getByTestId("agent-message")
+            .filter({ hasText: restored })
+            .last()
+            .getByTestId("read-aloud"),
+        ).toBeVisible({ timeout: 120_000 });
         expect(containerId()).toMatch(/^[a-f0-9]+$/);
         expect(containerId()).not.toBe(previousContainer);
-        await capturePlatformEvidence(page, `${provider}-restored-runtime-history`, {
-          executor: provider,
-          sandboxRecreated: true,
-        });
+        await capturePlatformEvidence(
+          page,
+          `${provider}-restored-runtime-history`,
+          {
+            executor: provider,
+            sandboxRecreated: true,
+          },
+        );
       });
     } finally {
       await expect(await page.request.delete(api, { headers })).toBeOK();

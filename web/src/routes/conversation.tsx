@@ -1,13 +1,10 @@
 import React from "react";
 import { useNavigate, useLocation } from "react-router";
 import { useTranslation } from "react-i18next";
-import { useQuery } from "@tanstack/react-query";
-import AgentServerConversationService from "#/api/conversation-service/agent-server-conversation-service.api";
 import { getApiErrorMessage } from "#/utils/api-error-message";
 
 import { useConversationId } from "#/hooks/use-conversation-id";
 import { useConversationPanelRoute } from "#/hooks/use-conversation-panel-route";
-import { useConversationStore } from "#/stores/conversation-store";
 import { useAgentStore } from "#/stores/agent-store";
 import { useConversationStateStore } from "#/stores/conversation-state-store";
 import { useActiveBackendContext } from "#/contexts/active-backend-context";
@@ -30,14 +27,46 @@ import { ConversationMobilePanelPage } from "#/components/features/conversation/
 import { WebSocketProviderWrapper } from "#/contexts/websocket-provider-wrapper";
 import { useErrorMessageStore } from "#/stores/error-message-store";
 import { I18nKey } from "#/i18n/declaration";
-import { CONVERSATION_LAUNCH_PREFIX } from "#/stores/conversation-launch-store";
+import {
+  CONVERSATION_LAUNCH_PREFIX,
+  useConversationLaunchStore,
+} from "#/stores/conversation-launch-store";
 import { ConversationLaunchView } from "#/components/features/chat/conversation-launch-view";
 import { ConversationOpening } from "#/components/features/conversation/conversation-opening";
+import { useConversationProjectFilter } from "#/stores/conversation-project-filter-store";
+
+function RuntimeFailure({
+  error,
+  onRetry,
+}: {
+  error: unknown;
+  onRetry: () => void;
+}) {
+  const { t } = useTranslation("nexus");
+
+  return (
+    <div role="alert" className="m-auto flex flex-col items-center gap-2">
+      {getApiErrorMessage(error, t(I18nKey.CONVERSATION$OPEN_FAILED))}
+      <button type="button" onClick={onRetry}>
+        {t(I18nKey.CHAT_INTERFACE$MESSAGE_RETRY)}
+      </button>
+    </div>
+  );
+}
 
 function AppContent() {
   const { t } = useTranslation("nexus");
   const { conversationId } = useConversationId();
   const showsMobilePanelPage = useConversationPanelRoute(conversationId);
+  const launch = useConversationLaunchStore((state) =>
+    Object.values(state.launches).find(
+      (entry) => entry.targetId === conversationId,
+    ),
+  );
+  const pendingLaunch = launch && !launch.sent ? launch.id : undefined;
+  React.useEffect(() => {
+    if (launch?.sent) useConversationLaunchStore.getState().remove(launch.id);
+  }, [launch]);
 
   // The conversationId in the URL belongs to whichever backend was active
   // when the route arrived at it, unless the URL pins its owner with
@@ -68,22 +97,12 @@ function AppContent() {
 
   const metadata = useActiveConversation();
   const { data: conversation, isSuccess } = metadata;
-  const managed = conversation?.runtime_managed === true;
-  const runtime = useQuery({
-    queryKey: ["open-conversation-runtime", active.backend.id, conversationId],
-    enabled: !backendChanged && managed,
-    queryFn: async () => {
-      await AgentServerConversationService.ensureRuntime(conversationId);
-      return true;
-    },
-    gcTime: 0,
-    refetchOnMount: "always",
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-    retry: false,
-  });
+  const projectId = conversation?.project_id;
+  React.useEffect(() => {
+    if (!backendChanged && projectId !== undefined)
+      useConversationProjectFilter.getState().select(projectId);
+  }, [backendChanged, conversationId, projectId]);
   const { data: isAuthed } = useIsAuthed();
-  const { resetConversationState } = useConversationStore();
   const resetConversationRuntimeState = useConversationStateStore(
     (state) => state.reset,
   );
@@ -103,13 +122,11 @@ function AppContent() {
   React.useEffect(() => {
     if (resetForConversation.current === conversationId) return;
     resetForConversation.current = conversationId;
-    resetConversationState();
     resetConversationRuntimeState();
     setCurrentAgentState(AgentState.LOADING);
     removeErrorMessage();
   }, [
     conversationId,
-    resetConversationState,
     resetConversationRuntimeState,
     setCurrentAgentState,
     removeErrorMessage,
@@ -166,45 +183,38 @@ function AppContent() {
     return null;
   }
 
-  const failed = metadata.isError
-    ? metadata
-    : managed && runtime.isError
-      ? runtime
-      : null;
-  if (failed) {
+  if (metadata.isError) {
     return (
-      <div role="alert" className="m-auto flex flex-col items-center gap-2">
-        {getApiErrorMessage(failed.error, t(I18nKey.CONVERSATION$OPEN_FAILED))}
-        <button type="button" onClick={() => void failed.refetch()}>
-          {t(I18nKey.CHAT_INTERFACE$MESSAGE_RETRY)}
-        </button>
-      </div>
+      <RuntimeFailure
+        error={metadata.error}
+        onRetry={() => void metadata.refetch()}
+      />
     );
   }
-  if (
-    !conversation ||
-    (managed && (!runtime.isSuccess || runtime.isFetching))
-  ) {
-    return <ConversationOpening />;
+  if (!conversation) {
+    return pendingLaunch ? (
+      <ConversationLaunchView launchId={pendingLaunch} />
+    ) : (
+      <ConversationOpening />
+    );
   }
-
-  const content = (
-    <EventHandler>
-      <div data-testid="app-route" className="flex h-full min-h-0 flex-col">
-        {showsMobilePanelPage ? (
-          <ConversationMobilePanelPage
-            onNavigateBack={() => navigate(`/conversations/${conversationId}`)}
-          />
-        ) : (
-          <ConversationMain />
-        )}
-      </div>
-    </EventHandler>
-  );
-
   return (
     <WebSocketProviderWrapper conversationId={conversationId}>
-      {content}
+      <EventHandler>
+        <div data-testid="app-route" className="flex h-full min-h-0 flex-col">
+          {pendingLaunch ? (
+            <ConversationLaunchView launchId={pendingLaunch} />
+          ) : showsMobilePanelPage ? (
+            <ConversationMobilePanelPage
+              onNavigateBack={() =>
+                navigate(`/conversations/${conversationId}`)
+              }
+            />
+          ) : (
+            <ConversationMain />
+          )}
+        </div>
+      </EventHandler>
     </WebSocketProviderWrapper>
   );
 }

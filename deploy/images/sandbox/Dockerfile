@@ -58,12 +58,17 @@ RUN npm install --global \
     && npm cache clean --force
 
 RUN groupadd --gid "${AGENT_GID}" agent \
-    && useradd --uid "${AGENT_UID}" --gid agent --create-home --shell /bin/bash agent
+    && useradd --uid "${AGENT_UID}" --gid agent --create-home --shell /bin/bash agent \
+    && install -d -m 0755 /usr/local/lib/nexus
+
+COPY --chmod=0444 deploy/script/share-event-history.py /usr/local/lib/nexus/share-event-history.py
 
 USER ${AGENT_UID}:${AGENT_GID}
 WORKDIR /workspace
 
 EXPOSE 8000
 
-ENTRYPOINT ["/usr/bin/tini", "--"]
+# umask 0002: what the engine writes is readable by the group, which the API belongs to, so it can read a
+# conversation's history without starting the sandbox.
+ENTRYPOINT ["/usr/bin/tini", "--", "/bin/sh", "-c", "umask 0002 && exec \"$@\"", "sandbox"]
 CMD ["agent-server", "--host", "0.0.0.0", "--port", "8000"]

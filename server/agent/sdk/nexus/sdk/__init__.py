@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from importlib.metadata import PackageNotFoundError, version
+from typing import TYPE_CHECKING, Any
 
 from nexus.sdk.agent import (
     Agent,
@@ -32,7 +33,6 @@ from nexus.sdk.llm import (
     ImageContent,
     LLMProfileStore,
     LLMRegistry,
-    LLMStreamChunk,
     Message,
     RedactedThinkingBlock,
     RegistryEvent,
@@ -108,6 +108,18 @@ from nexus.sdk.workspace import (
     RemoteWorkspace,
     Workspace,
 )
+
+
+if TYPE_CHECKING:
+    from nexus.sdk.llm.streaming import LLMStreamChunk
+
+
+def __getattr__(name: str) -> Any:
+    if name == "LLMStreamChunk":
+        from nexus.sdk.llm import streaming
+
+        return getattr(streaming, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 try:

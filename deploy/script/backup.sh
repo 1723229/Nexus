@@ -1,8 +1,8 @@
 #!/bin/bash
 # Cold backup: stop the stack, archive .env and data/ with numeric owners and modes kept, start it again.
-#   ./script/backup.sh                 write backups/nexus-<time>.tar.gz next to the data
-#   ./script/backup.sh /mnt/backups    write it there instead
-#   ./script/backup.sh --keep 7        also delete all but the 7 newest backups in that directory
+#   bash script/backup.sh                 write backups/nexus-<time>.tar.gz next to the data
+#   bash script/backup.sh /mnt/backups    write it there instead
+#   bash script/backup.sh --keep 7        also delete all but the 7 newest backups in that directory
 #
 # The archive holds SECRET_KEY, which opens every sealed value in it: keep it where only the operator can read it, and
 # encrypt it if it leaves the host. Needs root, or an account that can read every file under data/ (the sandboxes
@@ -24,6 +24,10 @@ done
 
 [ -f .env ] || { echo "no .env here: nothing to back up" >&2; exit 1; }
 if docker compose version &> /dev/null; then COMPOSE=(docker compose); else COMPOSE=(docker-compose); fi
+
+source "$DEPLOY_DIR/script/deploy-lock.sh"
+lock_deploy
+"${COMPOSE[@]}" config --format json | python3 "$DEPLOY_DIR/script/check-isolation.py" start
 
 VOLUME_DIR="$(grep -E '^DOCKER_VOLUME_DIRECTORY=' .env | head -1 | cut -d= -f2- | tr -d '\r' || true)"
 DATA="$(cd "${VOLUME_DIR:-.}/data" && pwd)"

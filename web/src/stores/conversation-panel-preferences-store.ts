@@ -6,7 +6,6 @@ import {
   type AutomationFilterMode,
   type ConversationSortField,
   type OlderConversationCutoff,
-  type OrganizeMode,
   type ThreadScope,
 } from "#/components/features/conversation-panel/conversation-panel-list-helpers";
 
@@ -39,19 +38,16 @@ interface ConversationPanelPreferencesState {
   showLlmProfiles: boolean;
   showTagsMetadata: boolean;
   showHoverMetadata: boolean;
-  organizeMode: OrganizeMode;
   conversationSort: ConversationSortField;
   threadScope: ThreadScope;
   automationFilterMode: AutomationFilterMode;
   selectedAutomationNames: string[];
   selectedTagFacets: string[];
-  groupFolderOrder: string[];
 }
 
 /** The complete preference bundle controlled by conversation layout presets. */
 export type LayoutSettingsSlice = Pick<
   ConversationPanelPreferencesState,
-  | "organizeMode"
   | "conversationSort"
   | "threadScope"
   | "showOlderConversations"
@@ -61,7 +57,6 @@ export type LayoutSettingsSlice = Pick<
 >;
 
 export const DEFAULT_LAYOUT_SETTINGS: LayoutSettingsSlice = {
-  organizeMode: "chronological",
   conversationSort: "updated",
   threadScope: "all",
   showOlderConversations: true,
@@ -79,7 +74,6 @@ interface ConversationPanelPreferencesActions {
   toggleShowLlmProfiles: () => void;
   toggleShowTagsMetadata: () => void;
   toggleShowHoverMetadata: () => void;
-  setOrganizeMode: (value: OrganizeMode) => void;
   setConversationSort: (value: ConversationSortField) => void;
   setThreadScope: (value: ThreadScope) => void;
   setAutomationFilterMode: (value: AutomationFilterMode) => void;
@@ -96,7 +90,6 @@ interface ConversationPanelPreferencesActions {
   toggleTagFacet: (facet: string) => void;
   /** Applies a layout preset's partial bundle in one set(). */
   applyLayoutSettings: (settings: Partial<LayoutSettingsSlice>) => void;
-  setGroupFolderOrder: (order: readonly string[]) => void;
 }
 
 type ConversationPanelPreferencesStore = ConversationPanelPreferencesState &
@@ -109,7 +102,6 @@ const initialState: ConversationPanelPreferencesState = {
   automationFilterMode: "all",
   selectedAutomationNames: [],
   selectedTagFacets: [],
-  groupFolderOrder: [],
 };
 
 export const useConversationPanelPreferencesStore =
@@ -152,7 +144,6 @@ export const useConversationPanelPreferencesStore =
             showHoverMetadata: !state.showHoverMetadata,
           })),
 
-        setOrganizeMode: (value) => set(() => ({ organizeMode: value })),
         setConversationSort: (value) =>
           set(() => ({ conversationSort: value })),
         setThreadScope: (value) => set(() => ({ threadScope: value })),
@@ -186,13 +177,17 @@ export const useConversationPanelPreferencesStore =
               ? state.selectedTagFacets.filter((existing) => existing !== facet)
               : [...state.selectedTagFacets, facet],
           })),
-        setGroupFolderOrder: (order) =>
-          set(() => ({ groupFolderOrder: [...order] })),
-
         applyLayoutSettings: (settings) => set(() => ({ ...settings })),
       }),
       {
         name: "conversation-panel-preferences",
+        version: 1,
+        migrate: (persisted) => {
+          const preferences = { ...(persisted as ConversationPanelPreferencesState) };
+          Reflect.deleteProperty(preferences, "organizeMode");
+          Reflect.deleteProperty(preferences, "groupFolderOrder");
+          return preferences;
+        },
         storage: createJSONStorage(() => localStorage),
         // Only persist the data fields — actions are recreated on each load.
         partialize: (state): ConversationPanelPreferencesState => ({
@@ -206,13 +201,11 @@ export const useConversationPanelPreferencesStore =
           showLlmProfiles: state.showLlmProfiles,
           showTagsMetadata: state.showTagsMetadata,
           showHoverMetadata: state.showHoverMetadata,
-          organizeMode: state.organizeMode,
           conversationSort: state.conversationSort,
           threadScope: state.threadScope,
           automationFilterMode: state.automationFilterMode,
           selectedAutomationNames: state.selectedAutomationNames,
           selectedTagFacets: state.selectedTagFacets,
-          groupFolderOrder: state.groupFolderOrder,
         }),
       },
     ),

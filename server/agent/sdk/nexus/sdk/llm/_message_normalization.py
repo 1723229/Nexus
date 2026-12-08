@@ -1,6 +1,9 @@
-from litellm import ResponseFunctionToolCall
-from litellm.types.responses.main import OutputFunctionToolCall
+from typing import TYPE_CHECKING
+
+from openai.types.responses import ResponseFunctionToolCall
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
+
+from nexus.sdk.llm._litellm import submodule
 
 
 class _ProviderFields(BaseModel):
@@ -55,13 +58,16 @@ class ReasoningOutput(_ProviderFields):
     status: str | None = None
 
 
-ResponseOutput = (
-    MessageOutput
-    | FunctionOutput
-    | ReasoningOutput
-    | ResponseFunctionToolCall
-    | OutputFunctionToolCall
-)
+if TYPE_CHECKING:
+    from litellm.types.responses.main import OutputFunctionToolCall
+
+    ResponseOutput = (
+        MessageOutput
+        | FunctionOutput
+        | ReasoningOutput
+        | ResponseFunctionToolCall
+        | OutputFunctionToolCall
+    )
 
 
 def normalize_text_part(part: object) -> _TextPart | None:
@@ -74,7 +80,7 @@ def normalize_text_part(part: object) -> _TextPart | None:
     return None
 
 
-def normalize_response_output(item: object) -> ResponseOutput | None:
+def normalize_response_output(item: object) -> "ResponseOutput | None":
     """Project provider objects and mappings onto the fields the SDK consumes."""
     try:
         kind = _OutputKind.model_validate(item).type
@@ -83,7 +89,8 @@ def normalize_response_output(item: object) -> ResponseOutput | None:
     if kind == "message":
         return MessageOutput.model_validate(item)
     if kind == "function_call":
-        if isinstance(item, (ResponseFunctionToolCall, OutputFunctionToolCall)):
+        output_call = submodule("types.responses.main").OutputFunctionToolCall
+        if isinstance(item, (ResponseFunctionToolCall, output_call)):
             return item
         return FunctionOutput.model_validate(item)
     if kind == "reasoning":

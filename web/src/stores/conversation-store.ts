@@ -35,7 +35,6 @@ interface ConversationState {
   messageRestoreIfEmpty: IMessageToSend | null;
   shouldShownAgentLoading: boolean;
   submittedMessage: string | null;
-  shouldHideSuggestions: boolean; // New state to hide suggestions when input expands
   hasRightPanelToggled: boolean;
 }
 
@@ -45,7 +44,6 @@ interface ConversationActions {
   setIsOverviewPanelPeeked: (isOverviewPanelPeeked: boolean) => void;
   setSelectedTab: (selectedTab: ConversationTab | null) => void;
   setShouldShownAgentLoading: (shouldShownAgentLoading: boolean) => void;
-  setShouldHideSuggestions: (shouldHideSuggestions: boolean) => void;
   addImages: (images: File[]) => void;
   addFiles: (files: File[]) => void;
   toggleImageUploadAsFile: (fileName: string) => void;
@@ -65,7 +63,6 @@ interface ConversationActions {
   restoreMessageToInputIfEmpty: (text: string) => void;
   clearMessageRestoreIfEmpty: () => void;
   setSubmittedMessage: (message: string | null) => void;
-  resetConversationState: () => void;
   setHasRightPanelToggled: (hasRightPanelToggled: boolean) => void;
 }
 
@@ -99,7 +96,6 @@ export const useConversationStore = create<ConversationStore>()(
       messageRestoreIfEmpty: null,
       shouldShownAgentLoading: false,
       submittedMessage: null,
-      shouldHideSuggestions: false,
       hasRightPanelToggled: false,
 
       // Actions
@@ -121,16 +117,6 @@ export const useConversationStore = create<ConversationStore>()(
 
       setShouldShownAgentLoading: (shouldShownAgentLoading) =>
         set({ shouldShownAgentLoading }, false, "setShouldShownAgentLoading"),
-
-      setShouldHideSuggestions: (shouldHideSuggestions) =>
-        set(
-          (state) =>
-            state.shouldHideSuggestions === shouldHideSuggestions
-              ? state
-              : { shouldHideSuggestions },
-          false,
-          "setShouldHideSuggestions",
-        ),
 
       addImages: (images) =>
         set(
@@ -310,9 +296,6 @@ export const useConversationStore = create<ConversationStore>()(
 
       setSubmittedMessage: (submittedMessage) =>
         set({ submittedMessage }, false, "setSubmittedMessage"),
-
-      resetConversationState: () =>
-        set({ shouldHideSuggestions: false }, false, "resetConversationState"),
 
       setHasRightPanelToggled: (hasRightPanelToggled) =>
         set({ hasRightPanelToggled }, false, "setHasRightPanelToggled"),

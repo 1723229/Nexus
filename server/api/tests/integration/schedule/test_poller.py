@@ -1,8 +1,10 @@
 """The poller on a real Postgres, with a clock the test holds."""
 
 import asyncio
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import httpx
 import pytest
@@ -21,6 +23,7 @@ from src.modules.schedule.exceptions import ScheduleLimitReachedError
 from src.modules.schedule.models import ExecutionStatus, ScheduleDisableEvent, ScheduleExecution, ScheduleJob
 from src.modules.schedule.poller import (
     FAILURES_TO_DISABLE,
+    REASON_EXHAUSTED,
     REASON_FAILING,
     REASON_INVALID,
     REASON_OWNER_LEFT,
@@ -31,7 +34,7 @@ from src.modules.schedule.poller import (
     settle,
     start_queued,
 )
-from src.modules.schedule.schemas import ScheduleCreate
+from src.modules.schedule.schemas import ScheduleCreate, ScheduleUpdate
 from src.modules.schedule.service import MAX_JOBS_PER_USER, ScheduleService
 from src.modules.user.models import User
 from tests.model_routing import seed_selection
@@ -90,6 +93,24 @@ async def test_a_due_job_gets_one_queued_run_named_by_its_tick(db_session: Async
     assert (await _fresh(db_session, job)).last_triggered_at == at(2026, 12, 3, 12)
 
 
+@pytest.mark.parametrize("delay_minutes", [0, 3, 120])
+async def test_the_last_finite_occurrence_is_queued_once_and_can_still_dispatch(db_session, test_user, delay_minutes):
+    last = at(2026, 12, 31, 9)
+    job = await _job(db_session, test_user["id"], cron="0 9 31 12 * 0 2026", next_run_at=last)
+    identifier = job.id
+    now = last + timedelta(minutes=delay_minutes)
+
+    report = await poll(db_session, now=now)
+    assert report.queued == report.disabled == [identifier]
+    assert (await poll(db_session, now=now + timedelta(minutes=1))).queued == []
+    assert (await _fresh(db_session, job)).disabled_reason == REASON_EXHAUSTED
+    [run] = await _executions(db_session, identifier)
+    assert run.status == "queued" and run.tick == last.isoformat()
+    launch = _Launcher()
+    assert await start_queued(db_session, now=now, launch=launch) == 1
+    assert (await _executions(db_session, identifier))[0].conversation_id is not None
+
+
 async def test_polling_again_in_the_same_tick_adds_nothing(db_session: AsyncSession, test_user: dict) -> None:
     job = await _job(db_session, test_user["id"])
 
@@ -103,7 +124,9 @@ async def test_polling_again_in_the_same_tick_adds_nothing(db_session: AsyncSess
 async def test_a_repeated_delivery_of_the_same_tick_lands_one_row(db_session: AsyncSession, test_user: dict) -> None:
     job = await _job(db_session, test_user["id"])
     await poll(db_session, now=NOON)
-    await db_session.execute(update(ScheduleJob).where(ScheduleJob.id == job.id).values(last_triggered_at=None))
+    await db_session.execute(
+        update(ScheduleJob).where(ScheduleJob.id == job.id).values(last_triggered_at=None, next_run_at=None)
+    )
     await db_session.commit()
 
     await poll(db_session, now=NOON + timedelta(minutes=1))
@@ -191,6 +214,54 @@ async def test_a_job_that_allows_overlap_queues_the_next_tick_anyway(db_session:
     assert [run.status for run in await _executions(db_session, job.id)] == ["queued", "queued"]
 
 
+async def test_a_finished_conversation_does_not_skip_the_next_tick(db_session: AsyncSession, test_user: dict) -> None:
+    job = await _job(db_session, test_user["id"])
+    await poll(db_session, now=NOON)
+    await start_queued(db_session, launch=_Launcher(), now=NOON)
+    [previous] = await _executions(db_session, job.id)
+    await db_session.execute(
+        update(Conversation).where(Conversation.id == previous.conversation_id).values(execution_status="finished")
+    )
+    await db_session.commit()
+
+    report = await poll(db_session, now=NOON + timedelta(hours=1))
+
+    assert report.queued == [job.id] and report.skipped == 0
+
+
+async def test_one_tick_is_recorded_for_every_due_job_across_batches(
+    db_session: AsyncSession, test_user: dict, test_user_2: dict
+) -> None:
+    owners = (test_user["id"], test_user_2["id"])
+    jobs = [ScheduleJob(owner_id=owners[i % 2], name=f"due-{i}", cron="* * * * *", prompt="test") for i in range(51)]
+    for job in jobs:
+        job.created_at = CREATED
+    db_session.add_all(jobs)
+    await db_session.commit()
+
+    report = await poll(db_session, now=NOON)
+
+    assert set(report.queued) == {job.id for job in jobs}
+    executions = (await db_session.scalars(select(ScheduleExecution))).all()
+    assert len(executions) == 51
+    assert {run.tick for run in executions} == {NOON.isoformat()}
+
+
+async def test_after_downtime_a_stored_deadline_still_coalesces_to_the_latest_tick(
+    db_session: AsyncSession, test_user: dict
+) -> None:
+    owner = test_user["id"]
+    job = await ScheduleService().create(
+        ScheduleCreate(name="coalesced", cron="* * * * *", prompt="test"), owner, db_session, now=NOON
+    )
+    after_downtime = NOON + timedelta(minutes=8)
+
+    assert (await poll(db_session, now=after_downtime)).queued == [job.id]
+    [run] = await _executions(db_session, job.id)
+    assert run.tick == after_downtime.isoformat()
+    assert (await ScheduleService().get(job.id, owner, db_session)).next_run_at == after_downtime + timedelta(minutes=1)
+
+
 async def test_a_project_job_is_switched_off_when_its_owner_left_the_project(
     db_session: AsyncSession, test_user: dict, test_user_2: dict
 ) -> None:
@@ -216,7 +287,7 @@ class _Launcher:
         self.fail = fail
         self.seen: list[int] = []
 
-    async def __call__(self, db: AsyncSession, job: ScheduleJob) -> str:
+    async def __call__(self, db: AsyncSession, job: ScheduleJob, _execution: ScheduleExecution) -> str:
         self.seen.append(job.id)
         if self.fail is not None:
             raise self.fail
@@ -239,17 +310,38 @@ async def test_a_queued_run_is_launched_and_linked_to_its_conversation(db_sessio
     assert run.status == "running" and run.started_at == NOON and run.conversation_id is not None
 
 
+@pytest.mark.parametrize("reenable", [False, True])
+async def test_pausing_cancels_queued_cron_runs_but_allows_a_manual_run(
+    db_session: AsyncSession, test_user: dict, reenable: bool
+) -> None:
+    owner = test_user["id"]
+    job = await _job(db_session, owner)
+    await poll(db_session, now=NOON)
+    service = ScheduleService()
+    await service.change(job.id, ScheduleUpdate(enabled=False), owner, db_session, now=NOON)
+    manual = await service.run_now(job.id, owner, db_session)
+    if reenable:
+        await service.change(job.id, ScheduleUpdate(enabled=True), owner, db_session, now=NOON)
+
+    launcher = _Launcher()
+    assert await start_queued(db_session, launch=launcher, now=NOON) == 1
+
+    automatic, explicit = await _executions(db_session, job.id)
+    assert automatic.status == "cancelled" and automatic.conversation_id is None
+    assert explicit.id == manual.id and explicit.status == "running" and explicit.conversation_id
+
+
 async def test_launch_rollback_does_not_interrupt_the_rest_of_the_batch(db_session: AsyncSession, test_user: dict) -> None:
     bad_id = (await _job(db_session, test_user["id"])).id
     good_id = (await _job(db_session, test_user["id"])).id
     await poll(db_session, now=NOON)
 
-    async def launch(db: AsyncSession, job: ScheduleJob) -> str:
+    async def launch(db: AsyncSession, job: ScheduleJob, execution: ScheduleExecution) -> str:
         if job.id == bad_id:
             # The production launcher may have opened a transaction before it fails.
             await db.execute(select(Conversation.id).limit(1))
             raise RuntimeError("Model credential unavailable")
-        return await _Launcher()(db, job)
+        return await _Launcher()(db, job, execution)
 
     assert await start_queued(db_session, launch=launch, now=NOON) == 1
     [bad] = await _executions(db_session, bad_id)
@@ -285,7 +377,7 @@ async def test_a_launch_that_fails_is_recorded_as_failed(db_session: AsyncSessio
 async def _fail_runs(db: AsyncSession, job: ScheduleJob, count: int, start: datetime) -> None:
     for number in range(count):
         now = start + timedelta(hours=number)
-        await db.execute(update(ScheduleJob).where(ScheduleJob.id == job.id).values(last_triggered_at=None))
+        await db.execute(update(ScheduleJob).where(ScheduleJob.id == job.id).values(last_triggered_at=None, next_run_at=None))
         await db.commit()
         await poll(db, now=now)
         await start_queued(db, launch=_Launcher(fail=RuntimeError("boom")), now=now)
@@ -310,7 +402,9 @@ async def test_consecutive_failures_switch_the_job_off_in_the_same_pass(db_sessi
 async def test_a_success_between_failures_resets_the_count(db_session: AsyncSession, test_user: dict) -> None:
     job = await _job(db_session, test_user["id"], overlap_policy="allow")
     await _fail_runs(db_session, job, 2, at(2026, 12, 3, 12, 5))
-    await db_session.execute(update(ScheduleJob).where(ScheduleJob.id == job.id).values(last_triggered_at=None))
+    await db_session.execute(
+        update(ScheduleJob).where(ScheduleJob.id == job.id).values(last_triggered_at=None, next_run_at=None)
+    )
     await db_session.commit()
     await poll(db_session, now=at(2026, 12, 3, 15, 5))
     await start_queued(db_session, launch=_Launcher(), now=at(2026, 12, 3, 15, 5))
@@ -337,7 +431,15 @@ async def test_after_it_is_switched_on_again_only_later_failures_count(db_sessio
 
 @pytest.mark.parametrize(
     ("conversation_status", "expected"),
-    [("finished", "succeeded"), ("error", "failed"), ("running", "running"), ("idle", "running")],
+    [
+        ("finished", "succeeded"),
+        ("error", "failed"),
+        ("stuck", "failed"),
+        ("running", "running"),
+        ("waiting_for_confirmation", "running"),
+        ("paused", "running"),
+        ("idle", "running"),
+    ],
 )
 async def test_a_run_closes_when_its_conversation_ends(
     db_session: AsyncSession, test_user: dict, conversation_status: str, expected: str
@@ -434,12 +536,12 @@ async def test_lost_run_sweep_during_a_slow_launch_preserves_live_and_queued_wor
     swept = []
     other_started = []
 
-    async def slow_launch(db: AsyncSession, job: ScheduleJob) -> str:
+    async def slow_launch(db: AsyncSession, job: ScheduleJob, execution: ScheduleExecution) -> str:
         await db.commit()  # Provisioning makes its reservation visible before it starts the container.
         async with factory() as worker:
             swept.append(await give_up_on_lost_runs(worker, now=NOON + timedelta(hours=1), after=timedelta(minutes=15)))
             other_started.append(await start_queued(worker, launch=_Launcher(), now=NOON + timedelta(hours=1)))
-        return await _Launcher()(db, job)
+        return await _Launcher()(db, job, execution)
 
     assert await start_queued(db_session, launch=slow_launch, now=NOON) == 1
     assert swept == [0] and other_started == [1]
@@ -509,6 +611,104 @@ async def test_worker_can_launch_with_one_pool_connection(db_session: AsyncSessi
             assert await start_queued(worker, launch=_Launcher(), now=NOON) == 1
     finally:
         await engine.dispose()
+
+
+@pytest.mark.parametrize("accepted_before_disconnect", [False, True])
+@pytest.mark.parametrize("delay_confirmation", [False, True])
+async def test_worker_restart_resolves_dispatch_with_the_same_message_identity(
+    db_session: AsyncSession,
+    test_user: dict,
+    test_db_engine,
+    monkeypatch,
+    accepted_before_disconnect: bool,
+    delay_confirmation: bool,
+) -> None:
+    owner = test_user["id"]
+    selection = await seed_selection(db_session, owner, "schedule-replay-test")
+    job = await _job(db_session, owner)
+    await poll(db_session, now=NOON)
+    cid = str(uuid.uuid4())
+    sessions = async_sessionmaker(test_db_engine, expire_on_commit=False)
+    creates = []
+    posted: list[dict[str, Any]] = []
+    saved: dict[str, Any] = {}
+    linked_before_post = []
+
+    async def provision(db, owner, payload, **kwargs):
+        creates.append(cid)
+        assert kwargs["scheduled"] is True
+        # A retry's rollback expires both of the launcher's loaded ORM objects.
+        await db.rollback()
+        db.add(Conversation(id=cid, owner_id=owner, execution_snapshot=selection.snapshot()))
+        await db.flush()
+        db.add(SandboxInstance(conversation_id=cid, state="running", endpoint="http://sandbox.test"))
+        await db.commit()
+        return cid
+
+    async def engine(request):
+        if request.method == "GET":
+            assert request.url.path.endswith(f"/conversations/{cid}"), "do not confuse a saved event with a started run"
+            return httpx.Response(
+                200, json={"execution_status": "idle" if delay_confirmation and len(posted) == 2 else "running"}
+            )
+        assert request.method == "POST"
+        body = json.loads(request.content)
+        async with sessions() as observer:
+            [run] = await _executions(observer, job.id)
+            linked_before_post.append(run.conversation_id)
+        posted.append(body)
+        message_id = body.get("client_message_id")
+        if accepted_before_disconnect or len(posted) > 1:
+            saved[message_id] = {"kind": "MessageEvent", "source": "user", "id": message_id}
+        if len(posted) == 1:
+            raise asyncio.CancelledError
+        return httpx.Response(200)
+
+    monkeypatch.setattr(scheduled_launcher, "create", provision)
+    driver = DockerSandboxDriver(deployment=f"schedule-{uuid.uuid4().hex}")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(engine)) as client:
+        launch = scheduled_launcher.make_launcher(driver=driver, client=client)
+        with pytest.raises(asyncio.CancelledError):
+            await start_queued(db_session, launch=launch, now=NOON)
+        await ScheduleService().change(job.id, ScheduleUpdate(prompt="Edited after dispatch"), owner, db_session)
+        resumed = await start_queued(db_session, launch=launch, now=NOON + timedelta(minutes=1))
+        if delay_confirmation:
+            assert resumed == 0
+            [pending] = await _executions(db_session, job.id)
+            assert pending.dispatch_prompt == "do the thing"
+            resumed = await start_queued(db_session, launch=launch, now=NOON + timedelta(minutes=2))
+        assert resumed == 1
+
+    [run] = await _executions(db_session, job.id)
+    assert creates == [cid] and run.status == "running" and run.conversation_id == cid
+    assert linked_before_post == [cid] * len(posted)
+    assert len(posted) == 2 + int(delay_confirmation)
+    assert len(saved) == 1 and uuid.UUID(posted[0]["client_message_id"])
+    assert all(body == posted[0] for body in posted)
+    assert posted[0]["content"][0]["text"] == "do the thing"
+
+
+async def test_unconfirmed_dispatch_expires_without_losing_its_conversation(db_session: AsyncSession, test_user: dict) -> None:
+    job = await _job(db_session, test_user["id"])
+    conversation = Conversation(id=str(uuid.uuid4()), owner_id=job.owner_id)
+    db_session.add(conversation)
+    await db_session.flush()
+    execution = ScheduleExecution(
+        job_id=job.id,
+        tick=NOON.isoformat(),
+        conversation_id=conversation.id,
+        dispatch_prompt=job.prompt,
+        status="running",
+        started_at=NOON,
+    )
+    db_session.add(execution)
+    await db_session.commit()
+
+    now = NOON + timedelta(minutes=16)
+    assert await give_up_on_lost_runs(db_session, now=now, after=timedelta(minutes=15)) == 1
+    [run] = await _executions(db_session, job.id)
+    assert run.conversation_id == conversation.id and run.status == "failed"
+    assert run.dispatch_prompt is None and "confirm" in (run.error or "")
 
 
 @pytest.mark.parametrize(

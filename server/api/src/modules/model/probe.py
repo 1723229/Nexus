@@ -20,6 +20,7 @@ from ..sandbox.launch import LaunchSpec
 from ..sandbox.profile_service import SandboxProfileService
 from .adapters import Adapter
 from .resolver import Credential
+from .routing_schemas import EffortSettings
 
 PROBE_SLOTS = (7265020, 7265021)
 
@@ -75,7 +76,7 @@ async def catalog(db: AsyncSession, protocol: str, cred: Credential) -> list[str
         return cast(list[str], response.json()["models"])
 
 
-async def probe(db: AsyncSession, adapter: Adapter, cred: Credential) -> None:
+async def probe(db: AsyncSession, adapter: Adapter, cred: Credential) -> dict:
     async with sandbox(db) as (client, identifier):
         body = engine_request(
             conversation_id=identifier, agent_kind=adapter.id, model=cred.model, tags={}, secrets=adapter.build(cred)
@@ -105,3 +106,4 @@ async def probe(db: AsyncSession, adapter: Adapter, cred: Credential) -> None:
         proof = await client.get(f"{path}/workspace/probe-result.txt")
         if proof.status_code != 200 or proof.text.strip() != marker:
             raise HTTPException(422, "The native tool did not produce the expected result.")
+        return EffortSettings.model_validate(state).model_dump()

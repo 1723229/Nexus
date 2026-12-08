@@ -49,7 +49,6 @@ describe("conversation store", () => {
       messageRestoreIfEmpty: null,
       shouldShownAgentLoading: false,
       submittedMessage: null,
-      shouldHideSuggestions: false,
       hasRightPanelToggled: false,
     });
   });
@@ -108,19 +107,17 @@ describe("conversation store", () => {
     });
   });
 
-  it("updates the panel, tab, loading, and suggestion flags", () => {
+  it("updates the panel, tab, and loading flags", () => {
     const store = useConversationStore.getState();
     store.setIsRightPanelShown(true);
     store.setSelectedTab("terminal");
     store.setShouldShownAgentLoading(true);
-    store.setShouldHideSuggestions(true);
     store.setHasRightPanelToggled(true);
 
     expect(useConversationStore.getState()).toMatchObject({
       isRightPanelShown: true,
       selectedTab: "terminal",
       shouldShownAgentLoading: true,
-      shouldHideSuggestions: true,
       hasRightPanelToggled: true,
     });
   });
@@ -257,14 +254,6 @@ describe("conversation store", () => {
     });
   });
 
-  it("resets transient conversation state", () => {
-    useConversationStore.setState({ shouldHideSuggestions: true });
-
-    useConversationStore.getState().resetConversationState();
-
-    expect(useConversationStore.getState().shouldHideSuggestions).toBe(false);
-  });
-
   it.each([
     [
       "setIsRightPanelShown",
@@ -287,10 +276,6 @@ describe("conversation store", () => {
     [
       "setSubmittedMessage",
       () => useConversationStore.getState().setSubmittedMessage("message"),
-    ],
-    [
-      "resetConversationState",
-      () => useConversationStore.getState().resetConversationState(),
     ],
   ])("%s preserves unrelated store state and actions", (_name, update) => {
     useConversationStore.setState({ selectedTab: "terminal" });

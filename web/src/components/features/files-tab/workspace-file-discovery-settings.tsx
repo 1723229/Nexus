@@ -13,7 +13,9 @@ import {
   ModalBody,
 } from "#/components/shared/modals/modal-body";
 import { BrandButton } from "#/components/features/settings/brand-button";
+import formStyles from "#/components/features/skills/resource-form.module.css";
 import { cn } from "#/utils/utils";
+import styles from "./files-workspace.module.css";
 
 function DiscoveryForm({
   options,
@@ -60,7 +62,7 @@ function DiscoveryForm({
         testID="file-discovery-settings-modal"
         width="md"
         className={cn(
-          "file-discovery-viewport-height items-stretch overflow-y-auto",
+          "file-discovery-viewport-height items-stretch gap-3 overflow-y-auto border border-border bg-canvas-base",
           MODAL_MAX_WIDTH_VIEWPORT,
         )}
       >
@@ -69,7 +71,7 @@ function DiscoveryForm({
         </h2>
         <p className="text-sm text-muted">{t(I18nKey.FILES$DISCOVERY_SCOPE)}</p>
         <form
-          className="flex flex-col gap-4"
+          className={`${formStyles.fields} flex flex-col gap-4`}
           onSubmit={(event) => {
             event.preventDefault();
             if (valid && !isSaving)
@@ -113,6 +115,7 @@ function DiscoveryForm({
           <label className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"
+              className={formStyles.check}
               checked={includeSymlinks}
               disabled={isSaving}
               onChange={(event) => setIncludeSymlinks(event.target.checked)}
@@ -124,7 +127,7 @@ function DiscoveryForm({
               {t(I18nKey.FILES$DISCOVERY_SAVE_ERROR)}
             </p>
           )}
-          <div className="flex flex-wrap justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-3">
             <BrandButton
               type="button"
               variant="secondary"
@@ -172,7 +175,7 @@ function DiscoveryControl({
       <button
         type="button"
         onClick={() => setIsOpen(true)}
-        className="px-2 py-1 text-xs text-muted hover:text-contrast"
+        className={`${styles.tool} px-2`}
         data-testid="file-discovery-settings"
       >
         {t(I18nKey.FILES$DISCOVERY_SETTINGS)}

@@ -4,13 +4,15 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.infrastructure.config.settings import settings
 from src.modules.conversation.cleanup import remove_expired
 from src.modules.conversation.models import Conversation
+from src.modules.conversation.tasks import remove_expired_directories
 from src.modules.project.models import Project
-from src.modules.sandbox.models import SandboxInstance
+from src.modules.sandbox.models import SandboxEvent, SandboxInstance, SandboxQuota
 
 RETENTION = timedelta(days=7)
 OLD = timedelta(days=8)
@@ -195,3 +197,27 @@ async def test_a_second_sweep_has_nothing_left_to_do(db_session: AsyncSession, t
     assert first.projects == [project]
     assert second.sessions == []
     assert second.projects == []
+
+
+async def test_cleanup_records_directory_removals_and_expires_only_old_audit_rows(
+    db_session: AsyncSession, test_user: dict, tmp_path: Path, monkeypatch
+):
+    monkeypatch.setattr(settings, "SANDBOX_DATA_DIR", str(tmp_path))
+    db_session.add(SandboxQuota(scope="platform", retain_days=2))
+    expired, retained = SandboxEvent(kind="created", actor_type="system"), SandboxEvent(kind="created", actor_type="system")
+    expired.created_at = datetime.now(UTC) - timedelta(days=31)
+    retained.created_at = datetime.now(UTC) - timedelta(days=29)
+    db_session.add_all((expired, retained))
+    await db_session.commit()
+    old = _session_dir(tmp_path, await _conversation(db_session, test_user["id"], deleted_ago=timedelta(days=3)))
+    recent = _session_dir(tmp_path, await _conversation(db_session, test_user["id"], deleted_ago=RECENT))
+
+    assert await remove_expired_directories(db_session) == 1
+    assert not old.exists()
+    assert recent.is_dir()
+    assert await remove_expired_directories(db_session) == 0
+
+    events = (await db_session.scalars(select(SandboxEvent).order_by(SandboxEvent.id))).all()
+    assert [event.kind for event in events] == ["created", "cleanup_removed_dirs"]
+    assert events[0].id == retained.id
+    assert events[1].detail == {"conversations": 1, "projects": 0}

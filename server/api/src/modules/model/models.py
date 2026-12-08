@@ -3,6 +3,7 @@
 from datetime import datetime
 
 from sqlalchemy import DateTime, ForeignKey, String, Text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ...infrastructure.database.models import TimestampMixin
@@ -34,6 +35,7 @@ class ModelRoute(Base, TimestampMixin):
     tested_executor: Mapped[str | None] = mapped_column(String(64), default=None)
     tested_provider_revision: Mapped[int | None] = mapped_column(default=None)
     tested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    tested_effort: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True), default=None)
 
 
 class ExecutionPolicy(Base):

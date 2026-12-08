@@ -20,9 +20,8 @@ describe("WorkspacePath", () => {
 
     render(<WorkspacePath path={path} />);
 
-    expect(screen.getByTestId("files-tab-workspace-path")).toHaveTextContent(
-      "WORKSPACE$TITLE:",
-    );
+    const heading = within(screen.getByTestId("files-tab-workspace-path"));
+    expect(heading.getByText("WORKSPACE$TITLE", { exact: true })).toBeVisible();
     expect(
       screen.getByTestId("files-tab-workspace-path-value"),
     ).toHaveTextContent(path);

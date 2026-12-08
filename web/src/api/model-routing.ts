@@ -1,4 +1,5 @@
 import { AgentServerClient } from "@nexus/client/clients";
+import type { ACPEffortOption } from "@nexus/client";
 import { getAgentServerClientOptions } from "./agent-server-client-options";
 
 export type Scope = "personal" | "global";
@@ -43,13 +44,18 @@ interface RouteList {
   policy_revision: number;
   protocols: string[];
 }
+interface EffectiveModel {
+  source: Scope | "none";
+  model: string | null;
+  effort?: {
+    current_effort: string | null;
+    available_efforts: ACPEffortOption[];
+  } | null;
+}
 const client = () =>
   new AgentServerClient(getAgentServerClientOptions({ timeout: 190_000 }));
 export const modelApi = {
-  effective: () =>
-    client().get<{ source: Scope | "none"; model: string | null }>(
-      "/api/model-routes/effective",
-    ),
+  effective: () => client().get<EffectiveModel>("/api/model-routes/effective"),
   providers: (scope: Scope) =>
     client().get<Provider[]>(`/api/model-providers?scope=${scope}`),
   routes: (scope: Scope) =>

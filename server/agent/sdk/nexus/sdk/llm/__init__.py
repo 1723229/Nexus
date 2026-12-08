@@ -1,3 +1,5 @@
+from typing import TYPE_CHECKING, Any
+
 from nexus.sdk.llm.auth import (
     OPENAI_CODEX_MODELS,
     CredentialStore,
@@ -60,16 +62,29 @@ from nexus.sdk.llm.router import (
 )
 from nexus.sdk.llm.streaming import (
     AsyncTokenCallbackType,
-    LLMStreamChunk,
     TokenCallbackType,
 )
 from nexus.sdk.llm.utils.metrics import Metrics, MetricsSnapshot, TokenUsage
 from nexus.sdk.llm.utils.runtime_metadata import ModelRuntimeMetadata
-from nexus.sdk.llm.utils.unverified_models import (
-    UNVERIFIED_MODELS_EXCLUDING_BEDROCK,
-    get_unverified_models,
-)
+from nexus.sdk.llm.utils.unverified_models import get_unverified_models
 from nexus.sdk.llm.utils.verified_models import VERIFIED_MODELS
+
+
+if TYPE_CHECKING:
+    from nexus.sdk.llm.streaming import LLMStreamChunk
+    from nexus.sdk.llm.utils.unverified_models import UNVERIFIED_MODELS_EXCLUDING_BEDROCK
+
+
+def __getattr__(name: str) -> Any:
+    if name == "LLMStreamChunk":
+        from nexus.sdk.llm import streaming
+
+        return getattr(streaming, name)
+    if name == "UNVERIFIED_MODELS_EXCLUDING_BEDROCK":
+        from nexus.sdk.llm.utils import unverified_models
+
+        return getattr(unverified_models, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 __all__ = [

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import React from "react";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
@@ -16,7 +16,6 @@ import ConversationView from "#/routes/conversation";
 import type { Backend } from "#/api/backend-registry/types";
 import type { AppConversation } from "#/api/conversation-service/agent-server-conversation-service.types";
 import { useOptimisticUserMessageStore } from "#/stores/optimistic-user-message-store";
-import { useConversationStore } from "#/stores/conversation-store";
 import { useErrorMessageStore } from "#/stores/error-message-store";
 import { displayErrorToast } from "#/utils/custom-toast-handlers";
 
@@ -183,26 +182,20 @@ afterEach(() => {
 });
 
 describe("managed conversation workspace", () => {
-  it("waits for the platform and retries a failed open before mounting the conversation", async () => {
+  it("mounts a stopped conversation without asking the platform to start it", async () => {
     const open = vi.mocked(AgentServerConversationService.ensureRuntime);
-    try {
-      open.mockRejectedValueOnce(new Error("engine unavailable"));
-      vi.mocked(
-        AgentServerConversationService.batchGetAppConversations,
-      ).mockResolvedValue([
-        { ...makeConversation(CONVERSATION_ID), runtime_managed: true },
-      ]);
-      renderConversation();
-      await screen.findByRole("alert");
-      expect(screen.queryByTestId("conversation-main")).toBeNull();
-      open.mockResolvedValueOnce(undefined);
-      await act(async () => screen.getByRole("button").click());
-      await screen.findByTestId("conversation-main");
-      expect(open).toHaveBeenCalledTimes(2);
-      expect(open).toHaveBeenCalledWith(CONVERSATION_ID);
-    } finally {
-      open.mockReset();
-    }
+    vi.mocked(
+      AgentServerConversationService.batchGetAppConversations,
+    ).mockResolvedValue([
+      {
+        ...makeConversation(CONVERSATION_ID),
+        runtime_managed: true,
+        sandbox_status: "PAUSED",
+      },
+    ]);
+    renderConversation();
+    await screen.findByTestId("conversation-main");
+    expect(open).not.toHaveBeenCalled();
   });
 });
 

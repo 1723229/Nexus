@@ -1,5 +1,5 @@
 import React from "react";
-import { Check } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import { cn } from "#/utils/utils";
 import {
   dropdownMenuRowClassName,
@@ -16,6 +16,7 @@ export function MenuRow({
   testId,
   disabled,
   destructive,
+  expanded,
   variant = "radio",
 }: {
   icon: React.ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
@@ -26,6 +27,7 @@ export function MenuRow({
   onClick: () => void;
   testId?: string;
   disabled?: boolean;
+  expanded?: boolean;
   /** Destructive action rows (delete/reset) render in the danger color. */
   destructive?: boolean;
   /**
@@ -46,6 +48,7 @@ export function MenuRow({
       type="button"
       role={role}
       aria-checked={selected === undefined ? undefined : Boolean(selected)}
+      aria-expanded={expanded}
       data-testid={testId}
       disabled={disabled}
       onClick={onClick}
@@ -73,6 +76,15 @@ export function MenuRow({
           </span>
         ) : null}
       </span>
+      {expanded !== undefined && (
+        <ChevronDown
+          className={cn(
+            "size-3.5 shrink-0 text-muted",
+            expanded && "rotate-180",
+          )}
+          aria-hidden
+        />
+      )}
       {selected === undefined ? null : variant === "toggle" ? (
         <ToggleSwitchVisual
           enabled={Boolean(selected)}

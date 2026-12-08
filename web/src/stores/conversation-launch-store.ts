@@ -10,6 +10,8 @@ export interface ConversationLaunch {
   title?: string;
   attachmentNames: string[];
   targetId?: string;
+  socketReady?: boolean;
+  sent?: boolean;
   error?: string;
   /** The failure was about timing or capacity, so sending the same message again later can work. */
   retryable?: boolean;
@@ -19,16 +21,21 @@ export interface ConversationLaunch {
 export interface HomeDraft {
   files: File[];
   images: File[];
+  imagesMarkedUploadAsFile?: string[];
+  pastedImageNames?: string[];
   projectId?: number | null;
   choices?: ResourceChoice[];
+  acpEffort?: string;
+  effortModel?: string | null;
+  appliedEffort?: string;
   createdId?: string;
   pendingSend?: { id: string; prompt: string; text: string };
 }
 
 interface LaunchState {
   launches: Record<string, ConversationLaunch>;
-  homeDraft?: HomeDraft;
-  setHomeDraft: (draft?: HomeDraft) => void;
+  homeDrafts: Record<string, HomeDraft>;
+  setHomeDraft: (projectId: number | null, draft?: HomeDraft) => void;
   begin: (
     message: string,
     title?: string,
@@ -37,7 +44,10 @@ interface LaunchState {
   update: (
     id: string,
     update: Partial<
-      Pick<ConversationLaunch, "targetId" | "error" | "retryable" | "retry">
+      Pick<
+        ConversationLaunch,
+        "targetId" | "socketReady" | "sent" | "error" | "retryable" | "retry"
+      >
     >,
   ) => void;
   remove: (id: string) => void;
@@ -46,7 +56,15 @@ interface LaunchState {
 // In-memory handoff only: a launch id is never sent to the server.
 export const useConversationLaunchStore = create<LaunchState>((set) => ({
   launches: {},
-  setHomeDraft: (homeDraft) => set({ homeDraft }),
+  homeDrafts: {},
+  setHomeDraft: (projectId, draft) =>
+    set((state) => {
+      const homeDrafts = { ...state.homeDrafts };
+      const key = projectId ?? "none";
+      if (draft) homeDrafts[key] = draft;
+      else delete homeDrafts[key];
+      return { homeDrafts };
+    }),
   begin: (message, title, attachmentNames = []) => {
     const id = `${CONVERSATION_LAUNCH_PREFIX}${randomUUID()}`;
     set((state) => ({
@@ -74,3 +92,22 @@ export const useConversationLaunchStore = create<LaunchState>((set) => ({
       return { launches };
     }),
 }));
+
+/** Let the conversation subscribe to live deltas first. Offline sockets must not block HTTP delivery. */
+export function waitForLaunchSocket(id: string, targetId: string) {
+  const store = useConversationLaunchStore;
+  store.getState().update(id, { targetId });
+  return new Promise<void>((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      unsubscribe();
+      resolve();
+    };
+    const observe = ({ launches }: LaunchState) => {
+      if (!launches[id] || launches[id].socketReady) finish();
+    };
+    const unsubscribe = store.subscribe(observe);
+    const timer = setTimeout(finish, 2_000);
+    observe(store.getState());
+  });
+}

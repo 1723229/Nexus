@@ -33,6 +33,7 @@ from ..modules.rate_limit.routes import router as rate_limits_router
 from ..modules.rate_limit.routes import user_rate_limits_router
 from ..modules.role.routes import permissions_router, user_roles_router
 from ..modules.role.routes import router as roles_router
+from ..modules.sandbox.admin_routes import router as sandbox_admin_router
 from ..modules.sandbox.profile_routes import router as sandbox_profile_router
 from ..modules.schedule.routes import router as schedule_router
 from ..modules.skill.routes import router as skill_router
@@ -60,6 +61,7 @@ ROOT_ROUTERS: tuple[APIRouter, ...] = (
     mcp_router,
     skill_router,
     schedule_router,
+    sandbox_admin_router,
     sandbox_profile_router,
     model_router,
     conversation_router,

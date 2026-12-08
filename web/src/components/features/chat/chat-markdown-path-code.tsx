@@ -2,7 +2,7 @@ import React, { createContext, useContext } from "react";
 import type { ExtraProps } from "react-markdown";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { visit } from "unist-util-visit";
-import { FileText, Paperclip } from "lucide-react";
+import { ArrowUpRight, FileText, Paperclip } from "lucide-react";
 import ConversationService from "#/api/conversation-service/conversation-service.api";
 import { useOptionalConversationId } from "#/hooks/use-conversation-id";
 import { useWorkspaceFiles } from "#/hooks/query/use-workspace-files";
@@ -121,11 +121,14 @@ export function useWorkspaceMessageFiles(
       });
       return { body: message, paths: [...paths] };
     }
-    const note = available?.length && kind === "upload"
-      ? readChatAttachmentNote(message)
-      : null;
+    const note =
+      available?.length && kind === "upload"
+        ? readChatAttachmentNote(message)
+        : null;
     if (note) {
-      const paths = note.paths.map((path) => matchWorkspacePath(path, available));
+      const paths = note.paths.map((path) =>
+        matchWorkspacePath(path, available),
+      );
       if (paths.every((path): path is string => path !== null))
         return { body: note.text, paths: [...new Set(paths)] };
     }
@@ -144,7 +147,7 @@ export function WorkspaceMessageFileList({
   if (!paths.length) return null;
   const Icon = upload ? Paperclip : FileText;
   return (
-    <ul className="my-1 flex max-w-full flex-wrap gap-x-3 gap-y-1">
+    <ul className="my-2 flex max-w-full flex-wrap gap-2">
       {paths.map((path) => (
         <li key={path} className="min-w-0 max-w-full">
           <button
@@ -153,11 +156,18 @@ export function WorkspaceMessageFileList({
               upload ? "chat-uploaded-workspace-file" : "reply-workspace-file"
             }
             title={path}
-            className="flex max-w-full min-h-7 cursor-pointer items-center gap-2 rounded-sm text-sm text-foreground underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-focus [@media(pointer:coarse)]:min-h-11"
+            className="group flex min-h-10 max-w-full cursor-pointer items-center gap-2 rounded-lg border border-border bg-canvas-base py-1 ps-1 pe-2.5 text-start text-sm font-medium text-foreground hover:bg-surface focus-visible:outline-2 focus-visible:outline-focus [@media(pointer:coarse)]:min-h-11"
             onClick={() => openWorkspaceFile(path, conversationId)}
           >
-            <Icon size={15} className="shrink-0 text-muted" aria-hidden />
+            <span className="grid size-7 shrink-0 place-items-center rounded-md bg-surface-raised text-muted">
+              <Icon size={15} aria-hidden />
+            </span>
             <span className="truncate">{getPathBasename(path)}</span>
+            <ArrowUpRight
+              size={15}
+              className="ms-1 shrink-0 text-muted group-hover:text-contrast"
+              aria-hidden
+            />
           </button>
         </li>
       ))}

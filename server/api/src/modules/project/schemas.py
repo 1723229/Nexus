@@ -3,49 +3,47 @@
 from datetime import datetime
 from typing import Annotated, ClassVar
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from ..common.pagination import MAX_INTEGER_ID
 from ..common.schemas import EncodableText, PartialUpdate, not_nullable_columns
-from .models import JoinRequestStatus, ProjectMemberRole, ProjectVisibility
 from .models import Project as ProjectModel
+from .models import ProjectMemberRole
 
 
 class ProjectBase(EncodableText):
     """What every project carries."""
+
+    model_config = ConfigDict(extra="forbid")
 
     name: Annotated[str, Field(description="Name of the project", min_length=1, max_length=100)]
     description: Annotated[str | None, Field(description="What the project is for", max_length=2000)] = None
 
 
 class ProjectCreate(ProjectBase):
-    """Schema for creating a project; the caller becomes its maintainer."""
-
-    visibility: Annotated[ProjectVisibility, Field(description="private, or listed for anyone to ask to join")] = (
-        ProjectVisibility.PRIVATE
-    )
+    """The caller becomes the project owner and its first member."""
 
 
 class ProjectRead(BaseModel):
-    """A project as its members, and anyone looking at a listed one, see it."""
+    """A project belonging to the caller."""
 
     id: int
     name: str
     description: str | None = None
-    visibility: ProjectVisibility
-    created_by: int
+    created_by: Annotated[int, Field(description="Current project owner")]
     created_at: datetime
     updated_at: datetime | None = None
-    my_role: ProjectMemberRole | None = None
+    my_role: ProjectMemberRole
 
 
 class ProjectUpdate(EncodableText, PartialUpdate):
     """Schema for changing a project; only its maintainers may."""
 
+    model_config = ConfigDict(extra="forbid")
     NOT_NULLABLE: ClassVar[tuple[str, ...]] = not_nullable_columns(ProjectModel)
 
     name: Annotated[str | None, Field(description="Name of the project", min_length=1, max_length=100)] = None
     description: Annotated[str | None, Field(description="What the project is for", max_length=2000)] = None
-    visibility: Annotated[ProjectVisibility | None, Field(description="private, or listed")] = None
 
 
 class ProjectMemberRead(BaseModel):
@@ -81,31 +79,24 @@ class ProjectMemberUpdate(EncodableText):
     role: Annotated[ProjectMemberRole, Field(description="maintainer, member or viewer")]
 
 
-class JoinRequestCreate(EncodableText):
-    """Schema for asking to join a listed project."""
+class ProjectCandidate(BaseModel):
+    """The fields needed to pick an account in the membership editor."""
 
-    message: Annotated[str | None, Field(description="Why you want in", max_length=2000)] = None
-
-
-class JoinRequestRead(BaseModel):
-    """A request waiting for, or given, an answer."""
-
-    id: int
-    project_id: int
     user_id: int
-    message: str | None = None
-    status: JoinRequestStatus
-    decided_by: int | None = None
-    decided_at: datetime | None = None
-    created_at: datetime
-    username: str | None = None
-    name: str | None = None
+    username: str
+    name: str
 
 
-class JoinRequestDecision(EncodableText):
-    """Schema for a maintainer answering a request."""
+MemberId = Annotated[int, Field(strict=True, ge=1, le=MAX_INTEGER_ID)]
 
-    status: Annotated[JoinRequestStatus, Field(description="approved or rejected")]
+
+class ProjectMembersUpdate(BaseModel):
+    """The proposed and last-read sets of project members."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    user_ids: Annotated[set[MemberId], Field(max_length=10_000)]
+    expected_user_ids: Annotated[set[MemberId], Field(max_length=10_000)]
 
 
 class MemoryFileRead(BaseModel):

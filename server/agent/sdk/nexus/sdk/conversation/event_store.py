@@ -30,6 +30,12 @@ UNREADABLE_EVENT_FILE_CODE: Final[str] = "UnreadableEventFile"
 LOCK_FILE_NAME = ".eventlog.lock"
 LOCK_TIMEOUT_SECONDS = 30
 
+# Event files are readable by the owner's group, so the platform that runs the sandbox, which belongs to
+# that group, can read a conversation's history while the sandbox is stopped. An event can hold what the
+# conversation held, so the group is the platform's alone; every other file the store writes (settings,
+# credentials, metadata) keeps its owner-only mode.
+EVENT_FILE_MODE: Final[int] = 0o640
+
 # Sidecar marker naming the log's event count, so a writer can check it with one
 # ``exists()``. The count lives in the name because ``FileStore.read`` is cached.
 LENGTH_MARKER_PATTERN: Final[str] = ".eventlog-len-{length}.marker"
@@ -361,7 +367,12 @@ class EventLog(EventsListBase):
                 with write_guard:
                     # A rename can succeed even if the subsequent fsync fails.
                     self._fs.delete(self._marker_path(idx))
-                    self._fs.write(self._file_path(disk_idx, evt_id), payload)
+                    path = self._file_path(disk_idx, evt_id)
+                    write_with_mode = getattr(self._fs, "write_with_mode", None)
+                    if write_with_mode is None:
+                        self._fs.write(path, payload)
+                    else:
+                        write_with_mode(path, payload, EVENT_FILE_MODE)
                 if disk_idx != idx:
                     self._disk_idx[idx] = disk_idx
                 self._next_disk_idx = disk_idx + 1

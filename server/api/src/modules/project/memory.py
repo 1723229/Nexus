@@ -15,7 +15,7 @@ from pathlib import Path
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import policy
-from .exceptions import MemoryFileNotFoundError, ProjectMembersOnlyError
+from .exceptions import MemoryFileNotFoundError
 from .schemas import MemoryFileContent, MemoryFileRead
 
 INDEX = "MEMORY.md"
@@ -100,15 +100,9 @@ def project_memory_dir(data_dir: str, project_id: int) -> Path:
     return Path(data_dir) / "projects" / str(project_id) / "memory"
 
 
-async def _members_only(db: AsyncSession, project_id: int, user_id: int) -> None:
-    await policy.reachable(db, project_id, user_id)
-    if await policy.role_of(db, project_id, user_id) is None:
-        raise ProjectMembersOnlyError()
-
-
 async def visible_files(db: AsyncSession, project_id: int, user_id: int, directory: Path) -> list[MemoryFileRead]:
     """The files of the project's memory, for a member of the project."""
-    await _members_only(db, project_id, user_id)
+    await policy.reachable(db, project_id, user_id)
     files = await asyncio.to_thread(list_files, directory)
 
     return [
@@ -118,7 +112,7 @@ async def visible_files(db: AsyncSession, project_id: int, user_id: int, directo
 
 async def visible_file(db: AsyncSession, project_id: int, user_id: int, directory: Path, name: str) -> MemoryFileContent:
     """One file of the project's memory with its text, for a member of the project."""
-    await _members_only(db, project_id, user_id)
+    await policy.reachable(db, project_id, user_id)
     found = await asyncio.to_thread(read_file, directory, name)
     if found is None:
         raise MemoryFileNotFoundError()

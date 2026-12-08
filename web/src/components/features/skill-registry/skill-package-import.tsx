@@ -1,4 +1,7 @@
-import { SkillPageHeading } from "./skill-document";
+import { Archive, FileText, FolderOpen, Link2 } from "lucide-react";
+import { SkillBackButton, SkillPageHeading } from "./skill-document";
+import styles from "./skill-library.module.css";
+import formStyles from "#/components/features/skills/resource-form.module.css";
 import { I18nKey } from "#/i18n/declaration";
 import { useTranslation } from "react-i18next";
 import React from "react";
@@ -11,16 +14,15 @@ import SkillService, {
 } from "#/api/skill-registry/skill-registry.api";
 import { bytesToBase64, looksExecutable } from "#/utils/skill-registry-form";
 import { SKILL_REGISTRY_QUERY_KEY } from "#/hooks/query/use-skill-registry";
-import {
-  resourceField,
-  resourceButton,
-  resourcePanel,
-} from "#/components/features/skills/resource-controls";
+import { resourceField } from "#/components/features/skills/resource-controls";
+import { ResourceFilePicker } from "#/components/features/skills/resource-file-picker";
+import { BrandButton } from "#/components/features/settings/brand-button";
+import { cn } from "#/utils/utils";
 
 const packageModes = [
-  ["directory", I18nKey.CONVERSATION_PANEL$PREVIEW_DIRECTORY],
-  ["zip", I18nKey.RESOURCE$ZIP_ARCHIVE],
-  ["url", I18nKey.RESOURCE$SOURCE_URL],
+  ["directory", I18nKey.CONVERSATION_PANEL$PREVIEW_DIRECTORY, FolderOpen],
+  ["zip", I18nKey.RESOURCE$ZIP_ARCHIVE, Archive],
+  ["url", I18nKey.RESOURCE$SOURCE_URL, Link2],
 ] as const;
 const sourceExample = "https://raw.githubusercontent.com/…/SKILL.md";
 
@@ -39,6 +41,7 @@ export function SkillPackageImport({
   const [name, setName] = React.useState("");
   const [url, setUrl] = React.useState("");
   const [readError, setReadError] = React.useState("");
+  const [sourceName, setSourceName] = React.useState("");
   const fileRead = React.useRef(0);
   const [mode, setMode] = React.useState("directory");
   const read = useMutation({
@@ -61,6 +64,7 @@ export function SkillPackageImport({
     fileRead.current++;
     setPreview(undefined);
     setSource(undefined);
+    setSourceName("");
     setReadError("");
     read.reset();
     save.reset();
@@ -80,8 +84,10 @@ export function SkillPackageImport({
     try {
       if (mode === "zip") {
         const bytes = new Uint8Array(await files[0].arrayBuffer());
-        if (id === fileRead.current)
+        if (id === fileRead.current) {
           setSource({ zip_base64: bytesToBase64(bytes) });
+          setSourceName(files[0].name);
+        }
         return;
       }
       const entries = await Promise.all(
@@ -94,7 +100,10 @@ export function SkillPackageImport({
           };
         }),
       );
-      if (id === fileRead.current) setSource({ files: entries });
+      if (id === fileRead.current) {
+        setSource({ files: entries });
+        setSourceName(entries[0].path.split("/")[0]);
+      }
     } catch {
       if (id === fileRead.current)
         setReadError(t(I18nKey.RESOURCE$COULD_NOT_READ_THE_SELECTED_FILES));
@@ -104,126 +113,182 @@ export function SkillPackageImport({
   return (
     <section
       data-testid="skill-package-import"
-      className={`${resourcePanel} space-y-3`}
+      className="mx-auto min-w-0 w-full max-w-3xl"
+      aria-labelledby="skill-package-title"
     >
-      <header className="flex items-center justify-between">
-        <SkillPageHeading className="font-semibold">
+      <SkillBackButton
+        onClick={onClose}
+        testId="skill-package-close"
+        disabled={busy}
+      />
+      <header className="mb-4">
+        <SkillPageHeading
+          id="skill-package-title"
+          className="text-2xl font-semibold tracking-tight"
+        >
           {t(I18nKey.RESOURCE$IMPORT_SKILL)}
         </SkillPageHeading>
-        <button
-          type="button"
-          className={resourceButton}
-          disabled={busy}
-          onClick={onClose}
-        >
-          {t(I18nKey.BUTTON$CLOSE)}
-        </button>
       </header>
-      <fieldset disabled={busy} className="space-y-3">
-        <div className="flex gap-2">
-          {packageModes.map(([id, title]) => (
-            <button
-              key={id}
-              type="button"
-              className={resourceButton}
-              aria-pressed={mode === id}
-              onClick={() => {
-                reset();
-                setMode(id);
-              }}
-            >
-              {t(title)}
-            </button>
-          ))}
-        </div>
-        {mode === "url" ? (
-          <label className="block text-sm">
-            {t(I18nKey.RESOURCE$SOURCE_URL)}
-            <input
-              data-testid="skill-package-url"
-              type="url"
-              value={url}
-              className={resourceField}
-              placeholder={sourceExample}
-              onChange={(e) => {
-                reset();
-                setUrl(e.target.value);
-                setSource({ url: e.target.value });
-              }}
-            />
-          </label>
-        ) : (
-          <input
-            key={mode}
-            aria-label={mode}
-            data-testid="skill-package-files"
-            type="file"
-            accept={mode === "zip" ? ".zip" : undefined}
-            multiple={mode === "directory"}
-            {...(mode === "directory" ? { webkitdirectory: "" } : {})}
-            onChange={(e) => void selectFiles(e.target.files)}
-          />
-        )}
-        <button
-          type="button"
-          className={resourceButton}
-          data-testid="skill-package-preview"
-          disabled={!source}
-          onClick={() => source && read.mutate(source)}
+      <fieldset disabled={busy} className="grid min-w-0 gap-4">
+        <div
+          className={cn(
+            formStyles.panel,
+            formStyles.fields,
+            formStyles.inset,
+            "grid gap-4",
+          )}
         >
-          {t(I18nKey.RESOURCE$PREVIEW_FILES)}
-        </button>
+          <div
+            role="group"
+            aria-label={t(I18nKey.RESOURCE$IMPORT_SKILL)}
+            className="flex flex-wrap gap-2"
+          >
+            {packageModes.map(([id, title, Icon]) => (
+              <button
+                key={id}
+                type="button"
+                className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-border bg-canvas-base px-3 text-sm font-medium text-text-secondary hover:bg-interactive-hover aria-pressed:border-contrast aria-pressed:bg-contrast aria-pressed:text-contrast-foreground"
+                aria-pressed={mode === id}
+                onClick={() => {
+                  reset();
+                  setMode(id);
+                }}
+              >
+                <Icon size={15} aria-hidden />
+                {t(title)}
+              </button>
+            ))}
+          </div>
+          {mode === "url" ? (
+            <label className="grid gap-2 text-sm">
+              {t(I18nKey.RESOURCE$SOURCE_URL)}
+              <input
+                data-testid="skill-package-url"
+                type="url"
+                value={url}
+                className={resourceField}
+                placeholder={sourceExample}
+                onChange={(e) => {
+                  reset();
+                  setUrl(e.target.value);
+                  setSource(
+                    e.target.value.trim()
+                      ? { url: e.target.value.trim() }
+                      : undefined,
+                  );
+                }}
+              />
+            </label>
+          ) : (
+            <div className="flex min-w-0 flex-wrap items-center gap-3">
+              <ResourceFilePicker
+                key={mode}
+                label={t(
+                  mode === "zip"
+                    ? I18nKey.RESOURCE$CHOOSE_FILES
+                    : I18nKey.RESOURCE$CHOOSE_DIRECTORY,
+                )}
+                data-testid="skill-package-files"
+                accept={mode === "zip" ? ".zip" : undefined}
+                multiple={mode === "directory"}
+                directory={mode === "directory"}
+                onPick={(files) => void selectFiles(files)}
+              />
+              {sourceName && (
+                <span
+                  className="min-w-0 truncate text-sm text-muted"
+                  role="status"
+                >
+                  {sourceName}
+                </span>
+              )}
+            </div>
+          )}
+          <BrandButton
+            type="button"
+            variant={preview ? "secondary" : "primary"}
+            testId="skill-package-preview"
+            isDisabled={busy || !source}
+            aria-busy={read.isPending}
+            onClick={() => source && read.mutate(source)}
+          >
+            {t(
+              read.isPending
+                ? I18nKey.HOME$LOADING
+                : I18nKey.RESOURCE$PREVIEW_FILES,
+            )}
+          </BrandButton>
+        </div>
+        {(readError || error) && (
+          <p
+            role="alert"
+            className="rounded-lg bg-feedback-error/10 px-3 py-2 text-sm text-feedback-error"
+          >
+            {readError ||
+              (error instanceof HttpError
+                ? error.detail
+                : t(I18nKey.RESOURCE$IMPORT_FAILED))}
+          </p>
+        )}
         {preview && (
-          <div className="space-y-3 border-t border-border pt-3">
-            <ul className="max-h-48 overflow-auto font-mono text-xs">
+          <section
+            className={cn(formStyles.panel, formStyles.fields, "grid gap-3")}
+          >
+            <h2 className="text-sm font-semibold">
+              {t(I18nKey.SKILLREG$FIELD_FILES)}
+            </h2>
+            <ul className={cn(styles.fileList, "max-h-48 overflow-auto")}>
               {preview.files.map((f) => (
-                <li key={f.path} className="flex justify-between gap-2 py-1">
-                  <span>{f.path}</span>
-                  <span>{f.size} B</span>
+                <li key={f.path} className={styles.fileRow}>
+                  <FileText size={14} aria-hidden />
+                  <code className="min-w-0 flex-1 wrap-anywhere">{f.path}</code>
+                  <span className="shrink-0 text-xs text-muted">
+                    {f.size} B
+                  </span>
                 </li>
               ))}
             </ul>
-            <label>
-              {t(I18nKey.MEP$FIELD_NAME)}
-              <input
-                data-testid="skill-package-name"
-                className={resourceField}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
-            </label>
-            {admin && (
-              <select
-                aria-label={t(I18nKey.RESOURCE$SCOPE)}
-                value={scope}
-                onChange={(e) => setScope(e.target.value as SkillScope)}
-              >
-                <option value="user">{t(I18nKey.MCP$SCOPE_BADGE_USER)}</option>
-                <option value="global">
-                  {t(I18nKey.MCP$SCOPE_BADGE_GLOBAL)}
-                </option>
-              </select>
-            )}
-            <button
-              data-testid="skill-package-save"
-              disabled={!/^[\w-]{1,100}$/.test(name)}
-              className={resourceButton}
+            <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+              <label className="grid gap-2 text-sm">
+                {t(I18nKey.MEP$FIELD_NAME)}
+                <input
+                  data-testid="skill-package-name"
+                  className={resourceField}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </label>
+              {admin && (
+                <label className="grid gap-2 text-sm">
+                  {t(I18nKey.MCP$SCOPE_LABEL)}
+                  <select
+                    className={resourceField}
+                    value={scope}
+                    onChange={(e) => setScope(e.target.value as SkillScope)}
+                  >
+                    <option value="user">
+                      {t(I18nKey.MCP$SCOPE_BADGE_USER)}
+                    </option>
+                    <option value="global">
+                      {t(I18nKey.MCP$SCOPE_BADGE_GLOBAL)}
+                    </option>
+                  </select>
+                </label>
+              )}
+            </div>
+            <BrandButton
+              testId="skill-package-save"
+              isDisabled={busy || !/^[\w-]{1,100}$/.test(name)}
+              variant="primary"
+              className="justify-self-end"
               type="button"
               onClick={() => save.mutate()}
             >
               {t(I18nKey.RESOURCE$SAVE_DRAFT)}
-            </button>
-          </div>
+            </BrandButton>
+          </section>
         )}
       </fieldset>
-      {(readError || error) && (
-        <p role="alert">
-          {readError ||
-            (error instanceof HttpError
-              ? error.detail
-              : t(I18nKey.RESOURCE$IMPORT_FAILED))}
-        </p>
-      )}
     </section>
   );
 }

@@ -1,29 +1,12 @@
-import { act, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
 import { ConversationStartupProgress } from "#/components/features/chat/conversation-startup-progress";
 
 describe("ConversationStartupProgress", () => {
-  it("shows a busy status while the sandbox starts", async () => {
+  it("immediately shows a busy status while the sandbox starts", () => {
     render(<ConversationStartupProgress />);
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
-    expect(
-      await screen.findByRole("status", {}, { timeout: 2400 }),
-    ).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("status")).toHaveAttribute("aria-busy", "true");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  });
-
-  it("keeps a fast start silent and cancels its timer on completion", () => {
-    vi.useFakeTimers();
-    try {
-      const view = render(<ConversationStartupProgress />);
-      act(() => vi.advanceTimersByTime(799));
-      expect(screen.queryByRole("status")).toBeNull();
-      view.unmount();
-      act(() => vi.advanceTimersByTime(500));
-      expect(screen.queryByRole("status")).toBeNull();
-    } finally {
-      vi.useRealTimers();
-    }
   });
 
   it("states the failure and offers the way back", () => {

@@ -8,7 +8,6 @@ import { UNNAMED_AUTOMATION_FACET } from "#/components/features/conversation-pan
 
 beforeEach(() => {
   useConversationPanelPreferencesStore.setState({
-    organizeMode: "chronological",
     conversationSort: "updated",
     threadScope: "all",
     showOlderConversations: true,
@@ -46,7 +45,6 @@ describe("ConversationLayoutsMenu", () => {
     await user.click(screen.getByTestId("layout-preset-focused"));
 
     const state = useConversationPanelPreferencesStore.getState();
-    expect(state.organizeMode).toBe("chronological");
     expect(state.conversationSort).toBe("updated");
     expect(state.threadScope).toBe("relevant");
     expect(state.showOlderConversations).toBe(false);
@@ -84,11 +82,7 @@ describe("ConversationLayoutsMenu", () => {
       "true",
     );
 
-    await user.click(screen.getByTestId("layout-preset-by-workspace"));
-    expect(screen.getByTestId("layout-preset-by-workspace")).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
+    expect(screen.queryByTestId("layout-preset-by-workspace")).toBeNull();
   });
 
   it("selects a preset for the untouched default and reads Custom after one deviation", async () => {
@@ -123,10 +117,8 @@ describe("ConversationLayoutsMenu", () => {
   });
 
   it("labels the Advanced options row Custom when no preset matches", async () => {
-    // Matches no preset: Recent shows every thread, Active and Compact hide
-    // older conversations, and by-workspace requires grouped mode.
+    // Recent shows every thread, while Active and Compact hide older conversations.
     useConversationPanelPreferencesStore.getState().applyLayoutSettings({
-      organizeMode: "chronological",
       conversationSort: "updated",
       threadScope: "relevant",
       showOlderConversations: true,

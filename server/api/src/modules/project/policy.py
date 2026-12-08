@@ -1,14 +1,10 @@
-"""Who may see a project, and what each member may do in it.
-
-A ``listed`` project is visible to everyone; a ``private`` one only to its members, and
-answers 404 to anyone else. Inside a project the strongest role a caller holds decides.
-"""
+"""Project membership grants access and each role defines available actions."""
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .exceptions import NotAProjectMaintainerError, ProjectMembersOnlyError, ProjectNotFoundError
-from .models import Project, ProjectMember, ProjectMemberRole, ProjectVisibility
+from .exceptions import NotAProjectMaintainerError, NotAProjectOwnerError, ProjectNotFoundError
+from .models import Project, ProjectMember, ProjectMemberRole
 
 RANK: dict[str, int] = {
     ProjectMemberRole.VIEWER.value: 1,
@@ -39,23 +35,23 @@ async def role_of(db: AsyncSession, project_id: int, user_id: int, *, lock: bool
 
 
 async def reachable(db: AsyncSession, project_id: int, user_id: int) -> Project:
-    """The project, when the caller may see it at all.
-
-    Raises:
-        ProjectNotFoundError: The project is gone, or it is private and the caller is not in it.
-    """
-    found = await db.execute(select(Project).where(Project.id == project_id, Project.is_deleted.is_(False)))
-    project = found.scalar_one_or_none()
-    if project is None:
-        raise ProjectNotFoundError()
-
-    if project.visibility == ProjectVisibility.LISTED.value:
-        return project
-
-    if await role_of(db, project_id, user_id) is None:
-        raise ProjectNotFoundError()
-
+    """The live project for one of its members."""
+    project, _ = await membership(db, project_id, user_id)
     return project
+
+
+async def membership(db: AsyncSession, project_id: int, user_id: int, *, lock_role: bool = False) -> tuple[Project, str]:
+    query = (
+        select(Project, ProjectMember.role)
+        .join(ProjectMember, ProjectMember.project_id == Project.id)
+        .where(Project.id == project_id, ProjectMember.user_id == user_id, Project.is_deleted.is_(False))
+    )
+    if lock_role:
+        query = query.with_for_update(read=True, of=ProjectMember)
+    row = (await db.execute(query)).one_or_none()
+    if row is None:
+        raise ProjectNotFoundError()
+    return row[0], row[1]
 
 
 async def requiring(db: AsyncSession, project_id: int, user_id: int, minimum: str, *, lock_role: bool = False) -> Project:
@@ -65,12 +61,15 @@ async def requiring(db: AsyncSession, project_id: int, user_id: int, minimum: st
         ProjectNotFoundError: The caller cannot see the project.
         NotAProjectMaintainerError: The caller sees it but holds too little.
     """
-    project = await reachable(db, project_id, user_id)
-    held = await role_of(db, project_id, user_id, lock=lock_role)
-
-    if held is None and minimum == ProjectMemberRole.VIEWER.value:
-        raise ProjectMembersOnlyError()
-    if held is None or RANK[held] < RANK[minimum]:
+    project, held = await membership(db, project_id, user_id, lock_role=lock_role)
+    if RANK[held] < RANK[minimum]:
         raise NotAProjectMaintainerError()
 
+    return project
+
+
+async def requiring_owner(db: AsyncSession, project_id: int, user_id: int) -> Project:
+    project = await reachable(db, project_id, user_id)
+    if project.created_by != user_id:
+        raise NotAProjectOwnerError()
     return project

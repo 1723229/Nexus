@@ -17,12 +17,28 @@ for (const provider of ["claude-code", "codex"] as const) {
     const tag = randomUUID().slice(0, 8);
     await selectPlatformExecutor(page, provider);
     await page.goto("/conversations");
-    let deltaFrames = 0;
+    const synced = new Set<string>();
+    const firstSendAfterSync = new Map<string, boolean>();
+    const textFrames = new Map<string, number>();
     page.on("websocket", (socket) => {
+      const path = new URL(socket.url()).pathname;
+      const id = path.match(/^\/sockets\/session\/([^/]+)$/)?.[1];
+      if (!id) return;
       socket.on("framereceived", ({ payload }) => {
-        if (typeof payload === "string" && JSON.parse(payload).type === "delta")
-          deltaFrames++;
+        if (typeof payload !== "string") return;
+        const frame = JSON.parse(payload);
+        if (frame.type === "sync") synced.add(id);
+        if (frame.type === "delta" && frame.kind === "text" && frame.content)
+          textFrames.set(id, (textFrames.get(id) ?? 0) + 1);
       });
+    });
+    page.on("request", (request) => {
+      if (request.method() !== "POST") return;
+      const id = new URL(request.url()).pathname.match(
+        /^\/api\/conversations\/([^/]+)\/events$/,
+      )?.[1];
+      if (id && !firstSendAfterSync.has(id))
+        firstSendAfterSync.set(id, synced.has(id));
     });
 
     await page.evaluate((marker) => {
@@ -35,8 +51,7 @@ for (const provider of ["claude-code", "codex"] as const) {
           el.innerText.includes(marker),
         );
         if (
-          !text ||
-          !text.getClientRects().length ||
+          !text?.getClientRects().length ||
           text.querySelector('[data-testid="read-aloud"]')
         )
           return;
@@ -92,13 +107,18 @@ for (const provider of ["claude-code", "codex"] as const) {
         await capturePlatformEvidence(page, `${provider}-stream`, {
           conversationId: id,
           tag,
-          deltaFrames,
+          deltaFrames: textFrames.get(id),
           partialText: (await answer.last().innerText()).slice(0, 180),
         });
       }
       await expect(answer.last().getByTestId("read-aloud")).toBeVisible({
         timeout: 120_000,
       });
+      expect(
+        firstSendAfterSync.get(id),
+        "First send follows the real session sync",
+      ).toBe(true);
+      const deltaFrames = textFrames.get(id) ?? 0;
       expect(deltaFrames).toBeGreaterThan(1);
       expect(
         Number(await page.locator("body").getAttribute("data-qa-stream-sizes")),
@@ -170,20 +190,7 @@ for (const provider of ["claude-code", "codex"] as const) {
       await expect(fileReply).toHaveCount(1, { timeout: 120_000 });
       await expect(answer).toHaveCount(1);
       await expect(page.getByTestId("chat-input")).toBeEditable();
-      const restoredContainer = sandboxContainerId(id);
-      expect(restoredContainer).not.toBe("");
-      expect(restoredContainer).not.toBe(oldContainer);
-      await capturePlatformEvidence(page, `${provider}-remounted`, {
-        conversationId: id,
-        tag,
-        deltaFrames,
-        oldContainer,
-        restoredContainer,
-        workspacePath: "/workspace/note.txt",
-      });
-      const persistedFile = await page.request.get(`${api}/workspace/note.txt`);
-      await expect(persistedFile).toBeOK();
-      expect(await persistedFile.text()).toBe(secret);
+      expect(sandboxContainerId(id)).toBe("");
       await input.fill(
         "What was the prefix of my first message's eight sentences? Repeat that prefix including the code, without tools.",
       );
@@ -195,6 +202,20 @@ for (const provider of ["claude-code", "codex"] as const) {
           .nth(1)
           .getByTestId("read-aloud"),
       ).toBeVisible({ timeout: 120_000 });
+      const restoredContainer = sandboxContainerId(id);
+      expect(restoredContainer).not.toBe("");
+      expect(restoredContainer).not.toBe(oldContainer);
+      const persistedFile = await page.request.get(`${api}/workspace/note.txt`);
+      await expect(persistedFile).toBeOK();
+      expect(await persistedFile.text()).toBe(secret);
+      await capturePlatformEvidence(page, `${provider}-remounted`, {
+        conversationId: id,
+        tag,
+        deltaFrames,
+        oldContainer,
+        restoredContainer,
+        workspacePath: "/workspace/note.txt",
+      });
     } finally {
       await expect(await page.request.delete(api, { headers })).toBeOK();
     }
@@ -237,15 +258,19 @@ test("an event appended while the first history page is in flight appears exactl
         socketCursors.push(url.searchParams.get("after_seq") ?? "");
     });
     // Delay delivery of the real HTTP page until a second real writer has appended an event.
-    await page.route(`**${api}/events/search?**`, async (route) => {
-      const response = await route.fetch();
-      if (!interleaved) {
-        interleaved = true;
-        tailSeq = (await response.json()).tail_seq;
-        await expect(await append(later)).toBeOK();
-      }
-      await route.fulfill({ response });
-    });
+    const legacy = process.env.NEXUS_E2E_HISTORY_PROTOCOL === "legacy";
+    await page.route(
+      `**${api}/${legacy ? "events/search" : "history"}?**`,
+      async (route) => {
+        const response = await route.fetch();
+        if (!interleaved) {
+          interleaved = true;
+          tailSeq = (await response.json()).tail_seq;
+          await expect(await append(later)).toBeOK();
+        }
+        await route.fulfill({ response });
+      },
+    );
     await page.goto(`/conversations/${id}`);
     await expect(page.getByText(initial, { exact: true }).first()).toBeVisible({
       timeout: 90_000,
@@ -254,7 +279,7 @@ test("an event appended while the first history page is in flight appears exactl
       timeout: 90_000,
     });
     expect(interleaved).toBe(true);
-    if (process.env.NEXUS_E2E_HISTORY_PROTOCOL === "legacy") {
+    if (legacy) {
       // Explicit compatibility run on a sandbox image predating tail_seq.
       expect(tailSeq).toBeUndefined();
       expect(socketCursors.some((cursor) => /^(-1|\d+)$/.test(cursor))).toBe(

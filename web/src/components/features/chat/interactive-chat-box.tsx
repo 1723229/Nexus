@@ -4,7 +4,9 @@ import { useChatAttachmentUpload } from "#/hooks/chat/use-chat-attachment-upload
 import { AgentState } from "#/types/agent-state";
 import { useConversationStore } from "#/stores/conversation-store";
 import { useAgentState } from "#/hooks/use-agent-state";
+import { useActiveConversation } from "#/hooks/query/use-active-conversation";
 import { partitionImagesForUpload } from "#/components/features/chat/utils/chat-input.utils";
+import type { EffortPickerProps } from "./components/effort-picker";
 
 interface InteractiveChatBoxProps {
   home?: boolean;
@@ -14,6 +16,7 @@ interface InteractiveChatBoxProps {
   placeholder?: string;
   /** Whether the composer saves and restores a draft; see CustomChatInput. */
   persistDraft?: boolean;
+  effort?: EffortPickerProps;
 }
 
 export function InteractiveChatBox({
@@ -23,10 +26,12 @@ export function InteractiveChatBox({
   disabled = false,
   placeholder,
   persistDraft = true,
+  effort,
 }: InteractiveChatBoxProps) {
   const { images, files, imagesMarkedUploadAsFile, clearAllFiles } =
     useConversationStore();
   const { curAgentState } = useAgentState();
+  const { data: conversation } = useActiveConversation();
 
   const { handleUpload } = useChatAttachmentUpload();
 
@@ -43,7 +48,9 @@ export function InteractiveChatBox({
   );
 
   const isDisabled =
-    disabled || curAgentState === AgentState.AWAITING_USER_CONFIRMATION;
+    disabled ||
+    (curAgentState === AgentState.AWAITING_USER_CONFIRMATION &&
+      conversation?.sandbox_status !== "PAUSED");
 
   return (
     <div data-testid="interactive-chat-box">
@@ -54,6 +61,7 @@ export function InteractiveChatBox({
         isNewConversationPending={disabled}
         placeholder={placeholder}
         persistDraft={persistDraft}
+        effort={effort}
         onSubmit={handleSubmit}
         onFilesPaste={handleUpload}
       />

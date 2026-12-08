@@ -5,6 +5,7 @@ from .classifier import (
     is_quota_exhaustion_error,
     looks_like_auth_error,
     looks_like_malformed_conversation_history_error,
+    provider_retryable_errors,
 )
 from .mapping import map_provider_exception
 from .types import (
@@ -59,4 +60,5 @@ __all__ = [
     "looks_like_auth_error",
     "looks_like_malformed_conversation_history_error",
     "map_provider_exception",
+    "provider_retryable_errors",
 ]

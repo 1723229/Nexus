@@ -37,6 +37,10 @@ class NoModelCredentialError(ValidationError):
     public_detail = "No verified model is active. Activate a model in Settings or ask an administrator to configure a default."
 
 
+class ReasoningEffortUnavailableError(ValidationError):
+    public_detail = "The active model does not offer that reasoning effort. Refresh and choose an available level."
+
+
 class SandboxLimitReachedError(ResourceExhaustedError):
     """The caller, or the host, already runs as many sandboxes as it may, and none can be reclaimed."""
 
@@ -53,6 +57,10 @@ class SandboxStartFailedError(ServiceUnavailableError):
 
 class SandboxDataMissingError(ServiceUnavailableError):
     public_detail = "The original sandbox image reference, conversation data, or required mount is missing."
+
+
+class SandboxHistoryUnavailableError(ServiceUnavailableError):
+    public_detail = "The conversation's saved history could not be read. Please try again."
 
 
 class SandboxImageUnavailableError(ServiceUnavailableError):

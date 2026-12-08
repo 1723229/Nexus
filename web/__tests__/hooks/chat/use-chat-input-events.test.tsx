@@ -82,7 +82,7 @@ afterEach(() => {
 });
 
 describe("chat input DOM events", () => {
-  it("does not notify conversation subscribers while typing at the same suggestion visibility", () => {
+  it("does not notify conversation subscribers when typing resizes the composer", () => {
     vi.useFakeTimers();
     const input = createElementRef("Draft");
     let contentHeight = 20;
@@ -90,7 +90,6 @@ describe("chat input DOM events", () => {
       configurable: true,
       get: () => contentHeight,
     });
-    useConversationStore.setState({ shouldHideSuggestions: false });
     const { result } = renderHook(() => {
       const { smartResize, increaseHeightForEmptyContent } = useGripResize(
         input.ref,
@@ -116,15 +115,7 @@ describe("chat input DOM events", () => {
 
       expect(notifyConversation).not.toHaveBeenCalled();
 
-      // Expanding the composer must still hide the empty-state suggestions.
       contentHeight = 180;
-      act(() => result.current.handleInput());
-      act(() => vi.runOnlyPendingTimers());
-      expect(useConversationStore.getState().shouldHideSuggestions).toBe(true);
-
-      // Further typing at that height must leave unrelated consumers alone.
-      notifyConversation.mockClear();
-      input.element.textContent += " More detail.";
       act(() => result.current.handleInput());
       act(() => vi.runOnlyPendingTimers());
       expect(notifyConversation).not.toHaveBeenCalled();
@@ -132,7 +123,7 @@ describe("chat input DOM events", () => {
       contentHeight = 20;
       act(() => result.current.handleInput());
       act(() => vi.runOnlyPendingTimers());
-      expect(useConversationStore.getState().shouldHideSuggestions).toBe(false);
+      expect(notifyConversation).not.toHaveBeenCalled();
     } finally {
       unsubscribe();
     }

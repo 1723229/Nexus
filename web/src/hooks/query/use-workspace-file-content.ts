@@ -124,7 +124,10 @@ function isLikelyBinary(buffer: ArrayBuffer): boolean {
  */
 export function useWorkspaceFileContent(relativePath: string | null) {
   const { data: conversation } = useActiveConversation();
-  const runtimeIsReady = useRuntimeIsReady({ allowAgentError: true });
+  const agentRuntimeIsReady = useRuntimeIsReady({ allowAgentError: true });
+  const runtimeIsReady = conversation?.runtime_managed
+    ? conversation.sandbox_status === "RUNNING"
+    : agentRuntimeIsReady;
   const { data: workspaceSession } = useWorkspaceSession();
   // Bumped on every agent file-editor mutation (not shell commands) and on
   // the Files tab Refresh, so the query refetches the currently-selected

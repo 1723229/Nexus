@@ -20,10 +20,6 @@ from jsonschema.exceptions import (
     SchemaError,
     ValidationError as JSONSchemaValidationError,
 )
-from litellm import (
-    ChatCompletionToolParam,
-    ChatCompletionToolParamFunctionChunk,
-)
 from openai.types.responses import FunctionToolParam
 from pydantic import (
     BaseModel,
@@ -45,6 +41,8 @@ from nexus.sdk.utils.models import (
 
 
 if TYPE_CHECKING:
+    from litellm import ChatCompletionToolParam
+
     from nexus.sdk.conversation import LocalConversation
 
 
@@ -769,7 +767,7 @@ class ToolDefinition[ActionT, ObservationT](DiscriminatedUnionMixin, ABC):
         self,
         add_security_risk_prediction: bool = False,
         action_type: type[Schema] | None = None,
-    ) -> ChatCompletionToolParam:
+    ) -> "ChatCompletionToolParam":
         """Convert a Tool to an OpenAI tool.
 
         Args:
@@ -785,17 +783,17 @@ class ToolDefinition[ActionT, ObservationT](DiscriminatedUnionMixin, ABC):
             Summary field is always added to the schema for transparency and
             explainability of agent actions.
         """
-        return ChatCompletionToolParam(
-            type="function",
-            function=ChatCompletionToolParamFunctionChunk(
-                name=self.name,
-                description=self.description,
-                parameters=self._get_tool_schema(
+        return {
+            "type": "function",
+            "function": {
+                "name": self.name,
+                "description": self.description,
+                "parameters": self._get_tool_schema(
                     add_security_risk_prediction,
                     action_type,
                 ),
-            ),
-        )
+            },
+        }
 
     def to_responses_tool(
         self,

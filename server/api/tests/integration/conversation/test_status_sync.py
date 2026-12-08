@@ -70,3 +70,61 @@ def test_public_usage_retains_totals_without_executor_fields():
         assert public["accumulated_cost"] == 1.5
         assert public["accumulated_token_usage"]["prompt_tokens"] == 8
         assert "internal-engine" not in str(public) and "response_id" not in str(public)
+
+
+@pytest.mark.parametrize(
+    ("reported", "stored"),
+    [
+        ("idle", "idle"),
+        ("running", "running"),
+        ("waiting_for_confirmation", "waiting_for_confirmation"),
+        ("paused", "paused"),
+        ("finished", "finished"),
+        ("error", "error"),
+        ("stuck", "stuck"),
+        ("deleting", None),
+        ("", None),
+        ("STUCK", None),
+        ("something_new", None),
+    ],
+)
+def test_what_the_engine_reports_is_stored_as_it_is_or_not_at_all(reported, stored):
+    assert status_sync.stored_status(reported) == stored
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reported", ["stuck", "error", "paused", "waiting_for_confirmation", "finished", "idle"])
+async def test_a_status_the_engine_reports_reaches_the_row_unchanged(db_session, test_user, reported):
+    cid = f"reported-{reported}"
+    db_session.add(Conversation(id=cid, owner_id=test_user["id"]))
+    await db_session.flush()
+    db_session.add(SandboxInstance(conversation_id=cid, state="running", endpoint="http://engine"))
+    await db_session.commit()
+
+    async def engine(_request):
+        return httpx.Response(200, json={"execution_status": reported})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(engine)) as client:
+        await status_sync.sync_status(db_session, client=client, master_key="qa-secret")
+
+    row = await db_session.get(Conversation, cid, populate_existing=True)
+    assert row is not None and row.execution_status == reported
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reported", ["deleting", "something_new"])
+async def test_a_status_that_is_not_ours_to_store_leaves_the_row_alone(db_session, test_user, reported):
+    cid = f"left-alone-{reported}"
+    db_session.add(Conversation(id=cid, owner_id=test_user["id"], execution_status="paused"))
+    await db_session.flush()
+    db_session.add(SandboxInstance(conversation_id=cid, state="running", endpoint="http://engine"))
+    await db_session.commit()
+
+    async def engine(_request):
+        return httpx.Response(200, json={"execution_status": reported})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(engine)) as client:
+        await status_sync.sync_status(db_session, client=client, master_key="qa-secret")
+
+    row = await db_session.get(Conversation, cid, populate_existing=True)
+    assert row is not None and row.execution_status == "paused"

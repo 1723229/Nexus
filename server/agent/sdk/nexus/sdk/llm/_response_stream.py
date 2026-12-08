@@ -1,17 +1,21 @@
-from collections.abc import AsyncIterable, AsyncIterator, Iterable, Iterator
-from typing import Protocol, runtime_checkable
+from __future__ import annotations
 
-from litellm.types.llms.base import BaseLiteLLMOpenAIResponseObject
-from litellm.types.llms.openai import (
-    OutputTextDeltaEvent,
-    ReasoningSummaryTextDeltaEvent,
-    RefusalDeltaEvent,
-    ResponseCompletedEvent,
-    ResponsesAPIStreamEvents,
-)
+from collections.abc import AsyncIterable, AsyncIterator, Iterable, Iterator
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
+
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from nexus.sdk.llm._litellm import submodule
 from nexus.sdk.llm.exceptions import LLMNoResponseError
+
+
+if TYPE_CHECKING:
+    from litellm.types.llms.openai import (
+        OutputTextDeltaEvent,
+        ReasoningSummaryTextDeltaEvent,
+        RefusalDeltaEvent,
+        ResponseCompletedEvent,
+    )
 
 
 @runtime_checkable
@@ -38,13 +42,14 @@ class _GenericOutputItemEvent(BaseModel):
     item: object = None
 
 
-ResponseStreamEvent = (
-    ResponseCompletedEvent
-    | OutputTextDeltaEvent
-    | RefusalDeltaEvent
-    | ReasoningSummaryTextDeltaEvent
-    | OutputItemEvent
-)
+if TYPE_CHECKING:
+    ResponseStreamEvent = (
+        ResponseCompletedEvent
+        | OutputTextDeltaEvent
+        | RefusalDeltaEvent
+        | ReasoningSummaryTextDeltaEvent
+        | OutputItemEvent
+    )
 
 
 def completed_response(
@@ -53,7 +58,9 @@ def completed_response(
     if isinstance(stream, _CompletionSource):
         completion = stream.completed_response
         if completion is not None:
-            if not isinstance(completion, ResponseCompletedEvent):
+            if not isinstance(
+                completion, submodule("types.llms.openai").ResponseCompletedEvent
+            ):
                 raise LLMNoResponseError(
                     f"Unexpected completed event: {type(completion)}"
                 )
@@ -62,23 +69,24 @@ def completed_response(
 
 
 def _response_event(event: object) -> ResponseStreamEvent | None:
+    events = submodule("types.llms.openai")
     if isinstance(
         event,
         (
-            ResponseCompletedEvent,
-            OutputTextDeltaEvent,
-            RefusalDeltaEvent,
-            ReasoningSummaryTextDeltaEvent,
+            events.ResponseCompletedEvent,
+            events.OutputTextDeltaEvent,
+            events.RefusalDeltaEvent,
+            events.ReasoningSummaryTextDeltaEvent,
             OutputItemEvent,
         ),
     ):
         return event
-    if isinstance(event, BaseLiteLLMOpenAIResponseObject):
+    if isinstance(event, submodule("types.llms.base").BaseLiteLLMOpenAIResponseObject):
         try:
             normalized = _GenericOutputItemEvent.model_validate(event)
         except ValidationError:
             return None
-        if normalized.type == ResponsesAPIStreamEvents.OUTPUT_ITEM_DONE:
+        if normalized.type == events.ResponsesAPIStreamEvents.OUTPUT_ITEM_DONE:
             return normalized
     return None
 

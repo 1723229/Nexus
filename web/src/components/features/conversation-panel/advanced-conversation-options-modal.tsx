@@ -4,10 +4,8 @@ import {
   Archive,
   Bot,
   CalendarArrowDown,
-  Clock3,
   ClockArrowDown,
   EyeOff,
-  Folder,
   MessageCircle,
   MousePointerClick,
   Star,
@@ -96,8 +94,6 @@ export function AdvancedConversationOptionsModal({
 
   if (!open) return null;
 
-  const groupedLabel = t(I18nKey.CONVERSATION_PANEL$BY_WORKSPACE);
-
   return (
     <ModalBackdrop onClose={onClose}>
       <ModalBody
@@ -144,23 +140,6 @@ export function AdvancedConversationOptionsModal({
             onClick={(event) => event.stopPropagation()}
             onScroll={updateScrollEdges}
           >
-            <MenuHeading>{t(I18nKey.CONVERSATION_PANEL$ORGANIZE)}</MenuHeading>
-            <MenuRow
-              icon={Folder}
-              label={groupedLabel}
-              selected={preferences.organizeMode === "grouped"}
-              testId="organize-grouped"
-              onClick={() => preferences.setOrganizeMode("grouped")}
-            />
-            <MenuRow
-              icon={Clock3}
-              label={t(I18nKey.CONVERSATION_PANEL$CHRONOLOGICAL)}
-              selected={preferences.organizeMode === "chronological"}
-              testId="organize-chronological"
-              onClick={() => preferences.setOrganizeMode("chronological")}
-            />
-
-            <MenuSeparator />
             <MenuHeading>{t(I18nKey.CONVERSATION_PANEL$SORT_BY)}</MenuHeading>
             <MenuRow
               icon={CalendarArrowDown}

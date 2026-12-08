@@ -1,16 +1,24 @@
 import styles from "./mcp-registry.module.css";
+import formStyles from "#/components/features/skills/resource-form.module.css";
 import { I18nKey } from "#/i18n/declaration";
 import { useTranslation } from "react-i18next";
 import React from "react";
+import {
+  ChevronDown,
+  Braces,
+  FolderOpen,
+  GitFork,
+  LayoutGrid,
+  Radio,
+  Search,
+} from "lucide-react";
 import type {
   McpServerInput,
   McpTransport,
   OAuthClient,
 } from "#/api/mcp-registry/mcp-registry.api";
-import {
-  resourceButton,
-  resourceField,
-} from "#/components/features/skills/resource-controls";
+import { resourceField } from "#/components/features/skills/resource-controls";
+import { BrandButton } from "#/components/features/settings/brand-button";
 import {
   EMPTY_MCP_FORM,
   validateForm,
@@ -116,10 +124,12 @@ export function McpTemplates({
     name: string;
     description: string;
     transport: McpTransport;
+    icon: typeof FolderOpen;
     settings: Partial<McpFormValues>;
   }[] = [
     {
       name: "Filesystem",
+      icon: FolderOpen,
       description: t(I18nKey.RESOURCE$SANDBOX_WORKSPACE_FILES),
       transport: "stdio",
       settings: {
@@ -130,94 +140,134 @@ export function McpTemplates({
     },
     {
       name: "GitHub",
+      icon: GitFork,
       description: t(I18nKey.RESOURCE$REPOSITORIES_AND_ISSUES),
       transport: "http",
       settings: { name: "github", url: "https://api.githubcopilot.com/mcp/" },
     },
     {
       name: "SSE",
+      icon: Radio,
       description: t(I18nKey.RESOURCE$CUSTOM_EVENT_STREAM_ENDPOINT),
       transport: "sse",
       settings: { name: "events", url: "" },
     },
   ];
+  const query = search.trim().toLowerCase();
+  const matches = templates.filter(({ name, transport, description }) =>
+    `${name} ${transport} ${description}`.toLowerCase().includes(query),
+  );
   return (
     <details
       data-testid="mcp-template-picker"
-      className="mb-4 rounded-lg border border-border p-3"
+      className={formStyles.disclosure}
       open
     >
-      <summary>{t(I18nKey.RESOURCE$CHOOSE_A_TEMPLATE_OR_PASTE_JSON)}</summary>
-      <div className="mt-3 space-y-2">
-        <input
-          data-testid="mcp-template-search"
-          className={resourceField}
-          value={search}
-          placeholder={t(
-            I18nKey.RESOURCE$FILTER_BY_NAME_TRANSPORT_OR_CAPABILITY,
-          )}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-        {templates
-          .filter((t) =>
-            `${t.name} ${t.transport} ${t.description}`
-              .toLowerCase()
-              .includes(search.toLowerCase()),
-          )
-          .map((t) => (
-            <button
-              key={t.name}
-              type="button"
-              className={styles.pickerItem}
-              onClick={() =>
-                apply({
-                  ...EMPTY_MCP_FORM,
-                  ...t.settings,
-                  transport: t.transport,
-                })
-              }
-            >
-              <span className="flex items-center justify-between gap-2 text-sm">
-                <strong>{t.name}</strong>
-                <span className={styles.transport}>{t.transport}</span>
-              </span>
-              <small className="text-muted">{t.description}</small>
-            </button>
-          ))}
-        <details>
-          <summary>JSON</summary>
-          <textarea
-            data-testid="mcp-json"
-            className={`${resourceField} font-mono`}
-            value={text}
-            placeholder={serverExample}
-            onChange={(e) => {
-              setText(e.target.value);
-              setError(false);
-            }}
+      <summary>
+        <LayoutGrid size={15} aria-hidden />
+        {t(I18nKey.RESOURCE$CHOOSE_A_TEMPLATE_OR_PASTE_JSON)}
+        <ChevronDown size={15} aria-hidden />
+      </summary>
+      <div className="grid gap-3 p-3">
+        <label className="relative block max-w-sm">
+          <Search
+            size={15}
+            aria-hidden
+            className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted"
           />
-          <button
-            type="button"
-            className={resourceButton}
-            data-testid="mcp-json-preview"
-            onClick={() => {
-              try {
-                const parsed = previewServer(text);
-                apply(parsed.form, parsed.oauth);
-                setText("");
+          <input
+            data-testid="mcp-template-search"
+            type="search"
+            className={`${resourceField} ps-9`}
+            value={search}
+            aria-label={t(
+              I18nKey.RESOURCE$FILTER_BY_NAME_TRANSPORT_OR_CAPABILITY,
+            )}
+            placeholder={t(
+              I18nKey.RESOURCE$FILTER_BY_NAME_TRANSPORT_OR_CAPABILITY,
+            )}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </label>
+        {matches.length ? (
+          <div className="grid min-w-0 gap-2 sm:grid-cols-3">
+            {matches.map(
+              ({ name, icon: Icon, transport, description, settings }) => (
+                <button
+                  key={name}
+                  type="button"
+                  className={styles.pickerItem}
+                  onClick={() =>
+                    apply({
+                      ...EMPTY_MCP_FORM,
+                      ...settings,
+                      transport,
+                    })
+                  }
+                >
+                  <span className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
+                    <Icon
+                      size={15}
+                      className="shrink-0 text-text-secondary"
+                      aria-hidden
+                    />
+                    <strong className="min-w-0 flex-1 wrap-anywhere">
+                      {name}
+                    </strong>
+                    <span className={styles.transport}>{transport}</span>
+                  </span>
+                  <small className="text-muted">{description}</small>
+                </button>
+              ),
+            )}
+          </div>
+        ) : (
+          <p role="status" className="px-2 py-1 text-sm text-muted">
+            {t(I18nKey.COMMON$NO_RESULTS)}
+          </p>
+        )}
+        <details className={formStyles.disclosure}>
+          <summary>
+            <Braces size={15} aria-hidden />
+            JSON
+            <ChevronDown size={15} aria-hidden />
+          </summary>
+          <div className="grid gap-2 p-3">
+            <textarea
+              data-testid="mcp-json"
+              className={`${resourceField} min-h-24 resize-y font-mono`}
+              aria-label="JSON"
+              aria-invalid={error}
+              value={text}
+              placeholder={serverExample}
+              onChange={(e) => {
+                setText(e.target.value);
                 setError(false);
-              } catch {
-                setError(true);
-              }
-            }}
-          >
-            {t(I18nKey.RESOURCE$PREVIEW_IN_EDITOR)}
-          </button>
-          {error && (
-            <p role="alert">
-              {t(I18nKey.RESOURCE$ENTER_ONE_VALID_MCP_SERVER_DEFINITION)}
-            </p>
-          )}
+              }}
+            />
+            <BrandButton
+              type="button"
+              variant="secondary"
+              testId="mcp-json-preview"
+              onClick={() => {
+                try {
+                  const parsed = previewServer(text);
+                  apply(parsed.form, parsed.oauth);
+                  setText("");
+                  setError(false);
+                } catch {
+                  setError(true);
+                }
+              }}
+            >
+              {t(I18nKey.RESOURCE$PREVIEW_IN_EDITOR)}
+            </BrandButton>
+            {error && (
+              <p role="alert" className="text-xs text-feedback-error">
+                {t(I18nKey.RESOURCE$ENTER_ONE_VALID_MCP_SERVER_DEFINITION)}
+              </p>
+            )}
+          </div>
         </details>
       </div>
     </details>

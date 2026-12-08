@@ -47,14 +47,14 @@ let origin = "";
 let seen: Seen[] = [];
 let projects: Record<string, unknown>[] = [];
 let members: Record<string, unknown>[] = [];
-let requests: Record<string, unknown>[] = [];
+let memberSaveConflict = false;
+let currentUserId = 1;
 let memory: Record<string, unknown>[] = [];
 
 const project = (over: Record<string, unknown> = {}) => ({
   id: 1,
   name: "Apollo",
   description: "Moon shot",
-  visibility: "private",
   created_by: 1,
   created_at: "2026-12-01T00:00:00Z",
   updated_at: null,
@@ -72,19 +72,12 @@ const member = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-const joinRequest = (over: Record<string, unknown> = {}) => ({
-  id: 9,
-  project_id: 1,
-  user_id: 3,
-  message: "Let me in",
-  status: "pending",
-  username: "linus",
-  name: "Linus",
-  created_at: "2026-12-02T00:00:00Z",
-  ...over,
-});
-
-let askStatus = 201;
+const directory = [
+  { user_id: 1, username: "ada", name: "Ada" },
+  { user_id: 2, username: "grace", name: "Grace" },
+  { user_id: 8, username: "alan", name: "Alan Turing" },
+  { user_id: 9, username: "margaret", name: "Margaret Hamilton" },
+];
 let memoryReadFails = false;
 
 beforeAll(async () => {
@@ -106,35 +99,58 @@ beforeAll(async () => {
         res.writeHead(status, { "content-type": "application/json" });
         res.end(JSON.stringify(payload));
       };
-      const [path] = (req.url ?? "").split("?");
+      const { pathname: path, searchParams } = new URL(
+        req.url ?? "/",
+        "http://127.0.0.1",
+      );
       const method = req.method ?? "";
       const part = path
         .replace("/api/v1/projects", "")
         .split("/")
         .filter(Boolean);
       if (path === "/api/v1/auth/check-auth") {
-        send(200, { authenticated: true, user: { id: 1, username: "ada" } });
+        send(200, {
+          authenticated: true,
+          user: { id: currentUserId, username: "ada" },
+        });
       } else if (path === "/api/v1/auth/csrf/refresh") {
         send(200, { csrf_token: "t" });
       } else if (path === "/api/v1/projects" && method === "GET") {
         send(200, { data: projects, has_more: false });
       } else if (path === "/api/v1/projects" && method === "POST") {
-        send(201, project({ id: 5, name: "new" }));
+        const created = project({ id: 5, name: "new" });
+        projects.push(created);
+        send(201, created);
       } else if (part[1] === "members" && method === "GET") {
         send(200, members);
-      } else if (part[1] === "members" && method === "POST") {
-        send(201, member({ user_id: 8, username: "alan" }));
-      } else if (part[1] === "members" && method === "PATCH") {
-        send(200, member());
-      } else if (part[1] === "members" && method === "DELETE") {
-        send(204, {});
-      } else if (part[1] === "join-requests" && method === "GET") {
-        send(200, requests);
-      } else if (part[1] === "join-requests" && method === "POST") {
-        if (part[3] === "decision")
-          send(200, joinRequest({ status: "approved" }));
-        else
-          send(askStatus, askStatus === 201 ? joinRequest() : { detail: "x" });
+      } else if (part[1] === "members" && method === "PUT") {
+        if (memberSaveConflict) {
+          send(409, {
+            code: "project_members_changed",
+            detail: "Members changed",
+          });
+        } else {
+          const { user_ids: ids } = JSON.parse(
+            Buffer.concat(chunks).toString(),
+          ) as { user_ids: number[] };
+          members = ids.map(
+            (id) =>
+              members.find((record) => record.user_id === id) ??
+              member(directory.find((record) => record.user_id === id)),
+          );
+          send(200, members);
+        }
+      } else if (part[1] === "candidates" && method === "GET") {
+        const query = searchParams.get("q")?.toLowerCase() ?? "";
+        const matches = directory.filter(
+          ({ name, username }) =>
+            name.toLowerCase().includes(query) || username.includes(query),
+        );
+        const page = Number(searchParams.get("page") ?? "1");
+        send(200, {
+          data: matches.slice((page - 1) * 3, page * 3),
+          has_more: matches.length > page * 3,
+        });
       } else if (part[1] === "memory" && part.length === 2) {
         send(200, memory);
       } else if (part[1] === "memory") {
@@ -168,14 +184,14 @@ afterAll(async () => {
 
 beforeEach(() => {
   seen = [];
-  askStatus = 201;
+  memberSaveConflict = false;
+  currentUserId = 1;
   memoryReadFails = false;
   projects = [project()];
   members = [
     member({ user_id: 1, role: "maintainer", username: "ada", name: "Ada" }),
     member(),
   ];
-  requests = [joinRequest()];
   memory = [
     {
       name: "MEMORY.md",
@@ -228,25 +244,24 @@ const writes = () =>
   );
 
 describe("the projects list against the API", () => {
-  it("shows each project with its visibility and the caller's role", async () => {
+  it("shows the caller's role on each project and identifies the project they own", async () => {
     projects = [
       project(),
-      project({ id: 2, name: "Gemini", visibility: "listed", my_role: null }),
+      project({ id: 2, name: "Gemini", created_by: 2, my_role: "member" }),
     ];
     renderAt("/projects");
 
     expect(await screen.findAllByTestId("project-row")).toHaveLength(2);
-    expect(screen.getByTestId("project-role-1").textContent).toBe(
-      "PROJ$ROLE_MAINTAINER",
+    await waitFor(() =>
+      expect(screen.getByTestId("project-role-1")).toHaveTextContent(
+        "PROJ$OWNER",
+      ),
     );
     expect(screen.getByTestId("project-role-2").textContent).toBe(
-      "PROJ$NOT_A_MEMBER",
-    );
-    expect(screen.getByTestId("project-visibility-2").textContent).toBe(
-      "PROJ$BADGE_LISTED",
+      "PROJ$ROLE_MEMBER",
     );
     expect(screen.queryByTestId("project-ask-1")).toBeNull();
-    expect(screen.getByTestId("project-ask-2")).toBeInTheDocument();
+    expect(screen.queryByTestId("project-ask-2")).not.toBeInTheDocument();
   });
 
   it("says so when there are none", async () => {
@@ -280,7 +295,6 @@ describe("the projects list against the API", () => {
     expect(writes()[0].url).toBe("/api/v1/projects");
     expect(JSON.parse(writes()[0].body)).toEqual({
       name: "new",
-      visibility: "private",
     });
     await waitFor(() =>
       expect(seen.some((entry) => entry.url === "/api/v1/projects/5")).toBe(
@@ -298,38 +312,28 @@ describe("the projects list against the API", () => {
 
     expect(writes()).toHaveLength(0);
   });
-
-  it("asks to join a listed project with a reason", async () => {
-    projects = [project({ id: 2, visibility: "listed", my_role: null })];
-    renderAt("/projects");
-
-    fireEvent.click(await screen.findByTestId("project-ask-2"));
-    await screen.findByTestId("ask-to-join");
-    fireEvent.change(screen.getByTestId("ask-message"), {
-      target: { value: "I can help" },
-    });
-    fireEvent.click(screen.getByTestId("ask-send"));
-
-    await waitFor(() => expect(writes()).toHaveLength(1));
-    expect(writes()[0].url).toBe("/api/v1/projects/2/join-requests");
-    expect(JSON.parse(writes()[0].body)).toEqual({ message: "I can help" });
-    await waitFor(() => expect(screen.queryByTestId("ask-to-join")).toBeNull());
-  });
-
-  it("closes the dialog when a request is already waiting", async () => {
-    askStatus = 409;
-    projects = [project({ id: 2, visibility: "listed", my_role: null })];
-    renderAt("/projects");
-
-    fireEvent.click(await screen.findByTestId("project-ask-2"));
-    await screen.findByTestId("ask-to-join");
-    fireEvent.click(screen.getByTestId("ask-send"));
-
-    await waitFor(() => expect(screen.queryByTestId("ask-to-join")).toBeNull());
-  });
 });
 
+async function openMemberEditor() {
+  const open = await screen.findByTestId("project-manage-members");
+  await waitFor(() => expect(open).toBeEnabled());
+  fireEvent.click(open);
+  return screen.findByTestId("project-members-editor");
+}
+
 describe("a project's page against the API", () => {
+  it("opens a searchable two-pane editor with the owner already selected", async () => {
+    renderAt("/projects/1");
+    const picker = await openMemberEditor();
+    expect(
+      within(picker).getByTestId("project-candidate-search"),
+    ).toBeVisible();
+    expect(within(picker).getByTestId("project-member-search")).toBeVisible();
+    expect(within(picker).getByTestId("project-selected-1")).toHaveTextContent(
+      "PROJ$OWNER",
+    );
+    expect(within(picker).getByTestId("project-member-save")).toBeDisabled();
+  });
   it("keeps the project usable when a memory file fails to load and can be retried", async () => {
     memoryReadFails = true;
     renderAt("/projects/1");
@@ -347,70 +351,103 @@ describe("a project's page against the API", () => {
       "launch is Tuesday",
     );
   });
-  it("lets a maintainer see the people, the requests and the notes", async () => {
+  it("shows the owner, other members and project notes", async () => {
     renderAt("/projects/1");
-
     expect(await screen.findByTestId("project-title")).toHaveTextContent(
       "Apollo",
     );
-    expect(screen.getByTestId("project-my-role").textContent).toBe(
-      "PROJ$ROLE_MAINTAINER",
+    expect(await screen.findByTestId("member-1")).toHaveTextContent("Ada");
+    expect(screen.getByTestId("member-role-text-1")).toHaveTextContent(
+      "PROJ$OWNER",
     );
     expect(await screen.findByTestId("member-2")).toHaveTextContent("Grace");
-    expect(await screen.findByTestId("request-9")).toHaveTextContent("Linus");
-    expect(await screen.findByTestId("memory-file-MEMORY.md")).toBeTruthy();
+    expect(
+      await screen.findByTestId("memory-file-MEMORY.md"),
+    ).toBeInTheDocument();
   });
 
-  it("changes a member's role", async () => {
+  it("stages selected users from multiple directory pages and sends one atomic save with removals", async () => {
     renderAt("/projects/1");
-
-    fireEvent.change(await screen.findByTestId("member-role-2"), {
-      target: { value: "viewer" },
-    });
-
-    await waitFor(() => expect(writes()).toHaveLength(1));
-    expect(writes()[0].method).toBe("PATCH");
-    expect(writes()[0].url).toBe("/api/v1/projects/1/members/2");
-    expect(JSON.parse(writes()[0].body)).toEqual({ role: "viewer" });
-  });
-
-  it("adds somebody by their username", async () => {
-    renderAt("/projects/1");
-
-    fireEvent.change(await screen.findByTestId("member-username"), {
-      target: { value: "alan" },
-    });
-    fireEvent.click(screen.getByTestId("member-add"));
-
-    await waitFor(() => expect(writes()).toHaveLength(1));
-    expect(writes()[0].method).toBe("POST");
+    await openMemberEditor();
+    expect(screen.queryByTestId("project-candidate-1")).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("project-selected-check-1"),
+    ).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByTestId("project-candidate-8"));
+    fireEvent.click(screen.getByTestId("project-candidates-more"));
+    fireEvent.click(await screen.findByTestId("project-candidate-9"));
+    fireEvent.click(screen.getByTestId("project-member-add-selected"));
+    expect(screen.getByTestId("project-selected-8")).toHaveTextContent(
+      "Alan Turing",
+    );
+    expect(screen.getByTestId("project-selected-9")).toHaveTextContent(
+      "Margaret Hamilton",
+    );
+    fireEvent.click(screen.getByTestId("project-selected-check-2"));
+    fireEvent.click(screen.getByTestId("project-member-remove-selected"));
+    expect(screen.queryByTestId("project-selected-2")).not.toBeInTheDocument();
+    expect(writes()).toHaveLength(0);
+    fireEvent.click(screen.getByTestId("project-member-save"));
+    expect(await screen.findByTestId("member-9")).toBeInTheDocument();
+    expect(screen.queryByTestId("member-2")).not.toBeInTheDocument();
+    expect(writes()).toHaveLength(1);
+    expect(writes()[0].method).toBe("PUT");
     expect(writes()[0].url).toBe("/api/v1/projects/1/members");
     expect(JSON.parse(writes()[0].body)).toEqual({
-      username: "alan",
-      role: "member",
+      user_ids: [1, 8, 9],
+      expected_user_ids: [1, 2],
     });
   });
 
-  it("removes a member only after confirmation", async () => {
+  it("searches the whole directory with a server query and allows cancelling staged changes", async () => {
     renderAt("/projects/1");
-
-    fireEvent.click(await screen.findByTestId("member-remove-2"));
+    await openMemberEditor();
+    fireEvent.change(screen.getByTestId("project-candidate-search"), {
+      target: { value: " Hamilton " },
+    });
+    fireEvent.click(await screen.findByTestId("project-candidate-9"));
+    expect(
+      seen.some(
+        (entry) =>
+          new URL(entry.url, origin).searchParams.get("q") === "Hamilton",
+      ),
+    ).toBe(true);
+    fireEvent.click(screen.getByTestId("project-member-add-selected"));
+    fireEvent.change(screen.getByTestId("project-member-search"), {
+      target: { value: "HamILton" },
+    });
+    expect(screen.getByTestId("project-selected-9")).toBeVisible();
+    expect(screen.queryByTestId("project-selected-1")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("project-member-cancel"));
+    expect(
+      screen.queryByTestId("project-members-editor"),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByTestId("member-9")).not.toBeInTheDocument();
     expect(writes()).toHaveLength(0);
-    fireEvent.click(await screen.findByTestId("confirm-button"));
-
-    await waitFor(() => expect(writes()).toHaveLength(1));
-    expect(writes()[0].method).toBe("DELETE");
-    expect(writes()[0].url).toBe("/api/v1/projects/1/members/2");
+    await openMemberEditor();
+    expect(screen.getByTestId("project-member-save")).toBeDisabled();
   });
 
-  it("approves a request to join", async () => {
+  it("requires reloading the roster after a conflicting membership save", async () => {
     renderAt("/projects/1");
-
-    fireEvent.click(await screen.findByTestId("request-approved-9"));
-
-    await waitFor(() => expect(writes()).toHaveLength(1));
-    expect(writes()[0].url).toBe("/api/v1/projects/1/join-requests/9/decision");
-    expect(JSON.parse(writes()[0].body)).toEqual({ status: "approved" });
+    await openMemberEditor();
+    fireEvent.click(await screen.findByTestId("project-candidate-8"));
+    fireEvent.click(screen.getByTestId("project-member-add-selected"));
+    memberSaveConflict = true;
+    fireEvent.click(screen.getByTestId("project-member-save"));
+    expect(await screen.findByText("PROJ$MEMBERS_CHANGED")).toBeVisible();
+    expect(screen.getByTestId("project-member-save")).toBeDisabled();
+    expect(screen.getByTestId("project-selected-8")).toBeInTheDocument();
+    members.push(member({ user_id: 9, name: "Margaret Hamilton" }));
+    fireEvent.click(screen.getByTestId("project-member-reload"));
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId("project-members-editor"),
+      ).not.toBeInTheDocument(),
+    );
+    await openMemberEditor();
+    expect(screen.getByTestId("project-selected-9")).toBeInTheDocument();
+    expect(screen.queryByTestId("project-selected-8")).not.toBeInTheDocument();
   });
 
   it("shows a note's text", async () => {
@@ -451,37 +488,26 @@ describe("a project's page against the API", () => {
     expect(await screen.findByTestId("projects-page")).toBeInTheDocument();
   });
 
-  it("gives an ordinary member nothing to change", async () => {
-    projects = [project({ my_role: "member" })];
-    renderAt("/projects/1");
-
-    expect(await screen.findByTestId("member-2")).toBeInTheDocument();
-    expect(screen.getByTestId("project-readonly-hint")).toBeInTheDocument();
-    expect(screen.queryByTestId("member-role-2")).toBeNull();
-    expect(screen.getByTestId("member-role-text-2")).toBeInTheDocument();
-    expect(screen.queryByTestId("member-username")).toBeNull();
-    expect(screen.queryByTestId("requests-section")).toBeNull();
-    expect(screen.queryByTestId("project-edit")).toBeNull();
-    expect(screen.queryByTestId("project-delete")).toBeNull();
-    expect(seen.some((entry) => entry.url.includes("join-requests"))).toBe(
-      false,
-    );
-  });
-
-  it("shows only the project itself to somebody who is not in it", async () => {
-    projects = [project({ visibility: "listed", my_role: null })];
-    renderAt("/projects/1");
-
-    expect(await screen.findByTestId("project-title")).toBeInTheDocument();
-    expect(screen.getByTestId("project-my-role").textContent).toBe(
-      "PROJ$NOT_A_MEMBER",
-    );
-    expect(screen.queryByTestId("members-section")).toBeNull();
-    expect(screen.queryByTestId("memory-section")).toBeNull();
-    expect(screen.queryByTestId("project-delete")).toBeNull();
-    expect(seen.some((entry) => entry.url.includes("/members"))).toBe(false);
-    expect(seen.some((entry) => entry.url.includes("/memory"))).toBe(false);
-  });
+  it.each(["maintainer", "member", "viewer"])(
+    "gives a non-owner %s the roster without member management",
+    async (role) => {
+      currentUserId = 2;
+      projects = [project({ my_role: role })];
+      renderAt("/projects/1");
+      expect(await screen.findByTestId("member-2")).toBeInTheDocument();
+      expect(
+        screen.queryByTestId("project-manage-members"),
+      ).not.toBeInTheDocument();
+      expect(seen.some((entry) => entry.url.includes("/candidates"))).toBe(
+        false,
+      );
+      expect(screen.getByTestId("project-new-chat")).toBeInTheDocument();
+      if (role !== "maintainer") {
+        expect(screen.queryByTestId("project-edit")).not.toBeInTheDocument();
+        expect(screen.queryByTestId("project-delete")).not.toBeInTheDocument();
+      }
+    },
+  );
 
   it("says so when the project does not exist", async () => {
     renderAt("/projects/77");

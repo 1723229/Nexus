@@ -7,14 +7,17 @@ import { useUnifiedPauseConversation } from "#/hooks/mutation/use-unified-stop-c
 import { useOptionalConversationId } from "#/hooks/use-conversation-id";
 import { usePauseConversation } from "#/hooks/mutation/use-pause-conversation";
 import { useResumeConversation } from "#/hooks/mutation/use-resume-conversation";
+import { useActiveConversation } from "#/hooks/query/use-active-conversation";
 import { ChatAddFileButton } from "../chat-add-file-button";
 import { ChatSendButton } from "../chat-send-button";
 import { ChatDictationButton } from "../chat-dictation-button";
 import { ContextWindowMeter } from "./context-window-meter";
+import { EffortPicker, type EffortPickerProps } from "./effort-picker";
 
 interface ChatInputActionsProps {
   pending?: boolean;
   disabled: boolean;
+  effort?: EffortPickerProps;
   canSubmit?: boolean;
   onAddFileClick?: () => void;
   resourceInputRef?: RefObject<HTMLDivElement | null>;
@@ -29,6 +32,7 @@ interface ChatInputActionsProps {
 export function ChatInputActions({
   pending = false,
   disabled,
+  effort,
   canSubmit = true,
   onAddFileClick = () => {},
   resourceInputRef,
@@ -43,9 +47,13 @@ export function ChatInputActions({
   const pauseConversationMutation = usePauseConversation();
   const resumeConversationMutation = useResumeConversation();
   const { conversationId } = useOptionalConversationId();
+  const { data: conversation } = useActiveConversation();
+  const sandboxStopped =
+    conversation?.runtime_managed === true &&
+    (conversation.sandbox_status === "PAUSED" || conversation.sandbox_status === "STARTING");
   const { curAgentState } = useAgentState();
   const stopping =
-    showButton && !!conversationId && curAgentState === AgentState.RUNNING;
+    showButton && !!conversationId && !sandboxStopped && curAgentState === AgentState.RUNNING;
   const handlePauseAgent = () => {
     if (!conversationId) return;
     pauseConversationMutation.mutate({ conversationId });
@@ -65,7 +73,9 @@ export function ChatInputActions({
           key="send"
           buttonClassName={buttonClassName}
           handleSubmit={handleSubmit}
-          disabled={disabled || !canSubmit || isPausing}
+          disabled={
+            disabled || !canSubmit || isPausing || effort?.isSaving === true
+          }
           isPending={pending}
         />
       )}
@@ -101,7 +111,7 @@ export function ChatInputActions({
         resourceInputRef={resourceInputRef}
       />
       <div className="ml-auto flex shrink-0 items-center gap-2">
-        {conversationId && (
+        {conversationId && !sandboxStopped && (
           <AgentStatus
             stopInComposer={stopping}
             confirmationInChat
@@ -111,7 +121,15 @@ export function ChatInputActions({
             isPausing={isPausing}
           />
         )}
-        <ContextWindowMeter />
+        {effort && (
+          <EffortPicker
+            {...effort}
+            disabled={
+              disabled || pending || stopping || isPausing || effort.disabled
+            }
+          />
+        )}
+        {!sandboxStopped && <ContextWindowMeter />}
         {onDictationTranscript && (
           <ChatDictationButton
             key={conversationId ?? "new"}

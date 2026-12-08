@@ -107,6 +107,7 @@ async def test_the_list_holds_only_what_the_caller_made(db_session: AsyncSession
 
     assert seen == {mine, owned_project}
     assert [item.id for item in (await SERVICE.list_page(me, db_session, project_id=shared)).items] == [owned_project]
+    assert [item.id for item in (await SERVICE.list_page(me, db_session, project_id="none")).items] == [mine]
     assert not seen & {theirs, in_my_project, in_another, gone}
 
 

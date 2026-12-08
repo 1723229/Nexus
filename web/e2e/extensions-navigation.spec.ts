@@ -43,14 +43,13 @@ navigation(
     await page.evaluate(() => localStorage.setItem("i18nextLng", "zh-CN"));
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/conversations");
+    const { user } = await (
+      await page.request.get("/api/v1/auth/check-auth")
+    ).json();
     await expect(
-      page.getByRole("heading", { name: "企业级 AI 协同工作平台" }),
-    ).toBeVisible();
-    await expect(
-      page.getByText(
-        "连接团队、项目与知识，让 AI 参与协作、设计与开发，让经验持续沉淀与复用。",
-        { exact: true },
-      ),
+      page.getByRole("heading", {
+        name: `你好啊，有什么可以帮您的，${user.username}`,
+      }),
     ).toBeVisible();
     await expect(
       page.getByRole("button", {

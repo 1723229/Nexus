@@ -2,7 +2,8 @@
 
 from datetime import UTC, datetime
 
-from src.modules.conversation.reservation import reserve
+from src.modules.conversation.exceptions import SandboxLimitReachedError
+from src.modules.conversation.reservation import Identity, reserve
 from src.modules.conversation.schemas import ConversationCreate
 from src.modules.model.adapters import ADAPTERS
 from src.modules.model.models import ExecutionPolicy, ModelProvider, ModelRoute
@@ -37,6 +38,15 @@ async def seed_selection(db, owner, master, *, model="test-model", key="test-key
     return Selection(route, provider, adapter, 1)
 
 
+def selection_identity(selected) -> Identity:
+    """What a reservation records, read while the route is still attached to a live session."""
+    return Identity(agent_kind=selected.executor.id, model=selected.route.model, snapshot=selected.snapshot())
+
+
 async def reserve_test_conversation(db, owner: int, request: ConversationCreate, **limits) -> str:
     selected = await choose(db, owner) or await seed_selection(db, owner, "reservation-test-master")
-    return await reserve(db, owner, request, selection=selected, **limits)
+    reservation = await reserve(db, owner, request, identity=selection_identity(selected), **limits)
+    if reservation.conversation_id is None:
+        raise SandboxLimitReachedError()
+
+    return reservation.conversation_id

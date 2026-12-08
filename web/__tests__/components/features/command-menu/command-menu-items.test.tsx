@@ -70,12 +70,14 @@ describe("the command menu administrator pages", () => {
     );
   });
 
-  it("omits sandbox profile management even for administrators", () => {
-    const routes = createItems({ includeAdminPages: true }).map(
-      (item) => item.to,
+  it("offers one link to sandbox operations for administrators", () => {
+    const entries = createItems({ includeAdminPages: true }).filter((item) =>
+      item.to?.startsWith("/manage/sandbox"),
     );
 
-    expect(routes).not.toContain("/manage/sandbox");
+    expect(entries).toMatchObject([
+      { to: "/manage/sandbox", titleKey: "SBOXADM$NAV" },
+    ]);
   });
 });
 

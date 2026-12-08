@@ -303,6 +303,8 @@ test("MCP can start OAuth, return from a cancelled grant and retry", async ({
   const headers = { "X-CSRF-Token": csrfToken };
   const name = `oauth-review-${randomUUID().slice(0, 8)}`;
   const authorizer = "https://example.com/nexus-mcp-authorize";
+  const callbackOrigin = new URL(process.env.NEXUS_E2E_OAUTH_ORIGIN ?? baseURL!)
+    .origin;
   const idOf = (testId: string) => page.getByTestId(testId);
   let serverId: number | undefined;
   try {
@@ -343,7 +345,7 @@ test("MCP can start OAuth, return from a cancelled grant and retry", async ({
       expect(params.get("code_challenge_method")).toBe("S256");
       expect(params.get("code_challenge")).toMatch(/^[\w-]{43}$/);
       const back = new URL(params.get("redirect_uri")!);
-      expect(back.origin).toBe(new URL(baseURL!).origin);
+      expect(back.origin).toBe(callbackOrigin);
       expect(back.pathname).toBe(`${path}/oauth/callback`);
       expect(state).toBeTruthy();
       if (openings === 0) firstState = state ?? undefined;
@@ -364,11 +366,17 @@ test("MCP can start OAuth, return from a cancelled grant and retry", async ({
         .click();
       expect((await callback).status()).toBe(303);
       expect(openings).toBe(i + 1);
+      await expect(page).toHaveURL(new URL("/mcp", callbackOrigin).href);
       await expect(page.getByTestId("mcp-page")).toBeVisible();
       const state = await page.request.get(path + "/authorization");
       await expect(state).toBeOK();
       expect((await state.json()).state).toBe("disconnected");
     }
+    await navigateToMcp(page, name, id);
+    await capturePlatformEvidence(page, "mcp-oauth-cancelled-and-retried", {
+      callbackOrigin,
+      callbackAttempts: openings,
+    });
   } finally {
     if (serverId)
       await expect(
@@ -449,6 +457,14 @@ for (const mode of ["ZIP", "URL"] as const) {
       await expect(page.getByTestId("skill-package-name")).toBeVisible();
       await expect(panel).toContainText("SKILL.md");
       await page.getByTestId("skill-package-name").fill(name);
+      await capturePlatformEvidence(
+        page,
+        `skill-${mode.toLowerCase()}-preview`,
+        {
+          name,
+          source: mode === "ZIP" ? archive.url : manifestUrl,
+        },
+      );
       const [res] = await Promise.all([
         page.waitForResponse(
           (response) =>
@@ -481,6 +497,16 @@ for (const mode of ["ZIP", "URL"] as const) {
       }
       await page.reload();
       await expect(page.getByTestId(`skill-card-try-${skillId}`)).toBeVisible();
+      await page.getByTestId(`skill-open-${skillId}`).click();
+      await expect(page.getByTestId("skill-version-content")).toBeVisible();
+      await capturePlatformEvidence(
+        page,
+        `skill-${mode.toLowerCase()}-published`,
+        {
+          name,
+          version: published.id,
+        },
+      );
     } finally {
       if (skillId)
         await expect(

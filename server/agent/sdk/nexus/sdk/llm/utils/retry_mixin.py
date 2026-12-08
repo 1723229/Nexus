@@ -3,7 +3,6 @@ from collections.abc import Callable, Iterable
 from typing import Any, NoReturn, Protocol, cast, runtime_checkable
 from weakref import WeakKeyDictionary
 
-from litellm.exceptions import Timeout as LiteLLMTimeout
 from tenacity import (
     RetryCallState,
     retry,
@@ -15,6 +14,7 @@ from tenacity import (
 )
 from tenacity.stop import stop_base
 
+from nexus.sdk.llm._litellm import submodule
 from nexus.sdk.llm.exceptions import LLMNoResponseError
 from nexus.sdk.llm.exceptions.classifier import (
     is_quota_exhaustion_error,
@@ -75,10 +75,14 @@ class _StopAfterTimeoutBudget(stop_base):
     def __call__(self, retry_state: RetryCallState) -> bool:
         error = retry_state.outcome.exception() if retry_state.outcome else None
         return (
-            isinstance(error, LiteLLMTimeout)
+            _is_litellm_timeout(error)
             and retry_state.seconds_since_start is not None
             and retry_state.seconds_since_start >= self.budget
         )
+
+
+def _is_litellm_timeout(error: BaseException | None) -> bool:
+    return isinstance(error, submodule("exceptions").Timeout)
 
 
 class _AttemptClock:
@@ -112,7 +116,7 @@ def _raise_with_timeout_summary(
         error = retry_state.outcome.exception()
         assert error is not None
         if (
-            isinstance(error, LiteLLMTimeout)
+            _is_litellm_timeout(error)
             and clock.last_attempt_seconds(retry_state)
             >= timeout - _TIMEOUT_CLOCK_SLACK_SECONDS
         ):

@@ -35,7 +35,7 @@ describe("useSettingsNavItems", () => {
     ]);
   });
 
-  it("lists the available administrator pages without sandbox profile management", () => {
+  it("lists the platform administration pages including sandbox operations", () => {
     const { result } = renderFor({ is_superuser: true }, "/manage");
 
     expect(
@@ -45,6 +45,7 @@ describe("useSettingsNavItems", () => {
     ).toEqual([
       "/manage/executors",
       "/manage/users",
+      "/manage/sandbox",
       "/manage/models",
     ]);
   });

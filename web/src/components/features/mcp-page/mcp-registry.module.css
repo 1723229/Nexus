@@ -48,12 +48,15 @@
 .pickerItem {
   display: grid;
   width: 100%;
-  gap: 4px;
-  padding: 8px 10px;
-  background: var(--nx-background);
+  min-width: 0;
+  align-content: start;
+  gap: 6px;
+  padding: 10px;
+  background: var(--nx-surface);
   border: 1px solid var(--nx-border);
   border-radius: 8px;
   text-align: start;
+  cursor: pointer;
 }
 .pickerItem:hover {
   background: var(--nx-surface-raised);

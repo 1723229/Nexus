@@ -55,12 +55,9 @@ x-environment: &environment
   LITELLM_MODE: PRODUCTION
   SANDBOX_IMAGE: ${SANDBOX_IMAGE:-nexus-sandbox-base:latest}
   SANDBOX_DATA_DIR: ${NEXUS_DATA_DIR:?run script/init.sh to set NEXUS_DATA_DIR}
-  SANDBOX_NETWORK: ${SANDBOX_NETWORK:-nexus-sandbox}
+  SANDBOX_NETWORK: ${SANDBOX_NETWORK:-${COMPOSE_PROJECT_NAME}-sandbox}
   SANDBOX_PLATFORM_API_URL: ${SANDBOX_PLATFORM_API_URL:-http://api:8000}
-  SANDBOX_DEPLOYMENT: ${SANDBOX_DEPLOYMENT:-compose}
-  SANDBOX_IDLE_MINUTES: ${SANDBOX_IDLE_MINUTES:-10}
-  SANDBOX_HOST_MAX_CPU_MILLICORES: ${SANDBOX_HOST_MAX_CPU_MILLICORES:-0}
-  SANDBOX_HOST_MAX_MEMORY_MIB: ${SANDBOX_HOST_MAX_MEMORY_MIB:-0}
+  SANDBOX_DEPLOYMENT: ${SANDBOX_DEPLOYMENT:-${COMPOSE_PROJECT_NAME}}
   TASKIQ_BROKER_TYPE: redis
   TASKIQ_REDIS_HOST: redis
   TASKIQ_REDIS_PORT: "6379"
@@ -69,6 +66,8 @@ x-environment: &environment
 x-engine-access: &engine-access
   group_add:
     - "${DOCKER_GID:?run script/init.sh to set DOCKER_GID}"
+    # The sandbox user's group: the API reads the conversation history the engine wrote (the files are group-readable).
+    - "10001"
   volumes:
     - /var/run/docker.sock:/var/run/docker.sock
     - ${NEXUS_DATA_DIR:?run script/init.sh to set NEXUS_DATA_DIR}:${NEXUS_DATA_DIR}
@@ -99,7 +98,15 @@ services:
       target: migrate
     image: ${MIGRATE_IMAGE:-nexus-migrate}
     logging: *logging
-    environment: *environment
+    environment:
+      <<: *environment
+      # The quota migration reads these once to preserve existing settings.
+      SANDBOX_MAX_LIVE: ${SANDBOX_MAX_LIVE:-}
+      SANDBOX_MAX_PER_USER: ${SANDBOX_MAX_PER_USER:-}
+      SANDBOX_IDLE_MINUTES: ${SANDBOX_IDLE_MINUTES:-}
+      SANDBOX_RETAIN_DAYS: ${SANDBOX_RETAIN_DAYS:-}
+      SANDBOX_HOST_MAX_CPU_MILLICORES: ${SANDBOX_HOST_MAX_CPU_MILLICORES:-}
+      SANDBOX_HOST_MAX_MEMORY_MIB: ${SANDBOX_HOST_MAX_MEMORY_MIB:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -225,7 +232,15 @@ services:
     restart: unless-stopped
     networks: [internal]
 
+# Start and restore allocate these subnets before bringing up containers. Keep interpolation optional
+# so Compose can inspect or stop installations whose existing .env predates explicit subnets.
 networks:
-  internal: {}
+  internal:
+    ipam:
+      config:
+        - subnet: ${NEXUS_INTERNAL_SUBNET:-}
   sandbox:
-    name: ${SANDBOX_NETWORK:-nexus-sandbox}
+    name: ${SANDBOX_NETWORK:-${COMPOSE_PROJECT_NAME}-sandbox}
+    ipam:
+      config:
+        - subnet: ${NEXUS_SANDBOX_SUBNET:-}

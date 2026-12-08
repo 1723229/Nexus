@@ -3,6 +3,7 @@
 A placeholder model key is enough: the engine only stores it at create time and no model is called.
 """
 
+import json
 import uuid
 
 import httpx
@@ -13,6 +14,7 @@ from sqlalchemy import func, select
 
 from src.modules.conversation.exceptions import NoModelCredentialError
 from src.modules.conversation.models import Conversation
+from src.modules.conversation.status_sync import sync_status
 from src.modules.project.models import Project, ProjectMember
 from tests.model_routing import seed_selection
 
@@ -57,6 +59,34 @@ async def _project(live, owner: str, viewer: str) -> int:
 async def _conversations(live) -> int:
     async with live.sessions() as db:
         return int((await db.execute(select(func.count()).select_from(Conversation))).scalar_one())
+
+
+async def test_stuck_is_reported_by_the_engine_after_restore_and_stored_without_conversion(live, started, tmp_path):
+    owner = await live.signed_in("owner")
+    await _seed_default(live, "owner")
+    identifier = uuid.uuid4()
+    started.append(str(identifier))
+    made = await owner.post("/api/conversations", json={"conversation_id": str(identifier)}, timeout=START_TIMEOUT_SECONDS)
+    assert made.status_code == 201, made.text[:500]
+    endpoint = f"/api/conversations/{identifier}"
+    assert (await owner.post(f"{endpoint}/runtime/stop")).status_code == 204
+
+    path = tmp_path / "data" / "sessions" / str(identifier) / "state" / "conversations" / identifier.hex / "base_state.json"
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    saved["execution_status"] = "stuck"
+    path.write_text(json.dumps(saved), encoding="utf-8")
+
+    reopened = await owner.post(f"{endpoint}/runtime/ensure", timeout=START_TIMEOUT_SECONDS)
+    assert reopened.status_code == 204, reopened.text[:500]
+    engine = await owner.get(endpoint)
+    assert engine.status_code == 200
+    assert engine.json()["execution_status"] == "stuck"
+
+    async with live.sessions() as db, httpx.AsyncClient(timeout=30) as client:
+        synced = await sync_status(db, client=client, master_key=MASTER)
+    assert synced.changed == 1
+    [row] = (await owner.post("/api/conversations/batch", json={"ids": [str(identifier)]})).json()
+    assert row["execution_status"] == "stuck"
 
 
 async def test_somebody_signed_out_can_neither_start_nor_delete(live):

@@ -285,7 +285,7 @@ export async function openReplyFixture(
       path === "/api/auth/workspace-session"
     )
       return route.fulfill({ status: 204 });
-    if (path === `${api}/events/search`) {
+    if (path === `${api}/history` || path === `${api}/events/search`) {
       const older = url.searchParams.has("page_id");
       if (older) olderRequests += 1;
       return route.fulfill({

@@ -13,8 +13,8 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from src.modules.conversation.creation import Provisioning
 from src.modules.conversation.exceptions import SandboxDataMissingError, SandboxStartFailedError
 from src.modules.conversation.launch import prepare, session_dirs
+from src.modules.conversation.lifecycle import finish_stop
 from src.modules.conversation.models import Conversation
-from src.modules.conversation.reaper import finish_stop
 from src.modules.conversation.reconciler import reconcile
 from src.modules.conversation.recovery import ensure_runtime
 from src.modules.conversation.reservation import reserve
@@ -22,14 +22,18 @@ from src.modules.conversation.schemas import ConversationCreate
 from src.modules.sandbox.driver import SandboxDriver
 from src.modules.sandbox.launch import RunningSandbox
 from src.modules.sandbox.models import InstanceState, SandboxInstance
-from tests.model_routing import seed_selection
+from tests.model_routing import seed_selection, selection_identity
 
 pytestmark = pytest.mark.asyncio
 
 
 async def _reclaimed(db, owner, tmp_path):
     selection = await seed_selection(db, owner, "test-master")
-    cid = await reserve(db, owner, ConversationCreate(), max_live=1, max_per_user=1, selection=selection)
+    reservation = await reserve(
+        db, owner, ConversationCreate(), max_live=1, max_per_user=1, identity=selection_identity(selection)
+    )
+    assert reservation.conversation_id is not None
+    cid = reservation.conversation_id
     await db.execute(
         update(SandboxInstance)
         .where(SandboxInstance.conversation_id == cid)

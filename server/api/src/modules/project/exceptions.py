@@ -8,11 +8,7 @@ from ..common.exceptions import PermissionDeniedError, ResourceExistsError, Reso
 
 
 class ProjectNotFoundError(ResourceNotFoundError):
-    """No such project, or one the caller may not know exists.
-
-    A private project answers this rather than 403, so a name is not a way to learn that
-    somebody else's project is there.
-    """
+    """The caller has no access to this project."""
 
     public_detail = "The requested project was not found."
 
@@ -33,16 +29,14 @@ class NotAProjectMaintainerError(PermissionDeniedError):
     public_detail = "Only a project maintainer may do this."
 
 
+class NotAProjectOwnerError(PermissionDeniedError):
+    public_detail = "Only the project owner may manage members."
+
+
 class AlreadyAProjectMemberError(ResourceExistsError):
-    """A member is added twice, or a member asks to join."""
+    """A member is added twice."""
 
     public_detail = "That account is already a member of this project."
-
-
-class ProjectNotListedError(PermissionDeniedError):
-    """Someone outside a private project asks to join it."""
-
-    public_detail = "This project is private; a maintainer has to add you."
 
 
 class MemberNotFoundError(ResourceNotFoundError):
@@ -51,34 +45,12 @@ class MemberNotFoundError(ResourceNotFoundError):
     public_detail = "That account is not a member of this project."
 
 
-class LastMaintainerError(ResourceExistsError):
-    """Removing this member, or lowering this role, would leave no maintainer."""
-
-    public_detail = "A project needs at least one maintainer."
+class ProjectOwnerRequiredError(ResourceExistsError):
+    public_detail = "The project owner must stay a maintainer."
 
 
-class JoinRequestNotFoundError(ResourceNotFoundError):
-    """No such request in this project."""
-
-    public_detail = "The requested join request was not found."
-
-
-class JoinRequestAlreadyPendingError(ResourceExistsError):
-    """One pending request per account per project."""
-
-    public_detail = "A request to join this project is already pending."
-
-
-class JoinRequestAlreadyAnsweredError(ResourceExistsError):
-    """The request was approved, rejected or withdrawn already."""
-
-    public_detail = "That request has already been answered."
-
-
-class ProjectMembersOnlyError(PermissionDeniedError):
-    """The caller can see a listed project but is not in it, and what is asked is for members."""
-
-    public_detail = "Only members of this project may do this."
+class ProjectMembersChangedError(ResourceExistsError):
+    public_detail = "The project members have changed. Reload the member list and try again."
 
 
 class MemoryFileNotFoundError(ResourceNotFoundError):

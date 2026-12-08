@@ -229,12 +229,14 @@ export function ConversationWebSocketProvider({
   children,
   conversationId,
   conversationUrl,
+  runtimeUrl = conversationUrl,
   sessionApiKey,
   runtimeManaged = false,
 }: {
   children: React.ReactNode;
   conversationId?: string;
   conversationUrl?: string | null;
+  runtimeUrl?: string | null;
   sessionApiKey?: string | null;
   runtimeManaged?: boolean;
 }) {
@@ -529,7 +531,8 @@ export function ConversationWebSocketProvider({
     return buildWebSocketUrl(conversationId, conversationUrl);
   }, [conversationId, conversationUrl, isPreloadingHistory]);
 
-  const connectionState = mainConnectionState;
+  const connectionState =
+    runtimeManaged && !conversationUrl ? "CLOSED" : mainConnectionState;
 
   // Reset hasConnected flags when the conversation changes.
   useEffect(() => {
@@ -839,6 +842,10 @@ export function ConversationWebSocketProvider({
         setMainConnectionState("CLOSED");
         mainDeltaBatcherRef.current?.reset();
         useEventStore.getState().clearStreamingSlots();
+        if (runtimeManaged && conversationId)
+          void queryClient.invalidateQueries({
+            queryKey: ["user", "conversation", conversationId],
+          });
       },
       onError: () => {
         setReadyHistoryConnectionKey(null);
@@ -853,6 +860,9 @@ export function ConversationWebSocketProvider({
     clearConnectionError,
     sessionApiKey,
     historyConnectionKey,
+    runtimeManaged,
+    conversationId,
+    queryClient,
   ]);
 
   // Only attempt WebSocket connection when we have a valid URL
@@ -931,7 +941,7 @@ export function ConversationWebSocketProvider({
         try {
           await new ConversationClient(
             getAgentServerClientOptions({
-              conversationUrl,
+              conversationUrl: runtimeUrl,
               sessionApiKey,
               ...(runtimeManaged
                 ? { timeout: RUNTIME_RECOVERY_TIMEOUT_MS }
@@ -942,7 +952,10 @@ export function ConversationWebSocketProvider({
             { ...message, role: "user" },
             { run: true },
           );
-          if (runtimeManaged) setSubmittedOn(historyConnectionKey);
+          if (runtimeManaged) {
+            invalidateConversationQueries(queryClient, conversationId);
+            if (conversationUrl) setSubmittedOn(historyConnectionKey);
+          }
           return { queued: true };
         } catch (error) {
           const errorMessage =
@@ -971,6 +984,8 @@ export function ConversationWebSocketProvider({
       setErrorMessage,
       conversationId,
       conversationUrl,
+      runtimeUrl,
+      queryClient,
       sessionApiKey,
     ],
   );

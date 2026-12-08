@@ -124,9 +124,14 @@ def gateway_daemon() -> docker.DockerClient:
 
 
 async def _start_engine(driver: DockerSandboxDriver, tmp_path: Path, conversation_id: str) -> str:
-    """A real engine that accepts only the conversation's derived key, with the conversation created in it."""
-    state = _writable_dir(tmp_path / "state")
-    workspace = _writable_dir(tmp_path / "workspace")
+    """A real engine that accepts only the conversation's derived key, with the conversation created in it.
+
+    Its directories are where the API keeps a conversation's, under the data volume the API is started with, so
+    what the engine writes is what the API reads when it answers a conversation's history without the engine.
+    """
+    session = tmp_path / "data" / "sessions" / conversation_id
+    state = _writable_dir(session / "state")
+    workspace = _writable_dir(session / "workspace")
     key = session_key(SECRET, conversation_id, 0)
     spec = LaunchSpec(
         conversation_id=conversation_id,

@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.modules.conversation.models import Conversation
 from src.modules.mcp.models import McpBinding, McpServer
 from src.modules.model.models import ExecutionPolicy
-from src.modules.project.models import Project, ProjectJoinRequest, ProjectMember
+from src.modules.project.models import Project, ProjectMember
 from src.modules.sandbox.models import SandboxInstance, SandboxProfile
 from src.modules.schedule.models import ScheduleDisableEvent, ScheduleExecution, ScheduleJob
 from src.modules.skill.models import Skill, SkillBinding, SkillFile, SkillVersion
@@ -33,8 +33,8 @@ async def rejected(db: AsyncSession, row: Any, constraint: str) -> None:
     assert constraint in str(caught.value)
 
 
-async def a_project(db: AsyncSession, owner: int, name: str = "project", visibility: str = "private") -> int:
-    return int((await accepted(db, Project(name=name, created_by=owner, visibility=visibility))).id)
+async def a_project(db: AsyncSession, owner: int, name: str = "project") -> int:
+    return int((await accepted(db, Project(name=name, created_by=owner))).id)
 
 
 async def a_skill(db: AsyncSession, owner: int, name: str = "skill") -> int:
@@ -45,27 +45,11 @@ def a_version(skill_id: int, owner: int, number: int, status: str) -> SkillVersi
     return SkillVersion(skill_id=skill_id, version=number, created_by=owner, content="x", content_hash="0" * 64, status=status)
 
 
-async def test_a_live_project_name_is_unique_and_visibility_is_checked(db_session: AsyncSession, test_user: dict):
+async def test_a_live_project_name_is_unique(db_session: AsyncSession, test_user: dict):
     owner = test_user["id"]
     await a_project(db_session, owner)
 
     await rejected(db_session, Project(name="project", created_by=owner), "uq_project_name")
-    await rejected(db_session, Project(name="other", created_by=owner, visibility="secret"), "ck_project_visibility")
-
-
-async def test_one_pending_join_request_per_account_and_project(db_session: AsyncSession, test_user: dict, test_user_2: dict):
-    project = await a_project(db_session, test_user["id"], visibility="listed")
-    await accepted(db_session, ProjectJoinRequest(project_id=project, user_id=test_user_2["id"]))
-
-    await rejected(
-        db_session, ProjectJoinRequest(project_id=project, user_id=test_user_2["id"]), "uq_project_join_request_pending"
-    )
-    await rejected(
-        db_session,
-        ProjectJoinRequest(project_id=project, user_id=test_user_2["id"], status="maybe"),
-        "ck_project_join_request_status",
-    )
-    await accepted(db_session, ProjectJoinRequest(project_id=project, user_id=test_user_2["id"], status="rejected"))
 
 
 async def test_a_conversation_holds_one_active_sandbox_instance(db_session: AsyncSession, test_user: dict):

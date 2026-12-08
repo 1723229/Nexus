@@ -10,10 +10,11 @@ from typing import TYPE_CHECKING, Any, Final
 
 
 if TYPE_CHECKING:
+    from litellm import ChatCompletionToolParam
+
     from nexus.sdk.conversation import LocalConversation
 
 import mcp.types
-from litellm import ChatCompletionToolParam
 from openai.types.responses import FunctionToolParam
 from pydantic import (
     Field,
@@ -517,7 +518,7 @@ class MCPToolDefinition(ToolDefinition[MCPToolAction, MCPToolObservation]):
         self,
         add_security_risk_prediction: bool = False,
         action_type: type[Schema] | None = None,
-    ) -> ChatCompletionToolParam:
+    ) -> "ChatCompletionToolParam":
         """Convert a Tool to an OpenAI tool.
 
         Schema generation is handled by :meth:`_get_tool_schema`, which

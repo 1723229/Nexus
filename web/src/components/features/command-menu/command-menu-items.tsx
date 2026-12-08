@@ -42,6 +42,7 @@ export type CommandMenuItemId =
   | "/settings/appearance"
   | "/manage/executors"
   | "/manage/users"
+  | "/manage/sandbox"
   | "toggle-sidebar";
 
 export interface CommandMenuItemDefinition {
@@ -186,6 +187,7 @@ export const createCommandMenuItems = ({
           "/settings/appearance",
           "/manage/executors",
           "/manage/users",
+          "/manage/sandbox",
         ].includes(item.to) &&
         (!item.adminOnly || includeAdminPages),
     ).map((item) => ({

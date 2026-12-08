@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
+from nexus.sdk.agent.acp_models import ACPEffortOption
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints, field_validator
 
 from ..common.pagination import MAX_INTEGER_ID
@@ -121,9 +122,18 @@ class RouteList(BaseModel):
     protocols: list[str]
 
 
+EffortValue = Annotated[str, StringConstraints(min_length=1, max_length=128)]
+
+
+class EffortSettings(BaseModel):
+    current_effort: str | None = None
+    available_efforts: list[ACPEffortOption] = Field(default_factory=list)
+
+
 class EffectiveRead(BaseModel):
     source: Literal["personal", "global", "none"]
     model: str | None
+    effort: EffortSettings | None = None
 
 
 class CatalogRead(BaseModel):

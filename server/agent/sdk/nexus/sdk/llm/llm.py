@@ -5,7 +5,6 @@ import copy
 import json
 import os
 import threading
-import warnings
 from collections.abc import (
     AsyncIterable,
     AsyncIterator,
@@ -42,7 +41,6 @@ from pydantic.json_schema import SkipJsonSchema
 
 from nexus.sdk.llm._response_stream import (
     OutputItemEvent,
-    ResponseStreamEvent,
     async_response_events,
     completed_response as get_completed_response,
     response_events,
@@ -72,6 +70,12 @@ from nexus.sdk.utils.pydantic_secrets import SecretField
 
 
 if TYPE_CHECKING:  # type hints only, avoid runtime import cycle
+    from litellm import ChatCompletionToolParam, ResponseInputParam
+    from litellm.exceptions import Timeout as LiteLLMTimeout
+    from litellm.types.llms.openai import ResponseCompletedEvent, ResponsesAPIResponse
+    from litellm.types.utils import ModelResponse, ModelResponseStream
+
+    from nexus.sdk.llm._response_stream import ResponseStreamEvent
     from nexus.sdk.llm.auth import SupportedVendor
     from nexus.sdk.llm.auth.openai import OpenAIAuthMethod
     from nexus.sdk.llm.call_context import LLMCallContext
@@ -80,50 +84,10 @@ if TYPE_CHECKING:  # type hints only, avoid runtime import cycle
 from nexus.sdk.llm.auth.openai import transform_for_subscription
 
 
-with warnings.catch_warnings():
-    warnings.simplefilter("ignore")
-    import litellm
-
 from typing import Final, cast
 
-from litellm import (
-    ChatCompletionToolParam,
-    ResponseInputParam,
-    acompletion as litellm_acompletion,
-    completion as litellm_completion,
-)
-from litellm.exceptions import (
-    APIConnectionError,
-    BadGatewayError,
-    InternalServerError,
-    RateLimitError,
-    ServiceUnavailableError,
-    Timeout as LiteLLMTimeout,
-)
-from litellm.responses.main import (
-    aresponses as litellm_aresponses,
-    responses as litellm_responses,
-)
-from litellm.types.llms.openai import (
-    OutputTextDeltaEvent,
-    ReasoningSummaryTextDeltaEvent,
-    RefusalDeltaEvent,
-    ResponseCompletedEvent,
-    ResponsesAPIResponse,
-    ResponsesAPIStreamEvents,
-)
-from litellm.types.utils import (
-    Delta,
-    ModelResponse,
-    ModelResponseStream,
-    StreamingChoices,
-)
-from litellm.utils import (
-    create_pretrained_tokenizer,
-    token_counter,
-)
-
 # Nexus utilities
+from nexus.sdk.llm._litellm import litellm, submodule
 from nexus.sdk.llm.call_context import resolve_llm_call_context
 from nexus.sdk.llm.exceptions import (
     LLMContextWindowTooSmallError,
@@ -131,6 +95,7 @@ from nexus.sdk.llm.exceptions import (
     is_prompt_cache_too_small,
     looks_like_auth_error,
     map_provider_exception,
+    provider_retryable_errors,
 )
 from nexus.sdk.llm.llm_response import LLMResponse
 from nexus.sdk.llm.llm_session import LLMSession
@@ -169,8 +134,6 @@ from nexus.sdk.logger import ENV_LOG_DIR, get_logger
 
 logger = get_logger(__name__)
 
-litellm.modify_params = True
-
 _serialized_is_subscription = ContextVar(
     "serialized_is_subscription",
     default=False,
@@ -179,16 +142,9 @@ _serialized_is_subscription = ContextVar(
 __all__ = ["LLM"]
 
 
-# Exceptions we retry on
-LLM_RETRY_EXCEPTIONS: Final[tuple[type[Exception], ...]] = (
-    APIConnectionError,
-    BadGatewayError,
-    RateLimitError,
-    ServiceUnavailableError,
-    LiteLLMTimeout,
-    InternalServerError,
-    LLMNoResponseError,
-)
+# The usage id of the placeholder LLM an ACP agent carries. The ACP adapters make the model calls, so
+# this LLM is never called, and it has no provider or model to look up.
+ACP_SENTINEL_USAGE_ID: Final[str] = "acp-managed"
 
 # Minimum context window size required for Nexus to function properly.
 # Based on typical usage: system prompt (~2k) + conversation history (~4k)
@@ -831,7 +787,9 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
             )
             if self._chat_template_tokenizer is None:
                 try:
-                    self._tokenizer = create_pretrained_tokenizer(self.custom_tokenizer)
+                    self._tokenizer = submodule("utils").create_pretrained_tokenizer(
+                        self.custom_tokenizer
+                    )
                 except Exception:
                     logger.debug(
                         "Unable to load LiteLLM tokenizer for %s",
@@ -850,6 +808,9 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
         return self
 
     def _refresh_litellm_metadata(self) -> None:
+        if self.usage_id == ACP_SENTINEL_USAGE_ID:
+            return
+
         call_kwargs = self._litellm_call_kwargs()
         self._provider_info = LLMProvider.from_model(
             model=call_kwargs["model"],
@@ -1310,7 +1271,7 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
         """
         return self.retry_decorator(
             num_retries=self.num_retries,
-            retry_exceptions=transient_error_condition(LLM_RETRY_EXCEPTIONS),
+            retry_exceptions=transient_error_condition(provider_retryable_errors()),
             retry_min_wait=self.retry_min_wait,
             retry_max_wait=self.retry_max_wait,
             retry_multiplier=self.retry_multiplier,
@@ -1319,7 +1280,7 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
         )
 
     def _timeout_error(self, detail: str, seconds: float) -> LiteLLMTimeout:
-        return LiteLLMTimeout(
+        return submodule("exceptions").Timeout(
             message=f"LLM {detail} after {seconds:g} seconds",
             model=self.model,
             llm_provider=self._infer_litellm_provider() or "unknown",
@@ -1464,29 +1425,31 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
         """
         output_item: object | None = None
         delta_chunk: ModelResponseStream | None = None
+        events = submodule("types.llms.openai")
 
         # Collect finished output items
         if (
             isinstance(event, OutputItemEvent)
-            and event.type == ResponsesAPIStreamEvents.OUTPUT_ITEM_DONE
+            and event.type == events.ResponsesAPIStreamEvents.OUTPUT_ITEM_DONE
         ):
             output_item = event.item
 
         if emit_deltas and isinstance(
             event,
             (
-                OutputTextDeltaEvent,
-                RefusalDeltaEvent,
-                ReasoningSummaryTextDeltaEvent,
+                events.OutputTextDeltaEvent,
+                events.RefusalDeltaEvent,
+                events.ReasoningSummaryTextDeltaEvent,
             ),
         ):
             delta = event.delta
             if delta:
                 # ModelResponseStream mints a fresh id per instance, and a
                 # changed chunk id reads as a retry (StreamContext._emit_delta).
-                delta_chunk = ModelResponseStream(
+                chunks = submodule("types.utils")
+                delta_chunk = chunks.ModelResponseStream(
                     id=event.item_id,
-                    choices=[StreamingChoices(delta=Delta(content=delta))],
+                    choices=[chunks.StreamingChoices(delta=chunks.Delta(content=delta))],
                 )
 
         return output_item, delta_chunk
@@ -1507,7 +1470,9 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
             raise LLMNoResponseError(
                 "Responses stream finished without a completed response"
             )
-        if not isinstance(completed_response, ResponseCompletedEvent):
+        if not isinstance(
+            completed_response, submodule("types.llms.openai").ResponseCompletedEvent
+        ):
             raise LLMNoResponseError(
                 f"Unexpected completed event: {type(completed_response)}"
             )
@@ -2290,9 +2255,10 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
             litellm_kwargs = self._build_responses_call_kwargs(
                 input_items, instructions, resp_tools, final_kwargs
             )
-            ret = litellm_responses(**litellm_kwargs)
+            ret = submodule("responses.main").responses(**litellm_kwargs)
+            responses_types = submodule("types.llms.openai")
 
-            if isinstance(ret, ResponsesAPIResponse):
+            if isinstance(ret, responses_types.ResponsesAPIResponse):
                 if user_enable_streaming:
                     logger.warning(
                         "Responses streaming was requested, but the "
@@ -2322,7 +2288,7 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
                 if not isinstance(ret, Iterable):
                     raise TypeError(f"Expected a response stream, got {type(ret)}")
                 for event in response_events(ret):
-                    if isinstance(event, ResponseCompletedEvent):
+                    if isinstance(event, responses_types.ResponseCompletedEvent):
                         completed_response = event
                     output_item, delta_chunk = self._process_stream_event(
                         event, emit_deltas=stream_callback is not None
@@ -2465,9 +2431,10 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
                 final_kwargs,
                 auth_values=auth_values,
             )
-            ret = await litellm_aresponses(**litellm_kwargs)
+            ret = await submodule("responses.main").aresponses(**litellm_kwargs)
+            responses_types = submodule("types.llms.openai")
 
-            if isinstance(ret, ResponsesAPIResponse):
+            if isinstance(ret, responses_types.ResponsesAPIResponse):
                 if user_enable_streaming:
                     logger.warning(
                         "Responses streaming was requested, but the "
@@ -2499,7 +2466,7 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
                     async for event in async_response_events(
                         self._aiter_with_idle_timeout(ret)
                     ):
-                        if isinstance(event, ResponseCompletedEvent):
+                        if isinstance(event, responses_types.ResponseCompletedEvent):
                             completed_response = event
                         output_item, delta_chunk = self._process_stream_event(
                             event, emit_deltas=stream_cb is not None
@@ -2516,7 +2483,7 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
                         None, list, response_events(ret)
                     )
                     for event in events:
-                        if isinstance(event, ResponseCompletedEvent):
+                        if isinstance(event, responses_types.ResponseCompletedEvent):
                             completed_response = event
                         output_item, delta_chunk = self._process_stream_event(
                             event, emit_deltas=stream_cb is not None
@@ -2733,8 +2700,8 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
     def _combine_chat_stream(
         chunks: list[ModelResponseStream], messages: list[dict[str, Any]]
     ) -> ModelResponse:
-        response = litellm.stream_chunk_builder(chunks, messages=messages)
-        assert isinstance(response, ModelResponse), (
+        response = litellm().stream_chunk_builder(chunks, messages=messages)
+        assert isinstance(response, submodule("types.utils").ModelResponse), (
             f"Expected ModelResponse, got {type(response)}"
         )
         # LiteLLM's builder drops extra fields from its streamed chunks.
@@ -2759,7 +2726,7 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
             self.timeout,
             asynchronous=False,
         ) as guarded:
-            ret = litellm_completion(
+            ret = litellm().completion(
                 **self._prepare_transport_kwargs(
                     messages=messages,
                     enable_streaming=enable_streaming,
@@ -2774,7 +2741,7 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
                     chunks.append(chunk)
                 ret = self._combine_chat_stream(chunks, messages)
 
-            assert isinstance(ret, ModelResponse), (
+            assert isinstance(ret, submodule("types.utils").ModelResponse), (
                 f"Expected ModelResponse, got {type(ret)}"
             )
             return ret
@@ -2797,7 +2764,7 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
             asynchronous=True,
         ) as guarded:
             try:
-                ret = await litellm_acompletion(
+                ret = await litellm().acompletion(
                     **self._prepare_transport_kwargs(
                         messages=messages,
                         enable_streaming=enable_streaming,
@@ -2809,7 +2776,7 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
                 if enable_streaming and on_token is not None:
                     chunks: list[ModelResponseStream] = []
                     # Some litellm wrappers (lmnr 0.7.47's instrumentor) hand
-                    # back a plain sync generator from ``litellm_acompletion``
+                    # back a plain sync generator from ``litellm.acompletion``
                     if isinstance(ret, AsyncIterable):
                         stream = cast(AsyncIterable[ModelResponseStream], ret)
                         async for chunk in self._aiter_with_idle_timeout(stream):
@@ -2827,7 +2794,7 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
                             chunks.append(chunk)
                     ret = self._combine_chat_stream(chunks, messages)
 
-                assert isinstance(ret, ModelResponse), (
+                assert isinstance(ret, submodule("types.utils").ModelResponse), (
                     f"Expected ModelResponse, got {type(ret)}"
                 )
                 return ret
@@ -2924,7 +2891,7 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
 
         try:
             input_tokens = int(
-                token_counter(
+                submodule("utils").token_counter(
                     model=self.model,
                     messages=formatted_messages,
                     tools=cc_tools or None,
@@ -3457,7 +3424,7 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
 
         try:
             return int(
-                token_counter(
+                submodule("utils").token_counter(
                     model=self.model,
                     messages=formatted_messages,
                     tools=cc_tools or None,

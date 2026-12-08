@@ -35,7 +35,14 @@ interface ConversationStatusDotProps {
 }
 
 type Visual =
-  "check" | "working" | "active" | "paused" | "error" | "unknown" | "starting";
+  | "check"
+  | "working"
+  | "active"
+  | "paused"
+  | "error"
+  | "stuck"
+  | "unknown"
+  | "starting";
 
 const visualFor = (status: ExecutionStatus | null | undefined): Visual => {
   switch (status) {
@@ -49,8 +56,9 @@ const visualFor = (status: ExecutionStatus | null | undefined): Visual => {
     case ExecutionStatus.PAUSED:
       return "paused";
     case ExecutionStatus.ERROR:
-    case ExecutionStatus.STUCK:
       return "error";
+    case ExecutionStatus.STUCK:
+      return "stuck";
     default:
       return "unknown";
   }
@@ -70,6 +78,8 @@ const labelKeyFor = (visual: Visual, isArchived?: boolean): string => {
       return "COMMON$PAUSED";
     case "error":
       return "COMMON$ERROR";
+    case "stuck":
+      return I18nKey.COMMON$STUCK;
     default:
       return "COMMON$STOPPED";
   }
@@ -120,10 +130,11 @@ function renderIndicator(visual: Visual) {
           className="w-1.5 h-1.5 rounded-full bg-muted"
         />
       );
+    case "stuck":
     case "error":
       return (
         <span
-          data-testid="conversation-status-error"
+          data-testid={`conversation-status-${visual}`}
           className="w-1.5 h-1.5 rounded-full bg-status-error"
         />
       );
@@ -157,7 +168,9 @@ export function ConversationStatusDot({
       ? "error"
       : archived
         ? "paused"
-        : isStarting && executionVisual !== "error"
+        : isStarting &&
+            executionVisual !== "error" &&
+            executionVisual !== "stuck"
           ? "starting"
           : executionVisual;
 
@@ -177,8 +190,10 @@ export function ConversationStatusDot({
   const dot = (
     <div
       className="w-2.5 h-2.5 flex items-center justify-center shrink-0"
-      role={visual === "starting" ? "img" : undefined}
-      aria-label={visual === "starting" ? label : undefined}
+      role={visual === "starting" || visual === "stuck" ? "img" : undefined}
+      aria-label={
+        visual === "starting" || visual === "stuck" ? label : undefined
+      }
     >
       {indicator}
     </div>

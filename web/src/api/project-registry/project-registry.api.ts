@@ -1,19 +1,16 @@
 import { AgentServerClient } from "@nexus/client/clients";
 import { getAgentServerClientOptions } from "../agent-server-client-options";
 
-export type ProjectVisibility = "private" | "listed";
 export type ProjectRole = "maintainer" | "member" | "viewer";
 
 export interface ProjectInfo {
   id: number;
   name: string;
   description: string | null;
-  visibility: ProjectVisibility;
   created_by: number;
   created_at: string;
   updated_at: string | null;
-  /** The caller's role, or null for somebody looking at a listed project they are not in. */
-  my_role: ProjectRole | null;
+  my_role: ProjectRole;
 }
 
 export interface ProjectMember {
@@ -25,15 +22,10 @@ export interface ProjectMember {
   created_at: string;
 }
 
-export interface JoinRequest {
-  id: number;
-  project_id: number;
+export interface ProjectCandidate {
   user_id: number;
-  message: string | null;
-  status: string;
   username: string | null;
   name: string | null;
-  created_at: string;
 }
 
 export interface MemoryFile {
@@ -50,7 +42,6 @@ export interface MemoryFileContent extends MemoryFile {
 export interface ProjectInput {
   name: string;
   description?: string;
-  visibility: ProjectVisibility;
 }
 
 export type ProjectPatch = Partial<ProjectInput>;
@@ -66,9 +57,9 @@ interface Page<T> {
   has_more?: boolean;
 }
 
-/** The projects of Nexus: who is in them, who asked to join, and the notes their conversations keep. */
+/** Project details, membership and memory. */
 class ProjectRegistryService {
-  /** Every project the caller may see: listed ones, and the private ones they are in. */
+  /** The caller's projects. */
   static async list(): Promise<ProjectInfo[]> {
     const found: ProjectInfo[] = [];
     for (let page = 1; page <= MAX_PAGES; page += 1) {
@@ -101,50 +92,25 @@ class ProjectRegistryService {
     return client().get<ProjectMember[]>(`${BASE}/${id}/members`);
   }
 
-  static addMember(
+  static candidates(
     id: number,
-    username: string,
-    role: ProjectRole,
-  ): Promise<ProjectMember> {
-    return client().post<ProjectMember>(`${BASE}/${id}/members`, {
-      username,
-      role,
+    page: number,
+    search: string,
+  ): Promise<Page<ProjectCandidate>> {
+    return client().get(`${BASE}/${id}/candidates`, {
+      params: { page, items_per_page: 30, q: search || undefined },
     });
   }
 
-  static setRole(
+  static replaceMembers(
     id: number,
-    userId: number,
-    role: ProjectRole,
-  ): Promise<ProjectMember> {
-    return client().patch<ProjectMember>(`${BASE}/${id}/members/${userId}`, {
-      role,
+    userIds: number[],
+    expectedUserIds: number[],
+  ): Promise<ProjectMember[]> {
+    return client().put(`${BASE}/${id}/members`, {
+      user_ids: userIds,
+      expected_user_ids: expectedUserIds,
     });
-  }
-
-  static removeMember(id: number, userId: number): Promise<void> {
-    return client().delete<void>(`${BASE}/${id}/members/${userId}`);
-  }
-
-  static requests(id: number): Promise<JoinRequest[]> {
-    return client().get<JoinRequest[]>(`${BASE}/${id}/join-requests`);
-  }
-
-  static askToJoin(id: number, message: string): Promise<JoinRequest> {
-    return client().post<JoinRequest>(`${BASE}/${id}/join-requests`, {
-      message: message.trim() || null,
-    });
-  }
-
-  static decide(
-    id: number,
-    requestId: number,
-    status: "approved" | "rejected",
-  ): Promise<JoinRequest> {
-    return client().post<JoinRequest>(
-      `${BASE}/${id}/join-requests/${requestId}/decision`,
-      { status },
-    );
   }
 
   static memory(id: number): Promise<MemoryFile[]> {

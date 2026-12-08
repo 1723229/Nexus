@@ -6,5 +6,3 @@ export const ROLE_TEXT: Record<ProjectRole, I18nKey> = {
   member: I18nKey.PROJ$ROLE_MEMBER,
   viewer: I18nKey.PROJ$ROLE_VIEWER,
 };
-
-export const ROLES: ProjectRole[] = ["maintainer", "member", "viewer"];

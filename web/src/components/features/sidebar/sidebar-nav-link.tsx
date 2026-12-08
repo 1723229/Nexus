@@ -58,6 +58,7 @@ interface SidebarNavLinkProps {
   pinAction?: SidebarNavLinkPinAction;
   /** Always-visible "+" action; rendered only when the sidebar is expanded. */
   addAction?: SidebarNavLinkAddAction;
+  onActivate?: () => void;
 }
 
 export function SidebarNavLink({
@@ -74,6 +75,7 @@ export function SidebarNavLink({
   forceInactive = false,
   pinAction,
   addAction,
+  onActivate,
 }: SidebarNavLinkProps) {
   const { currentPath } = useNavigation();
   const active =
@@ -102,6 +104,9 @@ export function SidebarNavLink({
       onClick={(e) => {
         if (disabled) {
           e.preventDefault();
+        } else if (onActivate && e.button === 0 && !e.metaKey && !e.altKey && !e.ctrlKey && !e.shiftKey) {
+          e.preventDefault();
+          onActivate();
         }
       }}
       className={cn(

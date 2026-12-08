@@ -11,7 +11,6 @@ import type {
 interface McpRegistryCardProps {
   server: McpServer;
   binding: McpBinding;
-  editDisabled: boolean;
   onEdit: () => void;
   onToggleEnabled: (enabled: boolean) => void;
 }
@@ -20,7 +19,6 @@ interface McpRegistryCardProps {
 export function McpRegistryCard({
   server,
   binding,
-  editDisabled,
   onEdit,
   onToggleEnabled,
 }: McpRegistryCardProps) {
@@ -45,8 +43,8 @@ export function McpRegistryCard({
       />
       <button
         type="button"
+        data-testid={`mcp-edit-${server.id}`}
         className={styles.summary}
-        disabled={editDisabled}
         onClick={onEdit}
         aria-label={t(I18nKey.MCP$EDIT_SERVER_ARIA, { name: server.name })}
       >

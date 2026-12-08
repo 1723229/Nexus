@@ -1,7 +1,5 @@
 import React from "react";
-import { useCreateConversation } from "#/hooks/mutation/use-create-conversation";
-import { useNavigation } from "#/context/navigation-context";
-import { useIsCreatingConversation } from "#/hooks/use-is-creating-conversation";
+import { useOpenNewChat } from "#/hooks/use-open-new-chat";
 
 export type NewConversationTriggerProps = {
   onClick: () => void;
@@ -13,25 +11,11 @@ export interface NewConversationLauncherProps {
   trigger: (props: NewConversationTriggerProps) => React.ReactNode;
 }
 
-/** Starts a new conversation on click and opens it. */
+/** Opens the composer for this project. Sending the first message starts the conversation. */
 export function NewConversationLauncher({
   trigger,
   projectId,
 }: NewConversationLauncherProps) {
-  const { navigate } = useNavigation();
-  const { mutate: createConversation, isPending } = useCreateConversation();
-  const isCreatingElsewhere = useIsCreatingConversation();
-  const isCreating = isPending || isCreatingElsewhere;
-
-  const launch = () => {
-    if (isCreating) return;
-    createConversation(
-      { entryPoint: "sidebar_new_conversation", projectId },
-      {
-        onSuccess: (data) => navigate(`/conversations/${data.conversation_id}`),
-      },
-    );
-  };
-
-  return <>{trigger({ onClick: launch, disabled: isCreating })}</>;
+  const { open, pending } = useOpenNewChat();
+  return <>{trigger({ onClick: () => void open(projectId), disabled: pending })}</>;
 }

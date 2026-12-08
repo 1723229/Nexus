@@ -230,7 +230,7 @@ test("edit, pause, re-enable, run and delete an automation, including an unsucce
     };
     const project = await manager.request.post("/api/v1/projects", {
       headers: projectHeaders,
-      data: { name, visibility: "private" },
+      data: { name },
     });
     expect(project.status()).toBe(201);
     projectId = (await project.json()).id;

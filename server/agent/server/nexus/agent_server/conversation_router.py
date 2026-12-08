@@ -365,6 +365,19 @@ async def start_conversation(
 
 
 @conversation_router.post(
+    "/{conversation_id}/warmup", responses=error_responses({NotFound: "Item not found"})
+)
+async def warm_up_conversation(
+    conversation_id: UUID,
+    conversation_service: ConversationService = Depends(get_conversation_service),
+) -> Success:
+    """Start the conversation's agent now, so its first message does not wait for the cold start."""
+    if not await conversation_service.warm_up_conversation(conversation_id):
+        raise NotFound()
+    return Success()
+
+
+@conversation_router.post(
     "/{conversation_id}/pause", responses=error_responses({NotFound: "Item not found"})
 )
 async def pause_conversation(
@@ -762,6 +775,7 @@ async def switch_conversation_acp_model(
         {
             Invalid: "Agent is not ACP, or the model doesn't offer it",
             NotFound: "Conversation not found",
+            Conflict: "A turn is still running",
             UpstreamTimeout: "ACP server did not answer the switch in time",
         }
     ),
@@ -784,6 +798,8 @@ async def switch_conversation_acp_effort(
         raise NotFound()
     try:
         await event_service.switch_acp_effort(effort)
+    except ConversationAlreadyRunning as e:
+        raise Conflict("Wait for the current turn to finish.") from e
     except ValueError as e:
         raise Invalid(str(e))
     except TimeoutError as e:

@@ -9,6 +9,7 @@ import { ConversationMentionMenu } from "./conversation-mention-menu";
 import { SlashCommandItem } from "#/hooks/chat/use-slash-command";
 import { ConversationMentionItem } from "#/hooks/chat/use-conversation-mention-picker";
 import { insertTextAtCaret } from "../utils/chat-input.utils";
+import type { EffortPickerProps } from "./effort-picker";
 
 interface ChatInputContainerProps {
   leading?: React.ReactNode;
@@ -16,6 +17,7 @@ interface ChatInputContainerProps {
   chatContainerRef: React.RefObject<HTMLDivElement | null>;
   isDragOver: boolean;
   disabled: boolean;
+  effort?: EffortPickerProps;
   canSubmit: boolean;
   isNewConversationPending?: boolean;
   showButton: boolean;
@@ -35,6 +37,7 @@ interface ChatInputContainerProps {
   isSlashMenuOpen?: boolean;
   slashItems?: SlashCommandItem[];
   slashSelectedIndex?: number;
+  onSlashHover?: (index: number) => void;
   onSlashSelect?: (item: SlashCommandItem) => void;
   isMentionMenuOpen?: boolean;
   mentionItems?: ConversationMentionItem[];
@@ -48,6 +51,7 @@ export function ChatInputContainer({
   chatContainerRef,
   isDragOver,
   disabled,
+  effort,
   canSubmit,
   isNewConversationPending = false,
   showButton,
@@ -67,6 +71,7 @@ export function ChatInputContainer({
   isSlashMenuOpen = false,
   slashItems = [],
   slashSelectedIndex = 0,
+  onSlashHover,
   onSlashSelect,
   isMentionMenuOpen = false,
   mentionItems = [],
@@ -95,6 +100,7 @@ export function ChatInputContainer({
           <SlashCommandMenu
             items={slashItems}
             selectedIndex={slashSelectedIndex}
+            onHover={onSlashHover}
             onSelect={onSlashSelect}
           />
         )}
@@ -121,6 +127,7 @@ export function ChatInputContainer({
       <ChatInputActions
         pending={pending}
         disabled={disabled}
+        effort={effort}
         canSubmit={canSubmit}
         onAddFileClick={() => handleFileIconClick(disabled)}
         resourceInputRef={leading ? chatInputRef : undefined}

@@ -1,22 +1,30 @@
 import asyncio
 from collections.abc import Callable, Coroutine
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from litellm.types.utils import ModelResponseStream
+from nexus.sdk.llm._litellm import submodule
 
 
-# Type alias for stream chunks
-LLMStreamChunk = ModelResponseStream
+if TYPE_CHECKING:
+    from litellm.types.utils import ModelResponseStream as LLMStreamChunk
 
-TokenCallbackType = Callable[[LLMStreamChunk], None]
-AsyncTokenCallbackType = Callable[[LLMStreamChunk], Coroutine[Any, Any, None]]
+
+# Keep the public alias available without importing LiteLLM for ACP-only callers.
+def __getattr__(name: str) -> Any:
+    if name == "LLMStreamChunk":
+        return submodule("types.utils").ModelResponseStream
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+TokenCallbackType = Callable[["LLMStreamChunk"], None]
+AsyncTokenCallbackType = Callable[["LLMStreamChunk"], Coroutine[Any, Any, None]]
 
 # Accepts either sync or async token callbacks for async methods.
 AnyTokenCallbackType = TokenCallbackType | AsyncTokenCallbackType
 
 
 async def _invoke_token_callback(
-    cb: AnyTokenCallbackType, chunk: LLMStreamChunk
+    cb: AnyTokenCallbackType, chunk: "LLMStreamChunk"
 ) -> None:
     """Invoke a token callback, awaiting if it returns a coroutine.
 

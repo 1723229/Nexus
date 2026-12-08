@@ -7,6 +7,8 @@ set -euo pipefail
 
 DEPLOY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$DEPLOY_DIR"
+source "$DEPLOY_DIR/script/deploy-lock.sh"
+lock_deploy
 
 [ -f .env ] || install -m 600 .env.example .env
 chmod 600 .env
@@ -48,6 +50,9 @@ set_env SECRET_KEY "$(random)"
 set_env POSTGRES_PASSWORD "$(random)"
 set_env DOCKER_GID "$(stat -c %g /var/run/docker.sock)"
 set_env NEXUS_DATA_DIR "$DATA_ROOT/nexus"
+
+# Use explicit bridges outside the LAN ranges; account for every prefix Docker already uses.
+python3 "$DEPLOY_DIR/script/select-subnets.py" .env
 
 mkdir -p "$DATA_ROOT/postgres" "$DATA_ROOT/redis" "$DATA_ROOT/nexus"
 DOCKER_GID="$(read_env DOCKER_GID)"

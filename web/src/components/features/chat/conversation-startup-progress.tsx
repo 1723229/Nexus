@@ -1,4 +1,4 @@
-import { DelayedActivity } from "./delayed-activity";
+import { ActivityIndicator } from "./delayed-activity";
 import { useTranslation } from "react-i18next";
 import { I18nKey } from "#/i18n/declaration";
 
@@ -44,7 +44,7 @@ export function ConversationStartupProgress({
           ) : null}
         </>
       ) : (
-        <DelayedActivity label={t(I18nKey.NEWCHAT$STARTING_HINT)} />
+        <ActivityIndicator label={t(I18nKey.NEWCHAT$STARTING_HINT)} />
       )}
     </div>
   );

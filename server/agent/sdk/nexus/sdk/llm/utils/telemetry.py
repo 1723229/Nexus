@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import json
 import math
 import os
@@ -7,11 +9,8 @@ import uuid
 import warnings
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any, ClassVar, Self
+from typing import TYPE_CHECKING, Any, ClassVar, Self
 
-from litellm.cost_calculator import completion_cost as litellm_completion_cost
-from litellm.types.llms.openai import ResponseAPIUsage, ResponsesAPIResponse
-from litellm.types.utils import Choices, CostPerToken, ModelResponse, Usage
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -22,12 +21,18 @@ from pydantic import (
     model_validator,
 )
 
+from nexus.sdk.llm._litellm import submodule
 from nexus.sdk.llm.utils.litellm_provider import LLMProvider
 from nexus.sdk.llm.utils.metrics import Metrics
 from nexus.sdk.llm.utils.nexus_provider import litellm_call_kwargs
 from nexus.sdk.logger import get_logger
 from nexus.sdk.utils.deprecation import warn_deprecated
 from nexus.sdk.utils.redact import is_secret_key, redact_text_secrets, sanitize_dict
+
+
+if TYPE_CHECKING:
+    from litellm.types.llms.openai import ResponseAPIUsage, ResponsesAPIResponse
+    from litellm.types.utils import ModelResponse, Usage
 
 
 logger = get_logger(__name__)
@@ -76,7 +81,7 @@ def normalize_usage(usage: Usage | ResponseAPIUsage | None) -> UsageSnapshot | N
     ignored rather than guessed at, so adding a provider cannot silently feed
     invented token counts into cost and cache accounting.
     """
-    if isinstance(usage, Usage):
+    if isinstance(usage, submodule("types.utils").Usage):
         prompt_details = usage.prompt_tokens_details
         completion_details = usage.completion_tokens_details
         # ``cache_creation_tokens`` defaults to ``None``, so presence in
@@ -108,7 +113,7 @@ def normalize_usage(usage: Usage | ResponseAPIUsage | None) -> UsageSnapshot | N
             cache_write_tokens=cache_write,
         )
 
-    if isinstance(usage, ResponseAPIUsage):
+    if isinstance(usage, submodule("types.llms.openai").ResponseAPIUsage):
         input_details = usage.input_tokens_details
         output_details = usage.output_tokens_details
         return UsageSnapshot(
@@ -139,14 +144,16 @@ def _response_usage(
     model's extra mapping instead of its fields; reading that mapping is the
     typed equivalent of probing for a possibly-absent attribute.
     """
-    if isinstance(resp, ResponsesAPIResponse):
+    responses = submodule("types.llms.openai")
+    if isinstance(resp, responses.ResponsesAPIResponse):
         return resp.usage
-    if isinstance(resp, ModelResponse):
+    chat = submodule("types.utils")
+    if isinstance(resp, chat.ModelResponse):
         extra = resp.model_extra
         if not extra:
             return None
         usage = extra.get("usage")
-        if isinstance(usage, (Usage, ResponseAPIUsage)):
+        if isinstance(usage, (chat.Usage, responses.ResponseAPIUsage)):
             return usage
     return None
 
@@ -501,7 +508,7 @@ class Telemetry(BaseModel):
             self.input_cost_per_token is not None
             and self.output_cost_per_token is not None
         ):
-            cost_per_token = CostPerToken(
+            cost_per_token = submodule("types.utils").CostPerToken(
                 input_cost_per_token=self.input_cost_per_token,
                 output_cost_per_token=self.output_cost_per_token,
             )
@@ -549,7 +556,9 @@ class Telemetry(BaseModel):
         extra_kwargs.update(provider_info.as_litellm_call_kwargs())
         try:
             return float(
-                litellm_completion_cost(completion_response=resp, **extra_kwargs)
+                submodule("cost_calculator").completion_cost(
+                    completion_response=resp, **extra_kwargs
+                )
             )
         except Exception as e:
             warnings.warn(f"Cost calculation failed: {e}")
@@ -679,12 +688,12 @@ def _request_messages(ctx: dict[str, Any]) -> list[Any]:
 
 
 def _response_messages(resp: ModelResponse | ResponsesAPIResponse) -> list[Any]:
-    if isinstance(resp, ResponsesAPIResponse):
+    if isinstance(resp, submodule("types.llms.openai").ResponsesAPIResponse):
         return list(resp.output)
     return [
         choice.message.model_dump(mode="json", exclude_none=True)
         for choice in resp.choices
-        if isinstance(choice, Choices)
+        if isinstance(choice, submodule("types.utils").Choices)
     ]
 
 
@@ -695,7 +704,9 @@ def _safe_json(obj: Any) -> Any:
         return str(obj)
 
     # Typed LiteLLM responses
-    if isinstance(obj, ModelResponse) or isinstance(obj, ResponsesAPIResponse):
+    if isinstance(obj, submodule("types.utils").ModelResponse) or isinstance(
+        obj, submodule("types.llms.openai").ResponsesAPIResponse
+    ):
         return obj.model_dump(mode="json", exclude_none=True)
 
     # Any Pydantic BaseModel (e.g., ToolDefinition, ChatCompletionToolParam, etc.)

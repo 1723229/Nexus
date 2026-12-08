@@ -10,6 +10,7 @@ import {
   useBreakpoint,
 } from "#/hooks/use-breakpoint";
 import { useCurrentUser } from "#/hooks/query/use-current-user";
+import { useOpenNewChat } from "#/hooks/use-open-new-chat";
 import { useCommandMenuStore } from "#/stores/command-menu-store";
 import { useSidebarStore } from "#/stores/sidebar-store";
 import { cn } from "#/utils/utils";
@@ -67,6 +68,7 @@ function matchesQuery({
 export function CommandMenu() {
   const { t } = useTranslation("nexus");
   const { navigate } = useNavigation();
+  const { open: openNewChat } = useOpenNewChat();
   const isOpen = useCommandMenuStore((state) => state.isOpen);
   const open = useCommandMenuStore((state) => state.open);
   const close = useCommandMenuStore((state) => state.close);
@@ -166,13 +168,17 @@ export function CommandMenu() {
       }
 
       close();
+      if (item.id === "new-chat") {
+        void openNewChat();
+        return;
+      }
       if (item.to) {
         navigate(item.to);
         return;
       }
       item.perform?.();
     },
-    [close, navigate],
+    [close, navigate, openNewChat],
   );
 
   const handleInputKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {

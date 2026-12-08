@@ -1943,6 +1943,13 @@ class ConversationService:
                 event_service._active_gateway_runs -= 1
             raise
 
+    async def warm_up_conversation(self, conversation_id: UUID) -> bool:
+        """Start the conversation's agent ahead of its first message; whether the conversation exists."""
+        event_service = await self._get_or_load_event_service(conversation_id)
+        if event_service:
+            await event_service.warm_up()
+        return bool(event_service)
+
     async def pause_conversation(self, conversation_id: UUID) -> bool:
         event_service = await self._get_or_load_event_service(conversation_id)
         if event_service:

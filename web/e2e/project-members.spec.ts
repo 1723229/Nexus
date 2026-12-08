@@ -1,173 +1,215 @@
 import { randomUUID } from "node:crypto";
-import { test, expect, login } from "./fixtures";
+import { capturePlatformEvidence, test, expect, login } from "./fixtures";
 
-test("project membership: requests, decisions, role changes, removal and last maintainer", async ({
+test("owner manages project membership through the searchable two-pane editor", async ({
   page,
   browser,
   baseURL,
 }) => {
-  const maintainer = await login(page, "chatuser");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const owner = await login(page, "chatuser");
   const guestContext = await browser.newContext({ baseURL });
+  const secondContext = await browser.newContext({ baseURL });
   const guest = await guestContext.newPage();
+  const secondGuest = await secondContext.newPage();
   let api: string | undefined;
   let removed = false;
   try {
-    const member = await login(guest, "user");
-    const identity = await guest.request.get("/api/v1/auth/check-auth");
-    const { user } = await identity.json();
-    const name = `QA membership ${randomUUID()}`;
+    const guestIdentity = await login(guest, "user");
+    const secondIdentity = await login(secondGuest, "voice");
+    expect(new Set([owner.id, guestIdentity.id, secondIdentity.id]).size).toBe(
+      3,
+    );
+    const candidates = await Promise.all(
+      [guest, secondGuest].map(async (account) => {
+        const identity = await account.request.get("/api/v1/auth/check-auth");
+        await expect(identity).toBeOK();
+        return (await identity.json()).user as { id: number; username: string };
+      }),
+    );
+    const name = `QA membership ${randomUUID().slice(0, 8)}`;
     await page.goto("/projects");
     await page.getByTestId("project-new").click();
     await page.getByTestId("project-name").fill(name);
-    await page.getByTestId("project-visibility").click();
-    await page.locator('[role="option"][data-key="listed"]').click();
+    await page
+      .getByTestId("project-description")
+      .fill("Automation acceptance and handover");
+    await expect(page.getByTestId("project-visibility")).toHaveCount(0);
+    await capturePlatformEvidence(page, "01-project-create", { project: name });
     const [created] = await Promise.all([
       page.waitForResponse(
-        (r) =>
-          new URL(r.url()).pathname === "/api/v1/projects" &&
-          r.request().method() === "POST",
+        (response) =>
+          new URL(response.url()).pathname === "/api/v1/projects" &&
+          response.request().method() === "POST",
       ),
       page.getByTestId("project-save").click(),
     ]);
     expect(created.status()).toBe(201);
-    const project = (await created.json()).id;
-    api = `/api/v1/projects/${project}`;
+    const project = (await created.json()) as {
+      id: number;
+      created_by: number;
+    };
+    expect(project.created_by).toBe(owner.id);
+    api = `/api/v1/projects/${project.id}`;
+    const pagePath = `/projects/${project.id}`;
     const members = async () => {
       const response = await page.request.get(`${api}/members`);
       await expect(response).toBeOK();
       return (await response.json()) as { user_id: number; role: string }[];
     };
-    const apply = async (message: string) => {
-      await guest.goto("/projects");
-      await guest.getByTestId(`project-ask-${project}`).click();
-      await guest.getByTestId("ask-message").fill(message);
-      const [request] = await Promise.all([
-        guest.waitForResponse(
-          (r) =>
-            new URL(r.url()).pathname === `${api}/join-requests` &&
-            r.request().method() === "POST",
-        ),
-        guest.getByTestId("ask-send").click(),
-      ]);
-      expect(request.status()).toBe(201);
-      return (await request.json()).id as number;
+    const picker = page.getByTestId("project-members-editor");
+    const openPicker = async () => {
+      await page.getByTestId("project-manage-members").click();
+      await expect(picker).toBeVisible();
     };
-    await test.step("cancel an unsent request, then withdraw a submitted request through the API", async () => {
-      await guest.goto("/projects");
-      await guest.getByTestId(`project-ask-${project}`).click();
-      await guest.getByTestId("ask-cancel").click();
-      await expect(guest.getByTestId("ask-to-join")).toHaveCount(0);
-      const rid = await apply("Withdraw this request");
-      await page.reload();
-      await expect(page.getByTestId(`request-${rid}`)).toBeVisible();
-      const result = await guest.request.delete(`${api}/join-requests/${rid}`, {
-        headers: { "X-CSRF-Token": member.csrfToken },
-      });
-      expect(result.status()).toBe(204);
-      await page.reload();
-      await expect(page.getByTestId("requests-section")).toBeVisible();
-      await expect(page.getByTestId(`request-${rid}`)).toHaveCount(0);
+    const save = async () => {
+      const [response] = await Promise.all([
+        page.waitForResponse(
+          (result) =>
+            new URL(result.url()).pathname === `${api}/members` &&
+            result.request().method() === "PUT",
+        ),
+        page.getByTestId("project-member-save").click(),
+      ]);
+      expect(response.status()).toBe(200);
+      await expect(picker).toHaveCount(0);
+    };
+    await expect(page.getByTestId("project-title")).toHaveText(name);
+    await expect(page.getByTestId(`member-${owner.id}`)).toBeVisible();
+    expect((await members()).map(({ user_id }) => user_id)).toEqual([owner.id]);
+    await capturePlatformEvidence(page, "02-project-owner-default", {
+      projectId: project.id,
     });
-    for (const decision of ["rejected", "approved"]) {
-      await test.step(`maintainer marks a fresh request ${decision}`, async () => {
-        const rid = await apply(decision);
-        await page.reload();
-        const [response] = await Promise.all([
-          page.waitForResponse(
-            (r) =>
-              new URL(r.url()).pathname ===
-              `${api}/join-requests/${rid}/decision`,
-          ),
-          page.getByTestId(`request-${decision}-${rid}`).click(),
-        ]);
-        expect(response.status()).toBe(200);
-        const role = (await members()).find(
-          (m) => m.user_id === member.id,
-        )?.role;
-        expect(role).toBe(decision === "approved" ? "member" : undefined);
-      });
+    await guest.goto(pagePath);
+    await expect(guest.getByTestId("project-missing")).toBeVisible();
+    expect((await guest.request.get(`${api}/candidates`)).status()).toBe(404);
+
+    await openPicker();
+    await expect(
+      page.getByTestId(`project-selected-${owner.id}`),
+    ).toBeVisible();
+    await expect(
+      page.getByTestId(`project-selected-check-${owner.id}`),
+    ).toHaveCount(0);
+    await expect(page.getByTestId("project-member-save")).toBeDisabled();
+    await expect(
+      page.getByTestId(`project-candidate-${guestIdentity.id}`),
+    ).toBeVisible();
+    await capturePlatformEvidence(page, "03-project-members-initial", {
+      projectId: project.id,
+    });
+    for (const candidate of candidates) {
+      await page
+        .getByTestId("project-candidate-search")
+        .fill(candidate.username);
+      await page.getByTestId(`project-candidate-${candidate.id}`).check();
     }
-    await test.step("change roles and reread the guest's available actions", async () => {
-      for (const role of ["viewer", "maintainer", "member"]) {
-        await page.getByTestId(`member-role-${member.id}`).selectOption(role);
-        await expect
-          .poll(
-            async () =>
-              (await members()).find((m) => m.user_id === member.id)?.role,
-          )
-          .toBe(role);
-        await guest.goto(`/projects/${project}`);
-        await expect(guest.getByTestId("project-title")).toHaveText(name);
-        await expect(guest.getByTestId("project-new-chat")).toBeVisible();
-        await expect(guest.getByTestId("project-edit")).toHaveCount(
-          role === "maintainer" ? 1 : 0,
-        );
-      }
+    await page.getByTestId("project-member-add-selected").click();
+    for (const candidate of candidates)
+      await expect(
+        page.getByTestId(`project-selected-${candidate.id}`),
+      ).toBeVisible();
+    expect((await members()).map(({ user_id }) => user_id)).toEqual([owner.id]);
+    await page.getByTestId("project-candidate-search").clear();
+    await expect(
+      picker.getByTestId(/^project-candidate-\d+$/).first(),
+    ).toBeVisible();
+    await capturePlatformEvidence(page, "04-project-members-staged", {
+      projectId: project.id,
+      memberCount: 3,
     });
-    await test.step("cancel and confirm removal, then add a viewer by username", async () => {
-      const remove = page.getByTestId(`member-remove-${member.id}`);
-      await remove.click();
-      await page.getByTestId("cancel-button").click();
-      expect((await members()).some((m) => m.user_id === member.id)).toBe(true);
-      await remove.click();
-      await page.getByTestId("confirm-button").click();
-      await expect
-        .poll(async () =>
-          (await members()).some((m) => m.user_id === member.id),
-        )
-        .toBe(false);
-      await page.getByTestId("member-username").fill(user.username);
-      await page.getByTestId("member-new-role").selectOption("viewer");
-      await page.getByTestId("member-add").click();
-      await expect(page.getByTestId(`member-role-${member.id}`)).toHaveValue(
-        "viewer",
+    await save();
+    expect((await members()).map(({ user_id }) => user_id).sort()).toEqual(
+      [owner.id, guestIdentity.id, secondIdentity.id].sort(),
+    );
+    await expect(page.getByTestId(`member-${guestIdentity.id}`)).toBeVisible();
+    await capturePlatformEvidence(page, "05-project-members-saved", {
+      projectId: project.id,
+      memberCount: 3,
+    });
+
+    for (const account of [guest, secondGuest]) {
+      await account.goto(pagePath);
+      await expect(account.getByTestId("project-title")).toHaveText(name);
+      await expect(account.getByTestId("project-manage-members")).toHaveCount(
+        0,
       );
+      expect((await account.request.get(`${api}/candidates`)).status()).toBe(
+        403,
+      );
+    }
+    await capturePlatformEvidence(guest, "06-project-member-readonly", {
+      projectId: project.id,
     });
-    await test.step("the last maintainer cannot be demoted or removed", async () => {
-      const path = `${api}/members/${maintainer.id}`;
-      const [demotion] = await Promise.all([
-        page.waitForResponse(
-          (r) =>
-            new URL(r.url()).pathname === path &&
-            r.request().method() === "PATCH",
-        ),
-        page.getByTestId(`member-role-${maintainer.id}`).selectOption("viewer"),
-      ]);
-      expect(demotion.status()).toBe(409);
-      await page.getByTestId(`member-remove-${maintainer.id}`).click();
-      const [deletion] = await Promise.all([
-        page.waitForResponse(
-          (r) =>
-            new URL(r.url()).pathname === path &&
-            r.request().method() === "DELETE",
-        ),
-        page.getByTestId("confirm-button").click(),
-      ]);
-      expect(deletion.status()).toBe(409);
-      expect(
-        (await members()).find((m) => m.user_id === maintainer.id)?.role,
-      ).toBe("maintainer");
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() =>
+      localStorage.setItem("nexus-color-theme", "nexus-neo"),
+    );
+    await page.reload();
+    await expect(
+      page.locator(
+        '[data-agent-server-ui][data-color-theme="nexus-neo"] > [data-theme="dark"]',
+      ),
+    ).toBeVisible();
+    await openPicker();
+    const rect = await picker.boundingBox();
+    expect(rect).not.toBeNull();
+    expect(rect!.width).toBeLessThan(390);
+    expect(rect!.x).toBeGreaterThanOrEqual(0);
+    expect(
+      await picker.evaluate(
+        (element) => element.scrollWidth - element.clientWidth,
+      ),
+    ).toBeLessThanOrEqual(1);
+    await capturePlatformEvidence(page, "07-project-members-mobile-dark", {
+      projectId: project.id,
     });
+    await page
+      .getByTestId("project-member-search")
+      .fill(candidates[0].username);
+    await page
+      .getByTestId(`project-selected-check-${guestIdentity.id}`)
+      .check();
+    await page.getByTestId("project-member-remove-selected").click();
+    await page.getByTestId("project-member-cancel").click();
+    expect(
+      (await members()).some(({ user_id }) => user_id === guestIdentity.id),
+    ).toBe(true);
+    await openPicker();
+    await page
+      .getByTestId(`project-selected-check-${guestIdentity.id}`)
+      .check();
+    await page.getByTestId("project-member-remove-selected").click();
+    await save();
+    expect(
+      (await members()).some(({ user_id }) => user_id === guestIdentity.id),
+    ).toBe(false);
+    await guest.reload();
+    await expect(guest.getByTestId("project-missing")).toBeVisible();
+
     await page.getByTestId("project-delete").click();
     await page.getByTestId("cancel-button").click();
     await page.getByTestId("project-delete").click();
     const [deleted] = await Promise.all([
       page.waitForResponse(
-        (r) =>
-          new URL(r.url()).pathname === api &&
-          r.request().method() === "DELETE",
+        (result) =>
+          new URL(result.url()).pathname === api &&
+          result.request().method() === "DELETE",
       ),
       page.getByTestId("confirm-button").click(),
     ]);
     expect(deleted.status()).toBe(204);
     removed = true;
-    expect((await guest.request.get(api)).status()).toBe(404);
+    await expect(page.getByTestId("projects-page")).toBeVisible();
+    expect((await secondGuest.request.get(api)).status()).toBe(404);
   } finally {
     await guestContext.close();
+    await secondContext.close();
     if (api && !removed)
       await expect(
         await page.request.delete(api, {
-          headers: { "X-CSRF-Token": maintainer.csrfToken },
+          headers: { "X-CSRF-Token": owner.csrfToken },
         }),
       ).toBeOK();
   }

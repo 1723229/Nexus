@@ -2,6 +2,7 @@ import {
   homePromptDraftKey,
   useResourceChoices,
 } from "#/stores/resource-choices";
+import { useConversationProjectFilter } from "#/stores/conversation-project-filter-store";
 import {
   useEffect,
   useLayoutEffect,
@@ -47,7 +48,11 @@ export const useDraftPersistence = (
     conversationId ?? "",
   );
   const accountId = useResourceChoices.getState().accountId;
-  const homeKey = accountId == null ? null : homePromptDraftKey(accountId);
+  const projectId = useConversationProjectFilter((state) => state.projectId);
+  const homeKey =
+    conversationId || accountId == null
+      ? null
+      : homePromptDraftKey(accountId, projectId);
   const saveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Retain the owning input so cleanup can read it after React clears the ref,
   // including any programmatic clear performed by message submission.

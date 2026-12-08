@@ -125,17 +125,23 @@ export const useLoadOlderEvents = (
         loadedConversationScope;
 
     try {
-      const page = await EventService.searchEvents(
-        conversationId,
-        conversation?.conversation_url ?? null,
-        conversation?.session_api_key ?? null,
-        {
-          limit: INITIAL_HISTORY_PAGE_SIZE,
-          sortOrder: "TIMESTAMP_DESC",
-          excludeFullState: true,
-          ...(pageId ? { pageId } : { timestampLt: oldestTimestamp }),
-        },
-      );
+      const page = await (conversation?.runtime_managed && pageId
+        ? EventService.readHistory(conversationId, {
+            limit: INITIAL_HISTORY_PAGE_SIZE,
+            sortOrder: "TIMESTAMP_DESC",
+            pageId,
+          })
+        : EventService.searchEvents(
+            conversationId,
+            conversation?.conversation_url ?? null,
+            conversation?.session_api_key ?? null,
+            {
+              limit: INITIAL_HISTORY_PAGE_SIZE,
+              sortOrder: "TIMESTAMP_DESC",
+              excludeFullState: true,
+              ...(pageId ? { pageId } : { timestampLt: oldestTimestamp }),
+            },
+          ));
 
       // Conversation switches atomically replace `loadedConversationId` and
       // clear the global event store. Do not merge this page if the store now

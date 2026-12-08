@@ -115,6 +115,7 @@ async def test_a_sandbox_used_within_the_threshold_is_not_picked(db_session: Asy
         ("paused", True),
         ("finished", True),
         ("error", True),
+        ("stuck", True),
         ("running", False),
         ("waiting_for_confirmation", False),
     ],

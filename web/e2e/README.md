@@ -38,6 +38,21 @@ npm run test:e2e -- e2e/extensions.spec.ts
 
 The history tests observe real WebSocket deltas and visible text changes, upload a file through the picker, reopen a stopped sandbox and append an event during delivery of the first history page. They expect the current engine to include `tail_seq` on that page. For a compatibility run targeting an older sandbox image, set `NEXUS_E2E_HISTORY_PROTOCOL=legacy` and run `e2e/conversation-history.spec.ts`. Clear that variable for the normal release gate.
 
+### Sandbox acceptance
+
+Use the running Nexus deployment with recent migrations and verified routes for both Claude Code and Codex. Set `SANDBOX_DEPLOYMENT` to its container ownership label, `NEXUS_E2E_API_CONTAINER` to its API container name, and `NEXUS_TEST_SANDBOX_IMAGE` to the image under acceptance. The lifecycle suite checks that new test conversations use that image. The `authuser` account must have no active sandboxes before these tests, and the platform must have at least two slots free. Fault cases modify files only in a newly created test conversation after its sandbox stops. The worker reconciliation cases remove their own test containers and create one labeled orphan for the worker to stop.
+
+```sh
+npm run test:e2e -- e2e/sandbox-lifecycle.spec.ts e2e/runtime-opening.spec.ts e2e/conversation-history.spec.ts e2e/admin-sandbox.spec.ts e2e/acp-lifecycle.spec.ts e2e/project-history-access.spec.ts e2e/scheduled-chat.spec.ts e2e/automations.spec.ts
+npm run test:e2e:api -- api-e2e/message-delivery.spec.ts
+npm run test:e2e -- e2e/sandbox-review.spec.ts e2e/new-conversation-entry.spec.ts
+npm run test:e2e -- e2e/delivery.spec.ts e2e/home-launch.spec.ts
+```
+
+The last command adds controlled transport and startup faults. Its success and retry paths use real file uploads and model turns.
+
+Record the executor and model route configured before the run so you can restore them after the tests that switch between adapters.
+
 Project and conversation controls are exercised with isolated workspaces. Git menu actions are verified by inspecting the generated draft and checking that the event count stays unchanged. The scheduled-chat tests need the platform schedule MCP enabled for new private chats and use annual schedules. The voice tests require the deployment's ASR and TTS services.
 
 The extension tests exercise scope filters, the same definition bound in two scopes, different same-name definitions, persistence, role permissions and CRUD. They publish temporary invoice review skills and register a sandbox-local STDIO MCP using the Python MCP SDK bundled in the sandbox. Each provider receives a fresh conversation before and after disabling the account's overrides. The tests assert both the final answer and the completed tool events, including the returned invoice total. The fixture uses private randomized approval references and distinct tax rates so selecting the wrong binding fails the assertions.

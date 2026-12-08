@@ -6,25 +6,17 @@ import { I18nKey } from "#/i18n/declaration";
 import { BrandButton } from "#/components/features/settings/brand-button";
 import { QueryFeedback } from "#/components/shared/query-feedback";
 import { NewConversationLauncher } from "#/components/features/conversation-panel/new-conversation-launcher";
-import { SettingsInput } from "#/components/features/settings/settings-input";
 import { ConfirmationModal } from "#/components/shared/modals/confirmation-modal";
 import { ProjectFormModal } from "#/components/features/project-registry/project-form-modal";
-import {
-  ROLES,
-  ROLE_TEXT,
-} from "#/components/features/project-registry/role-text";
+import { ROLE_TEXT } from "#/components/features/project-registry/role-text";
+import { ProjectMembers } from "#/components/features/project-registry/project-members";
+import { useCurrentUser } from "#/hooks/query/use-current-user";
 import {
   useProjectMemory,
   useProjectMemoryFile,
-  useProjectMembers,
   useProjectMutations,
-  useProjectRequests,
   useRegistryProject,
 } from "#/hooks/query/use-project-registry";
-import type {
-  ProjectMember,
-  ProjectRole,
-} from "#/api/project-registry/project-registry.api";
 import { displayErrorToast } from "#/utils/custom-toast-handlers";
 import {
   workspacePageClassName,
@@ -32,236 +24,8 @@ import {
 } from "#/utils/settings-like-page-layout-classes";
 import { cn } from "#/utils/utils";
 
-const DECISIONS = ["approved", "rejected"] as const;
-
 const messageOf = (error: unknown, fallback: string) =>
   (error instanceof HttpError ? error.detail : undefined) ?? fallback;
-
-function MembersSection({
-  projectId,
-  canChange,
-  me,
-}: {
-  projectId: number;
-  canChange: boolean;
-  me: number | undefined;
-}) {
-  const { t } = useTranslation("nexus");
-  const {
-    data: members,
-    isError,
-    refetch,
-  } = useProjectMembers(projectId, true);
-  const { addMember, setRole, removeMember } = useProjectMutations();
-  const [username, setUsername] = React.useState("");
-  const [role, setNewRole] = React.useState<ProjectRole>("member");
-  const [removing, setRemoving] = React.useState<ProjectMember | null>(null);
-
-  const fail = (error: unknown) =>
-    displayErrorToast(messageOf(error, t(I18nKey.PROJ$SAVE_FAILED)));
-
-  const add = (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!username.trim()) return;
-    addMember.mutate(
-      { id: projectId, username: username.trim(), role },
-      { onSuccess: () => setUsername(""), onError: fail },
-    );
-  };
-
-  return (
-    <section data-testid="members-section" className="flex flex-col gap-3">
-      <h2 className="text-base font-semibold">
-        {t(I18nKey.PROJ$SECTION_MEMBERS)}
-      </h2>
-      {!members ? (
-        <QueryFeedback onRetry={isError ? () => void refetch() : undefined} />
-      ) : null}
-      <ul className="flex flex-col gap-2">
-        {(members ?? []).map((member) => (
-          <li
-            key={member.user_id}
-            data-testid={`member-${member.user_id}`}
-            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2 text-sm"
-          >
-            <span className="min-w-0 wrap-anywhere">
-              {member.name || member.username || member.user_id}
-              {member.username && member.name ? (
-                <span className="ml-2 text-xs text-tertiary-alt">
-                  {member.username}
-                </span>
-              ) : null}
-            </span>
-            {canChange ? (
-              <span className="flex items-center gap-2">
-                <select
-                  data-testid={`member-role-${member.user_id}`}
-                  aria-label={t(I18nKey.PROJ$MEMBER_ROLE)}
-                  value={member.role}
-                  onChange={(event) =>
-                    setRole.mutate(
-                      {
-                        id: projectId,
-                        userId: member.user_id,
-                        role: event.target.value as ProjectRole,
-                      },
-                      { onError: fail },
-                    )
-                  }
-                  className="rounded-lg border border-control bg-base-secondary px-2 py-1 text-sm"
-                >
-                  {ROLES.map((item) => (
-                    <option key={item} value={item}>
-                      {t(ROLE_TEXT[item])}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  data-testid={`member-remove-${member.user_id}`}
-                  className="text-xs underline"
-                  onClick={() => setRemoving(member)}
-                >
-                  {t(I18nKey.PROJ$MEMBER_REMOVE)}
-                </button>
-              </span>
-            ) : (
-              <span
-                data-testid={`member-role-text-${member.user_id}`}
-                className="text-xs text-tertiary-alt"
-              >
-                {t(ROLE_TEXT[member.role])}
-                {member.user_id === me ? " ·" : ""}
-              </span>
-            )}
-          </li>
-        ))}
-      </ul>
-      {canChange ? (
-        <form onSubmit={add} className="flex flex-wrap items-end gap-3">
-          <SettingsInput
-            testId="member-username"
-            label={t(I18nKey.PROJ$MEMBER_USERNAME)}
-            type="text"
-            className="min-w-48 flex-1"
-            value={username}
-            onChange={setUsername}
-          />
-          <select
-            data-testid="member-new-role"
-            aria-label={t(I18nKey.PROJ$MEMBER_ROLE)}
-            value={role}
-            onChange={(event) => setNewRole(event.target.value as ProjectRole)}
-            className="h-9 rounded-lg border border-control bg-base-secondary px-2 text-sm"
-          >
-            {ROLES.map((item) => (
-              <option key={item} value={item}>
-                {t(ROLE_TEXT[item])}
-              </option>
-            ))}
-          </select>
-          <BrandButton
-            type="submit"
-            variant="primary"
-            testId="member-add"
-            isDisabled={addMember.isPending || !username.trim()}
-          >
-            {t(I18nKey.PROJ$MEMBER_ADD_BUTTON)}
-          </BrandButton>
-        </form>
-      ) : null}
-      {removing ? (
-        <ConfirmationModal
-          text={t(I18nKey.PROJ$CONFIRM_REMOVE_MEMBER)}
-          isConfirming={removeMember.isPending}
-          onCancel={() => setRemoving(null)}
-          onConfirm={() =>
-            removeMember.mutate(
-              { id: projectId, userId: removing.user_id },
-              {
-                onSuccess: () => setRemoving(null),
-                onError: (error) => {
-                  fail(error);
-                  setRemoving(null);
-                },
-              },
-            )
-          }
-        />
-      ) : null}
-    </section>
-  );
-}
-
-function RequestsSection({ projectId }: { projectId: number }) {
-  const { t } = useTranslation("nexus");
-  const {
-    data: requests,
-    isError,
-    refetch,
-  } = useProjectRequests(projectId, true);
-  const { decide } = useProjectMutations();
-
-  return (
-    <section data-testid="requests-section" className="flex flex-col gap-3">
-      <h2 className="text-base font-semibold">
-        {t(I18nKey.PROJ$SECTION_REQUESTS)}
-      </h2>
-      {!requests ? (
-        <QueryFeedback onRetry={isError ? () => void refetch() : undefined} />
-      ) : null}
-      {requests?.length === 0 ? (
-        <p className="text-sm text-tertiary-light">
-          {t(I18nKey.PROJ$REQUESTS_EMPTY)}
-        </p>
-      ) : null}
-      <ul className="flex flex-col gap-2">
-        {(requests ?? []).map((request) => (
-          <li
-            key={request.id}
-            data-testid={`request-${request.id}`}
-            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2 text-sm"
-          >
-            <span className="min-w-0 wrap-anywhere">
-              {request.name || request.username || request.user_id}
-              {request.message ? (
-                <span className="block text-xs text-tertiary-alt">
-                  {request.message}
-                </span>
-              ) : null}
-            </span>
-            <span className="flex flex-wrap gap-2">
-              {DECISIONS.map((status) => (
-                <BrandButton
-                  key={status}
-                  type="button"
-                  variant={status === "approved" ? "primary" : "secondary"}
-                  testId={`request-${status}-${request.id}`}
-                  isDisabled={decide.isPending}
-                  onClick={() =>
-                    decide.mutate(
-                      { id: projectId, requestId: request.id, status },
-                      {
-                        onError: (error) =>
-                          displayErrorToast(
-                            messageOf(error, t(I18nKey.PROJ$SAVE_FAILED)),
-                          ),
-                      },
-                    )
-                  }
-                >
-                  {status === "approved"
-                    ? t(I18nKey.PROJ$REQUEST_APPROVE)
-                    : t(I18nKey.PROJ$REQUEST_REJECT)}
-                </BrandButton>
-              ))}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
 
 function MemorySection({ projectId }: { projectId: number }) {
   const { t } = useTranslation("nexus");
@@ -316,10 +80,11 @@ function MemorySection({ projectId }: { projectId: number }) {
   );
 }
 
-/** /projects/:projectId: who is in the project, who asked to join, its memory, and its settings. */
+/** /projects/:projectId: members, memory, and settings. */
 export default function ProjectPage() {
   const { t } = useTranslation("nexus");
   const navigate = useNavigate();
+  const { data: user } = useCurrentUser();
   const { projectId: raw } = useParams();
   const id = raw && /^\d+$/.test(raw) ? Number(raw) : null;
   const { data: project, isLoading, isError } = useRegistryProject(id);
@@ -347,7 +112,7 @@ export default function ProjectPage() {
     );
   }
 
-  const member = project.my_role !== null;
+  const isOwner = user?.id === project.created_by;
   const maintainer = project.my_role === "maintainer";
 
   return (
@@ -371,33 +136,25 @@ export default function ProjectPage() {
                 </p>
               ) : null}
               <p className="text-xs text-tertiary-alt">
-                {project.visibility === "listed"
-                  ? t(I18nKey.PROJ$BADGE_LISTED)
-                  : t(I18nKey.PROJ$BADGE_PRIVATE)}
-                {" · "}
                 <span data-testid="project-my-role">
-                  {project.my_role
-                    ? t(ROLE_TEXT[project.my_role])
-                    : t(I18nKey.PROJ$NOT_A_MEMBER)}
+                  {t(isOwner ? I18nKey.PROJ$OWNER : ROLE_TEXT[project.my_role])}
                 </span>
               </p>
             </div>
-            {member && (
-              <NewConversationLauncher
-                projectId={project.id}
-                trigger={({ onClick, disabled }) => (
-                  <BrandButton
-                    type="button"
-                    testId="project-new-chat"
-                    variant="primary"
-                    onClick={onClick}
-                    isDisabled={disabled}
-                  >
-                    {t(I18nKey.SIDEBAR$NEW_CHAT)}
-                  </BrandButton>
-                )}
-              />
-            )}
+            <NewConversationLauncher
+              projectId={project.id}
+              trigger={({ onClick, disabled }) => (
+                <BrandButton
+                  type="button"
+                  testId="project-new-chat"
+                  variant="primary"
+                  onClick={onClick}
+                  isDisabled={disabled}
+                >
+                  {t(I18nKey.SIDEBAR$NEW_CHAT)}
+                </BrandButton>
+              )}
+            />
             {maintainer ? (
               <BrandButton
                 type="button"
@@ -409,7 +166,7 @@ export default function ProjectPage() {
               </BrandButton>
             ) : null}
           </div>
-          {member && !maintainer ? (
+          {!maintainer ? (
             <p
               data-testid="project-readonly-hint"
               className="text-xs text-tertiary-light"
@@ -419,17 +176,12 @@ export default function ProjectPage() {
           ) : null}
         </div>
 
-        {member ? (
-          <>
-            <MembersSection
-              projectId={project.id}
-              canChange={maintainer}
-              me={undefined}
-            />
-            {maintainer ? <RequestsSection projectId={project.id} /> : null}
-            <MemorySection projectId={project.id} />
-          </>
-        ) : null}
+        <ProjectMembers
+          key={project.id}
+          project={project}
+          canManage={isOwner}
+        />
+        <MemorySection key={`memory-${project.id}`} projectId={project.id} />
 
         {maintainer ? (
           <div>

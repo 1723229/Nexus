@@ -7,14 +7,12 @@ import {
 interface ToolsContextMenuIconTextProps {
   icon: React.ReactNode;
   text: React.ReactNode;
-  rightIcon?: React.ReactNode;
   className?: string;
 }
 
 export function ToolsContextMenuIconText({
   icon,
   text,
-  rightIcon,
   className,
 }: ToolsContextMenuIconTextProps) {
   return (
@@ -33,11 +31,6 @@ export function ToolsContextMenuIconText({
         </span>
         <span className="text-sm font-normal leading-5">{text}</span>
       </div>
-      {rightIcon ? (
-        <span className={dropdownMenuRowIconWrapperClassName} aria-hidden>
-          {rightIcon}
-        </span>
-      ) : null}
     </div>
   );
 }

@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 
 from ..common.resource_selection import ResourcePin
 from ..common.schemas import EncodableText, PartialUpdate
+from ..model.routing_schemas import EffortValue
 from .launch import WORKSPACE
 
 TAG_KEY = re.compile(r"^[a-z0-9]+$")
@@ -52,10 +53,15 @@ class ConversationRead(BaseModel):
     created_at: datetime
     updated_at: datetime | None = None
     execution_status: str
+    sandbox_status: str | None = None
     project_id: int | None = None
     model: str | None = None
     tags: dict[str, str] = Field(default_factory=dict)
     metrics: dict[str, Any] | None = None
+
+
+class ConversationDraft(BaseModel):
+    id: UUID | None
 
 
 class ConversationPage(BaseModel):
@@ -70,7 +76,7 @@ class ConversationListQuery(BaseModel):
 
     limit: Annotated[int, Field(ge=1, le=100)] = 20
     page_id: str | None = None
-    project_id: Annotated[int | None, Field(gt=0)] = None
+    project_id: Annotated[int, Field(gt=0)] | Literal["none"] | None = None
     sort_order: Literal["UPDATED_AT_DESC"] = "UPDATED_AT_DESC"
 
 
@@ -124,6 +130,7 @@ class ConversationCreate(EncodableText):
     project_id: Annotated[int | None, Field(gt=0)] = None
     sandbox_profile_id: Annotated[int | None, Field(gt=0)] = None
     fallback_title: FallbackTitle | None = None
+    acp_effort: EffortValue | None = None
     tags: dict[str, str] = Field(default_factory=dict)
 
     @field_validator("tags")

@@ -158,6 +158,10 @@ async def pin_available(db: AsyncSession, conversation_id: str) -> bool:
     if found is None or not found[0]:
         return False
     snapshot, owner_id, servers = cast("tuple[dict, int, list[dict] | None]", found)
+    if not isinstance(snapshot, dict) or not all(
+        type(snapshot.get(key)) is int for key in ("route_id", "provider_id", "provider_revision")
+    ):
+        return False
     if not await grants_available(db, owner_id, servers or []):
         return False
     return bool(

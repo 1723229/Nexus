@@ -8,13 +8,12 @@ describe("conversation-panel-preferences store", () => {
     window.localStorage.clear();
   });
 
-  it("defaults to showing older conversations, chronological list, and expected toggles", () => {
+  it("defaults to showing older conversations with the expected toggles", () => {
     const state = useConversationPanelPreferencesStore.getState();
     expect(state.showOlderConversations).toBe(true);
     expect(state.olderConversationCutoff).toBe("7d");
     expect(state.showLlmProfiles).toBe(false);
     expect(state.showTagsMetadata).toBe(true);
-    expect(state.organizeMode).toBe("chronological");
     expect(state.conversationSort).toBe("updated");
     expect(state.threadScope).toBe("all");
     expect(state.automationFilterMode).toBe("all");
@@ -72,9 +71,7 @@ describe("conversation-panel-preferences store", () => {
     expect(Object.keys(persisted.state).sort()).toEqual([
       "automationFilterMode",
       "conversationSort",
-      "groupFolderOrder",
       "olderConversationCutoff",
-      "organizeMode",
       "selectedAutomationNames",
       "selectedTagFacets",
       "showArchivedConversations",
@@ -88,13 +85,13 @@ describe("conversation-panel-preferences store", () => {
 
   it("applies a layout preset's partial bundle in one action", () => {
     useConversationPanelPreferencesStore.getState().applyLayoutSettings({
-      organizeMode: "grouped",
       showOlderConversations: false,
+      showLlmProfiles: true,
     });
 
     const state = useConversationPanelPreferencesStore.getState();
-    expect(state.organizeMode).toBe("grouped");
     expect(state.showOlderConversations).toBe(false);
+    expect(state.showLlmProfiles).toBe(true);
     // Fields the preset does not name stay untouched.
     expect(state.conversationSort).toBe("updated");
     expect(state.threadScope).toBe("all");
@@ -112,19 +109,16 @@ describe("conversation-panel-preferences store", () => {
     ).toBe(false);
   });
 
-  it("updates organize, sort, and thread-scope preferences via their setters", () => {
+  it("updates sort and thread-scope preferences via their setters", () => {
     const store = useConversationPanelPreferencesStore.getState();
-    store.setOrganizeMode("grouped");
     store.setConversationSort("created");
     store.setThreadScope("relevant");
 
     const next = useConversationPanelPreferencesStore.getState();
     expect({
-      organizeMode: next.organizeMode,
       conversationSort: next.conversationSort,
       threadScope: next.threadScope,
     }).toEqual({
-      organizeMode: "grouped",
       conversationSort: "created",
       threadScope: "relevant",
     });
@@ -225,15 +219,14 @@ describe("conversation-panel-preferences store", () => {
     });
   });
 
-  it("rehydrates legacy localStorage payloads (older fields preserved, new fields filled with defaults)", async () => {
-    // Simulate a user upgrading from a build that only persisted the two
-    // original preferences. After rehydration the store should keep the
-    // user's existing choices and fill the new fields from `initialState`.
+  it("removes the legacy workspace grouping without losing other preferences", async () => {
     window.localStorage.setItem(
       STORAGE_KEY,
       JSON.stringify({
         state: {
           showOlderConversations: false,
+          organizeMode: "grouped",
+          groupFolderOrder: ["__none_workspace", "ws:/workspace/example"],
         },
         version: 0,
       }),
@@ -245,7 +238,6 @@ describe("conversation-panel-preferences store", () => {
     expect({
       showOlderConversations: state.showOlderConversations,
       showLlmProfiles: state.showLlmProfiles,
-      organizeMode: state.organizeMode,
       conversationSort: state.conversationSort,
       threadScope: state.threadScope,
     }).toEqual({
@@ -253,10 +245,13 @@ describe("conversation-panel-preferences store", () => {
       showOlderConversations: false,
       // Filled with defaults for missing fields.
       showLlmProfiles: false,
-      organizeMode: "chronological",
       conversationSort: "updated",
       threadScope: "all",
     });
+    const persisted = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
+    expect(persisted.version).toBe(1);
+    expect(persisted.state).not.toHaveProperty("organizeMode");
+    expect(persisted.state).not.toHaveProperty("groupFolderOrder");
   });
 
   it("preserves an explicitly enabled LLM-profiles preference from persisted storage", async () => {

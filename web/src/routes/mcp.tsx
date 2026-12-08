@@ -39,6 +39,39 @@ export default function MCPPage() {
   const servers = registry.data;
   const { setEnabled } = useMcpRegistryMutations();
   const [editing, setEditing] = React.useState<McpServer | "new" | null>(null);
+  const main = React.useRef<HTMLElement>(null);
+  const directoryPosition = React.useRef<{
+    serverId?: number;
+    top: number;
+  } | null>(null);
+  const openEditor = (server: McpServer | "new") => {
+    directoryPosition.current = {
+      serverId: server === "new" ? undefined : server.id,
+      top: main.current?.scrollTop ?? 0,
+    };
+    setEditing(server);
+  };
+  React.useLayoutEffect(() => {
+    const position = directoryPosition.current;
+    if (!main.current || !position) return;
+    if (editing) {
+      main.current.scrollTop = 0;
+    } else {
+      main.current.scrollTop = position.top;
+      const previous = main.current.querySelector<HTMLButtonElement>(
+        position.serverId === undefined
+          ? '[data-testid="mcp-add-custom-server"]'
+          : `[data-testid="mcp-edit-${position.serverId}"]`,
+      );
+      (
+        previous ??
+        main.current.querySelector<HTMLButtonElement>(
+          '[data-testid="mcp-add-custom-server"]',
+        )
+      )?.focus({ preventScroll: true });
+      directoryPosition.current = null;
+    }
+  }, [editing]);
   const cache = useQueryClient();
   const [search, setSearch] = React.useState("");
   const changePersonal = async (op: Promise<unknown>) => {
@@ -108,13 +141,15 @@ export default function MCPPage() {
       onClose={() => setEditing(null)}
     />
   );
-  if (editing === "new")
+  if (editing)
     return shell(
-      <main className={settingsLikeMainScrollClassName}>{activeEditor}</main>,
+      <main ref={main} className={settingsLikeMainScrollClassName}>
+        {activeEditor}
+      </main>,
     );
 
   return shell(
-    <main className={settingsLikeMainScrollClassName}>
+    <main ref={main} className={settingsLikeMainScrollClassName}>
       <div className={`${styles.directory} flex min-w-0 flex-col gap-6`}>
         <div className="flex flex-wrap items-start justify-between gap-4">
           <h2 className="min-w-0 flex-1 text-xl font-bold leading-6 text-foreground">
@@ -124,10 +159,9 @@ export default function MCPPage() {
             type="button"
             variant="primary"
             startContent={<Plus size={16} aria-hidden />}
-            isDisabled={!!editing}
             testId="mcp-add-custom-server"
             className="flex-shrink-0 whitespace-nowrap"
-            onClick={() => setEditing("new")}
+            onClick={() => openEditor("new")}
           >
             {t(I18nKey.MCP$ADD_CUSTOM)}
           </BrandButton>
@@ -138,11 +172,7 @@ export default function MCPPage() {
           className="flex flex-col gap-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <RegistryScopeFilter
-              value={scope}
-              onChange={setScope}
-              disabled={!!editing}
-            />
+            <RegistryScopeFilter value={scope} onChange={setScope} />
             <label className="relative w-full sm:max-w-80">
               <Search
                 size={15}
@@ -152,7 +182,6 @@ export default function MCPPage() {
               <input
                 type="search"
                 data-testid="mcp-search"
-                disabled={!!editing}
                 className={`${resourceField} ps-9`}
                 aria-label={t(I18nKey.RESOURCE$SEARCH_SERVERS)}
                 placeholder={t(I18nKey.RESOURCE$FILTER_BY_NAME_OR_TRANSPORT)}
@@ -183,30 +212,25 @@ export default function MCPPage() {
                 const personalToggle = !isAdmin && binding.scope === "global";
                 return (
                   <div key={server.id}>
-                    {editing?.id === server.id ? (
-                      activeEditor
-                    ) : (
-                      <McpRegistryCard
-                        key={`${server.id}-${binding.id}`}
-                        server={server}
-                        binding={
-                          personalToggle && personal
-                            ? { ...binding, enabled: personal.enabled }
-                            : binding
-                        }
-                        editDisabled={!!editing}
-                        onEdit={() => setEditing(server)}
-                        onToggleEnabled={(enabled) =>
-                          personalToggle
-                            ? void changePersonal(
-                                personal
-                                  ? McpService.setEnabled(personal.id, enabled)
-                                  : McpService.bindPersonal(server.id, enabled),
-                              )
-                            : toggle(binding, enabled)
-                        }
-                      />
-                    )}
+                    <McpRegistryCard
+                      key={`${server.id}-${binding.id}`}
+                      server={server}
+                      binding={
+                        personalToggle && personal
+                          ? { ...binding, enabled: personal.enabled }
+                          : binding
+                      }
+                      onEdit={() => openEditor(server)}
+                      onToggleEnabled={(enabled) =>
+                        personalToggle
+                          ? void changePersonal(
+                              personal
+                                ? McpService.setEnabled(personal.id, enabled)
+                                : McpService.bindPersonal(server.id, enabled),
+                            )
+                          : toggle(binding, enabled)
+                      }
+                    />
                     {binding.scope === "user" &&
                       server.bindings.some((b) => b.scope === "global") && (
                         <button

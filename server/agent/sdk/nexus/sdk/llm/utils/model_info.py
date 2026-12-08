@@ -5,11 +5,9 @@ from logging import getLogger
 from typing import Any
 
 import httpx
-import litellm
-from litellm import model_cost
-from litellm.utils import get_model_info
 from pydantic import SecretStr
 
+from nexus.sdk.llm._litellm import litellm, submodule
 from nexus.sdk.llm.utils.model_features import ALLOWED_OPENAI_PARAMS_KEY
 from nexus.sdk.llm.utils.nexus_provider import litellm_call_kwargs
 
@@ -20,7 +18,7 @@ logger = getLogger(__name__)
 def _merge_raw_model_metadata(model_info: Mapping[str, Any]) -> dict[str, Any]:
     """Preserve raw LiteLLM capability fields."""
     key = model_info.get("key")
-    raw = model_cost.get(key) if isinstance(key, str) else None
+    raw = litellm().model_cost.get(key) if isinstance(key, str) else None
     if not isinstance(raw, dict):
         return {**model_info, "_capability_source": "litellm"}
     return {**raw, **model_info, "_capability_source": "litellm"}
@@ -53,10 +51,11 @@ def _register_proxy_alias_pricing(
     alias with the underlying model's pricing makes it priceable without
     renaming the proxy model.
     """
-    if not alias or alias in model_cost:
+    lite = litellm()
+    if not alias or alias in lite.model_cost:
         return
     try:
-        litellm.cost_per_token(model=alias, prompt_tokens=1, completion_tokens=1)
+        lite.cost_per_token(model=alias, prompt_tokens=1, completion_tokens=1)
         return
     except Exception:
         pass
@@ -81,7 +80,7 @@ def _register_proxy_alias_pricing(
 
     entry.setdefault("mode", "chat")
     try:
-        litellm.register_model({alias: entry})
+        lite.register_model({alias: entry})
     except Exception as e:
         logger.debug("Failed to register litellm_proxy alias %r: %s", alias, e)
 
@@ -173,6 +172,11 @@ def _get_model_info_from_litellm_proxy(
             exc_info=True,
             stack_info=True,
         )
+
+
+def get_model_info(model: str) -> Any:
+    """litellm's record of ``model``; raises when litellm does not know it."""
+    return submodule("utils").get_model_info(model)
 
 
 def get_litellm_model_info(

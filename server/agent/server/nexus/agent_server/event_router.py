@@ -331,6 +331,7 @@ async def send_message(
             if saved is not None:
                 if not isinstance(saved, MessageEvent) or saved.source != "user" or saved.llm_message != message or saved.sender is not None:
                     raise Conflict("Message ID already used for a different event")
+                await event_service.retry_saved_initial_message(event_id)
                 return Success()
             # On a keyed send a capacity refusal must leave nothing to replay.
             slot = await event_service.reserve_run_slot()

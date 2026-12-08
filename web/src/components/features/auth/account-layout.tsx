@@ -26,8 +26,11 @@ export function AccountLayout({
       </section>
       <div className="login-art" aria-hidden="true">
         <img
-          src={buildAppPath("/onboarding/registration-invite-art.webp")}
+          src={buildAppPath("/onboarding/nexus-project-lifecycle.webp")}
           alt=""
+          width={1254}
+          height={1254}
+          decoding="async"
         />
       </div>
     </main>

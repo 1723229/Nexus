@@ -26,8 +26,6 @@ import {
   displaySuccessToast,
 } from "#/utils/custom-toast-handlers";
 import { isExecutionActive } from "#/utils/status";
-import { useCreateConversation } from "#/hooks/mutation/use-create-conversation";
-import { useIsCreatingConversation } from "#/hooks/use-is-creating-conversation";
 import { ConversationPanelRow } from "./conversation-panel-row";
 import { ConversationCardSkeleton } from "./conversation-card/conversation-card-skeleton";
 import { CompactConversationRow } from "./compact-conversation-row";
@@ -37,29 +35,21 @@ import { cn } from "#/utils/utils";
 import { ConversationLayoutsMenu } from "./conversation-layouts-menu";
 import { ConversationActiveTagFilters } from "./conversation-active-tag-filters";
 import { useConversationProjectFilter } from "#/stores/conversation-project-filter-store";
-import { ConversationProjectFilter } from "#/components/features/project-registry/conversation-project-filter";
-import { ConversationPanelNewThreadPicker } from "./conversation-panel-new-thread-picker";
-import { ConversationGroupFolderList } from "./conversation-group-folder-list";
 import { ConversationPanelPinnedSection } from "./conversation-panel-pinned-section";
 import { ConversationSubConversationGroup } from "./conversation-sub-conversation-group";
 import {
   applyAutomationConversationFilter,
-  applyGroupFolderOrder,
   applyTagConversationFilter,
   collectAutomationNameFacets,
   collectTagFacets,
   DEFAULT_OLDER_CONVERSATION_CUTOFF,
   filterOutPinnedConversations,
-  getGroupDiscoveryConversationIds,
-  groupConversations,
   isOlderConversationCutoff,
-  MAX_PAGES_PER_LOAD_MORE_CLICK,
   nestSubConversations,
   OLDER_CONVERSATION_CUTOFF_MS,
   partitionByCutoff,
   resolvePinnedConversations,
   sortConversationsByField,
-  type NestedConversationRow,
 } from "./conversation-panel-list-helpers";
 import { useArchivedConversationsStore } from "#/stores/archived-conversations-store";
 import { usePinnedConversationsStore } from "#/stores/pinned-conversations-store";
@@ -152,9 +142,6 @@ export function ConversationPanel({
   // room and would run off screen. Open it below the card instead, where the
   // overlay positioning keeps it inside the viewport.
   const isInMobileDrawer = useBreakpoint(SIDEBAR_RAIL_COLLAPSE_MAX_WIDTH);
-  const organizeMode = useConversationPanelPreferencesStore(
-    (state) => state.organizeMode,
-  );
   const conversationSort = useConversationPanelPreferencesStore(
     (state) => state.conversationSort,
   );
@@ -179,26 +166,11 @@ export function ConversationPanel({
   const clearFilterSelections = useConversationPanelPreferencesStore(
     (state) => state.clearFilterSelections,
   );
-  const groupFolderOrder = useConversationPanelPreferencesStore(
-    (state) => state.groupFolderOrder,
-  );
-  const setGroupFolderOrder = useConversationPanelPreferencesStore(
-    (state) => state.setGroupFolderOrder,
-  );
   const [filterMenuOpen, setFilterMenuOpen] = React.useState(false);
   const [isListScrolled, setIsListScrolled] = React.useState(false);
   const filterMenuRef = useClickOutsideElement<HTMLDivElement>(() => {
     setFilterMenuOpen(false);
   });
-  const [collapsedGroupIds, setCollapsedGroupIds] = React.useState<
-    ReadonlySet<string>
-  >(() => new Set());
-  const [expandedGroupPreviewIds, setExpandedGroupPreviewIds] = React.useState<
-    ReadonlySet<string>
-  >(() => new Set());
-  // Parent IDs whose linked child conversations are expanded. Kept local to
-  // the panel (like `collapsedGroupIds`) so a manual collapse is not persisted
-  // across sessions.
   const [
     expandedSubConversationParentIds,
     setExpandedSubConversationParentIds,
@@ -218,9 +190,6 @@ export function ConversationPanel({
   );
   const unpinConversation = usePinnedConversationsStore(
     (state) => state.unpinConversation,
-  );
-  const pruneMissingPinnedConversations = usePinnedConversationsStore(
-    (state) => state.pruneMissingConversations,
   );
   const legacyArchivedIds = useArchivedConversationsStore(
     (state) =>
@@ -257,30 +226,6 @@ export function ConversationPanel({
     [],
   );
 
-  const toggleGroupCollapsed = React.useCallback((groupId: string) => {
-    setCollapsedGroupIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(groupId)) {
-        next.delete(groupId);
-      } else {
-        next.add(groupId);
-      }
-      return next;
-    });
-  }, []);
-
-  const toggleGroupPreviewExpanded = React.useCallback((groupId: string) => {
-    setExpandedGroupPreviewIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(groupId)) {
-        next.delete(groupId);
-      } else {
-        next.add(groupId);
-      }
-      return next;
-    });
-  }, []);
-
   const toggleSubConversationParentExpanded = React.useCallback(
     (parentId: string) => {
       setExpandedSubConversationParentIds((prev) => {
@@ -295,13 +240,6 @@ export function ConversationPanel({
     },
     [],
   );
-
-  React.useEffect(() => {
-    if (organizeMode !== "grouped") {
-      setCollapsedGroupIds(new Set());
-      setExpandedGroupPreviewIds(new Set());
-    }
-  }, [organizeMode]);
 
   // Expansion state is scoped to the loaded catalog of one backend.
   React.useEffect(() => {
@@ -343,28 +281,6 @@ export function ConversationPanel({
 
   const getTitle = useConversationDisplayTitleState();
 
-  // Grouped pagination is folder-oriented. Record the first backend page for
-  // every conversation so later pages can introduce new folders without
-  // mutating the contents of folders that are already visible.
-  //
-  // Known limitation: the mapping is recomputed from `data.pages` on the 10s
-  // background refetch, so a conversation whose `updated_at` shifts can move
-  // to an earlier page and change its recorded discovery page. The blast
-  // radius is only which rows a collapsed preview shows (expanding a folder
-  // always reveals every loaded conversation); pinning discovery pages across
-  // refetches is not worth the extra bookkeeping today.
-  const conversationPageById = React.useMemo(() => {
-    const pageById = new Map<string, number>();
-    data?.pages.forEach((page, pageIndex) => {
-      page.items.forEach((conversation) => {
-        if (!pageById.has(conversation.id)) {
-          pageById.set(conversation.id, pageIndex);
-        }
-      });
-    });
-    return pageById;
-  }, [data]);
-
   // Display collection: same loaded pages, with effectively-archived rows
   // (explicitly archived or missing-runtime) filtered out unless the user has
   // opted into "Show archived".
@@ -376,30 +292,6 @@ export function ConversationPanel({
       (conversation) => !isRowArchived(conversation),
     );
   }, [allLoadedConversations, isRowArchived, showArchivedConversations]);
-
-  // Grouped mode renders a folder's top-level rows through a preview limit.
-  // If the active conversation is nested, the row the preview must keep
-  // visible is its root ancestor, not the child id (the child has been removed
-  // from the folder's top-level rows).
-  const activeRootConversationId = React.useMemo(() => {
-    if (!currentConversationId) {
-      return null;
-    }
-    const conversationsById = new Map(
-      conversations.map((conversation) => [conversation.id, conversation]),
-    );
-    let rootId = currentConversationId;
-    const seen = new Set([rootId]);
-    let parentId =
-      conversationsById.get(rootId)?.parent_conversation_id ?? null;
-    while (parentId && conversationsById.has(parentId) && !seen.has(parentId)) {
-      seen.add(parentId);
-      rootId = parentId;
-      parentId =
-        conversationsById.get(parentId)?.parent_conversation_id ?? null;
-    }
-    return rootId;
-  }, [conversations, currentConversationId]);
 
   // Never hide the thread the user is currently reading: when the active
   // conversation is nested, auto-expand every loaded ancestor so the row is
@@ -564,28 +456,13 @@ export function ConversationPanel({
           // Keep legacy entries intact when persistence fails.
         });
     }
-    if (
-      legacyPinnedIds.length > 0 &&
-      projectId === null &&
-      data &&
-      !hasNextPage
-    ) {
-      pruneMissingPinnedConversations(
-        backendId,
-        allLoadedConversations.map((conversation) => conversation.id),
-      );
-    }
   }, [
     activeBackend.id,
     allLoadedConversations,
-    data,
-    hasNextPage,
     isFetched,
-    projectId,
     legacyArchivedIds,
     legacyPinnedIds,
     migrateConversationTagFlags,
-    pruneMissingPinnedConversations,
     removeArchivedConversation,
     unpinConversation,
   ]);
@@ -608,7 +485,7 @@ export function ConversationPanel({
         : tagFilteredConversations;
 
     // In the expanded panel, pinned conversations should only appear inside
-    // the dedicated pinned section (not duplicated in grouped/flat lists).
+    // the dedicated pinned section.
     if (compact) {
       return scopeFiltered;
     }
@@ -646,140 +523,6 @@ export function ConversationPanel({
     [sortedVisibleConversations, conversationSort],
   );
 
-  const groupLabels = React.useMemo(
-    () => ({
-      emptyWorkspace: t(I18nKey.CONVERSATION_PANEL$NO_WORKSPACE),
-      emptyRepository: t(I18nKey.CONVERSATION_PANEL$NO_REPOSITORY),
-    }),
-    [t],
-  );
-
-  const groupedSourceConversations = React.useMemo(() => {
-    if (compact || organizeMode !== "grouped") {
-      return null;
-    }
-    // Use the unsorted partitions: groupConversations sorts each bucket
-    // internally by `sortField`, so pre-sorting the merged input is wasted
-    // work in grouped mode (the per-group sort overrides any global order).
-    return [...recentScoped, ...(showOlderConversations ? olderScoped : [])];
-  }, [
-    compact,
-    olderScoped,
-    organizeMode,
-    recentScoped,
-    showOlderConversations,
-  ]);
-
-  const conversationGroups = React.useMemo(() => {
-    if (!groupedSourceConversations) {
-      return null;
-    }
-    // Keep every loaded conversation in the group model. Folder discovery only
-    // freezes the collapsed preview — expanding a folder must reach later-page
-    // rows for that same workspace/repo.
-    return groupConversations(
-      groupedSourceConversations,
-      conversationSort,
-      groupLabels,
-    );
-  }, [conversationSort, groupLabels, groupedSourceConversations]);
-
-  const groupDiscoveryConversationIds = React.useMemo(() => {
-    if (!groupedSourceConversations) {
-      return null;
-    }
-    return getGroupDiscoveryConversationIds(
-      groupedSourceConversations,
-      conversationPageById,
-      { forceIncludeConversationId: activeRootConversationId },
-    );
-  }, [
-    activeRootConversationId,
-    conversationPageById,
-    groupedSourceConversations,
-  ]);
-
-  const orderedConversationGroups = React.useMemo(() => {
-    if (!conversationGroups) {
-      return null;
-    }
-    return applyGroupFolderOrder(conversationGroups, groupFolderOrder);
-  }, [conversationGroups, groupFolderOrder]);
-
-  // Grouped mode nests across folder boundaries: a child isolated in another
-  // worktree/workspace still nests under its parent, and its flat slot is
-  // removed from whichever folder it would otherwise appear in.
-  const groupedSubConversationsByParentId = React.useMemo(() => {
-    const byParentId = new Map<string, NestedConversationRow[]>();
-    if (!groupedSourceConversations) {
-      return byParentId;
-    }
-    for (const row of nestSubConversations(
-      groupedSourceConversations,
-      conversationSort,
-    )) {
-      if (row.children.length > 0) {
-        byParentId.set(row.conversation.id, row.children);
-      }
-    }
-    return byParentId;
-  }, [groupedSourceConversations, conversationSort]);
-
-  const groupedNestedChildIds = React.useMemo(() => {
-    const collectDescendantIds = (
-      rows: readonly NestedConversationRow[],
-    ): string[] =>
-      rows.flatMap((row) => [
-        row.conversation.id,
-        ...collectDescendantIds(row.children),
-      ]);
-    return new Set(
-      Array.from(groupedSubConversationsByParentId.values()).flatMap(
-        collectDescendantIds,
-      ),
-    );
-  }, [groupedSubConversationsByParentId]);
-
-  const groupsWithTopLevelRowsBeforeNesting = React.useMemo(
-    () =>
-      new Set(
-        (orderedConversationGroups ?? [])
-          .filter((group) => group.conversations.length > 0)
-          .map((group) => group.id),
-      ),
-    [orderedConversationGroups],
-  );
-
-  const displayConversationGroups = React.useMemo(() => {
-    if (!orderedConversationGroups) {
-      return null;
-    }
-    if (groupedNestedChildIds.size === 0) {
-      return orderedConversationGroups;
-    }
-    return orderedConversationGroups
-      .map((group) => ({
-        ...group,
-        conversations: group.conversations.filter(
-          (conversation) => !groupedNestedChildIds.has(conversation.id),
-        ),
-      }))
-      .filter(
-        (group) =>
-          group.conversations.length > 0 ||
-          !groupsWithTopLevelRowsBeforeNesting.has(group.id),
-      );
-  }, [
-    groupedNestedChildIds,
-    groupsWithTopLevelRowsBeforeNesting,
-    orderedConversationGroups,
-  ]);
-
-  const conversationGroupIds = React.useMemo(
-    () => displayConversationGroups?.map((group) => group.id) ?? [],
-    [displayConversationGroups],
-  );
-
   const compactVisibleConversations = React.useMemo(
     () =>
       sortConversationsByField(
@@ -791,14 +534,7 @@ export function ConversationPanel({
     [conversationSort, recentScoped],
   );
 
-  const visibleFlatCount = sortedVisibleConversations.length;
-
-  const visibleGroupCount = displayConversationGroups?.length ?? 0;
-
-  const listIsEffectivelyEmpty =
-    organizeMode === "grouped" && !compact
-      ? visibleGroupCount === 0
-      : visibleFlatCount === 0;
+  const listIsEffectivelyEmpty = sortedVisibleConversations.length === 0;
 
   // Attribution is exact: the automation filter step itself produced zero
   // rows out of a non-empty loaded set (not merely threadScope/older-cutoff
@@ -817,17 +553,6 @@ export function ConversationPanel({
     automationFilteredConversations.length > 0 &&
     tagFilteredConversations.length === 0;
 
-  // Grouped pagination prefers discovering another folder; chronological
-  // pagination succeeds when another row appears. Pages that only deepen
-  // already-visible folders are not success for the grouped control — the
-  // driver walks past them (bounded by the per-click page cap) so a single
-  // click can still reach a folder hiding behind deepen-only pages.
-  const visibleCount =
-    organizeMode === "grouped" && !compact
-      ? visibleGroupCount
-      : visibleFlatCount;
-  const loadedPageCount = data?.pages.length ?? 0;
-
   // KNOWN ISSUE (unresolved as of 2026-05-29): users still report that the
   // sidebar "Load more" sometimes requires two clicks before new conversations
   // appear. The mitigation below (dedupe by id in `conversations`, plus the
@@ -840,33 +565,18 @@ export function ConversationPanel({
   // after the click. If you pick this up, reproduce against a backend with
   // >40 conversations and watch the `/api/conversations` cursors.
   //
-  // Robust "Load more" driver. A single click can fail to surface new rows for
-  // two reasons: (1) `fetchNextPage()` is silently dropped while the 10s
-  // background refetch is in flight, and (2) a fetched page can yield zero
-  // *visible* rows (filtered out by the active scope, or deduped as overlap),
-  // so the list does not appear to grow. We capture floors at click time and
-  // keep fetching — once idle — until the visible count grows, the grouped
-  // per-click page cap is hit, or pages run out. `loadedPageCount` keeps the
-  // driver advancing when a fetched page contains only folders that were
-  // already discovered.
+  // A page may contain only filtered or overlapping rows. Continue until a visible row arrives.
+  const visibleCount = sortedVisibleConversations.length;
   const [loadMoreFloor, setLoadMoreFloor] = React.useState<number | null>(null);
-  const [loadMorePageFloor, setLoadMorePageFloor] = React.useState<
-    number | null
-  >(null);
   const visibleCountRef = React.useRef(visibleCount);
   visibleCountRef.current = visibleCount;
-  const loadedPageCountRef = React.useRef(loadedPageCount);
-  loadedPageCountRef.current = loadedPageCount;
-
   const clearLoadMoreRequest = React.useCallback(() => {
     setLoadMoreFloor(null);
-    setLoadMorePageFloor(null);
   }, []);
 
   const requestLoadMore = React.useCallback(() => {
     if (hasNextPage) {
       setLoadMoreFloor(visibleCountRef.current);
-      setLoadMorePageFloor(loadedPageCountRef.current);
     }
   }, [hasNextPage]);
 
@@ -876,20 +586,6 @@ export function ConversationPanel({
     }
     // Goal met: the visible list grew past where it was when the user clicked.
     if (visibleCount > loadMoreFloor) {
-      clearLoadMoreRequest();
-      return;
-    }
-    // Hard cap (grouped only): pages that merely deepen already-visible
-    // folders are walked past — a new folder may sit right behind them — but
-    // never unbounded many, so one click cannot drain the whole cursor.
-    // Chronological mode keeps its pre-existing behavior: fetch until a
-    // visible row appears or pages run out.
-    if (
-      organizeMode === "grouped" &&
-      !compact &&
-      loadMorePageFloor != null &&
-      loadedPageCount >= loadMorePageFloor + MAX_PAGES_PER_LOAD_MORE_CLICK
-    ) {
       clearLoadMoreRequest();
       return;
     }
@@ -907,12 +603,8 @@ export function ConversationPanel({
     fetchNextPage();
   }, [
     clearLoadMoreRequest,
-    compact,
     loadMoreFloor,
-    loadMorePageFloor,
     visibleCount,
-    loadedPageCount,
-    organizeMode,
     hasNextPage,
     isFetching,
     isFetchingNextPage,
@@ -941,23 +633,6 @@ export function ConversationPanel({
   // `requestLoadMore`'s floor driver keeps paging until a visible row
   // appears, so a single click walks past pages that are entirely filtered.
   const showLoadMore = !!hasNextPage && !olderHidden && !compact;
-
-  const { mutate: createConversation } = useCreateConversation();
-  const isCreatingConversationFlow = useIsCreatingConversation();
-
-  const launchFromGroup = React.useCallback(() => {
-    if (isCreatingConversationFlow) return;
-    createConversation(
-      {
-        entryPoint: "sidebar_relaunch_project",
-      },
-      {
-        onSuccess: (data) => {
-          navigate(`/conversations/${data.conversation_id}`);
-        },
-      },
-    );
-  }, [createConversation, isCreatingConversationFlow, navigate]);
 
   const handleDeleteProject = React.useCallback(
     (conversationId: string, title: string) => {
@@ -1310,44 +985,12 @@ export function ConversationPanel({
   const showInitialSkeleton = isLoading || !isFetched;
   const showPinnedSection =
     !compact && !showInitialSkeleton && pinnedConversations.length > 0;
-  const hasVisibleGroups =
-    organizeMode === "grouped" &&
-    !compact &&
-    displayConversationGroups != null &&
-    displayConversationGroups.length > 0;
   const showEmptyState =
     isFetched &&
     !isLoading &&
     !compact &&
     listIsEffectivelyEmpty &&
-    !showPinnedSection &&
-    !hasVisibleGroups;
-
-  // The Conversations header doubles as a bulk control for the grouped view:
-  // collapse every visible folder while any is expanded, expand them all once
-  // none is. Folders outside the current view keep their own state.
-  const allGroupsCollapsed =
-    hasVisibleGroups &&
-    (displayConversationGroups ?? []).every((group) =>
-      collapsedGroupIds.has(group.id),
-    );
-
-  const toggleAllGroupsCollapsed = React.useCallback(() => {
-    setCollapsedGroupIds((prev) => {
-      const groupIds =
-        displayConversationGroups?.map((group) => group.id) ?? [];
-      if (groupIds.length === 0) {
-        return prev;
-      }
-      const next = new Set(prev);
-      if (groupIds.every((groupId) => prev.has(groupId))) {
-        groupIds.forEach((groupId) => next.delete(groupId));
-      } else {
-        groupIds.forEach((groupId) => next.add(groupId));
-      }
-      return next;
-    });
-  }, [displayConversationGroups]);
+    !showPinnedSection;
 
   const showConversationHeader = !compact;
 
@@ -1366,29 +1009,12 @@ export function ConversationPanel({
         >
           <div
             data-testid="older-conversations-summary"
-            className="flex min-w-0 flex-nowrap items-center gap-x-2 py-1 pl-2.5 text-muted"
+            className="relative flex min-w-0 flex-nowrap items-center gap-x-2 py-1 pl-2.5 text-muted"
           >
-            {hasVisibleGroups ? (
-              <button
-                type="button"
-                data-testid="conversations-header-toggle"
-                aria-expanded={!allGroupsCollapsed}
-                onClick={toggleAllGroupsCollapsed}
-                className={cn(
-                  "min-w-0 cursor-pointer truncate text-left text-sm font-medium",
-                  "text-muted transition-colors hover:text-contrast",
-                  "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border",
-                )}
-              >
-                {t(I18nKey.SIDEBAR$CONVERSATIONS)}
-              </button>
-            ) : (
-              <span className="min-w-0 truncate text-sm font-medium text-muted">
-                {t(I18nKey.SIDEBAR$CONVERSATIONS)}
-              </span>
-            )}
+            <span className="min-w-0 truncate text-sm font-medium text-muted">
+              {t(I18nKey.SIDEBAR$CONVERSATIONS)}
+            </span>
             <div className="ml-auto flex shrink-0 items-center gap-0.5">
-              <ConversationPanelNewThreadPicker />
               <ConversationLayoutsMenu
                 menuOpen={filterMenuOpen}
                 setMenuOpen={setFilterMenuOpen}
@@ -1400,7 +1026,6 @@ export function ConversationPanel({
               />
             </div>
           </div>
-          <ConversationProjectFilter />
         </div>
       )}
 
@@ -1454,7 +1079,7 @@ export function ConversationPanel({
               setExpandedPinnedPreview((current) => !current)
             }
             activeConversationId={currentConversationId}
-            showDivider={!compact && organizeMode === "chronological"}
+            showDivider
             renderConversationCard={(conversation) =>
               renderConversationCard(conversation, { inPinnedSection: true })
             }
@@ -1467,51 +1092,7 @@ export function ConversationPanel({
             )
           : null}
 
-        {!showInitialSkeleton &&
-        !compact &&
-        organizeMode === "grouped" &&
-        displayConversationGroups &&
-        displayConversationGroups.length > 0 ? (
-          <ConversationGroupFolderList
-            groups={displayConversationGroups}
-            groupIds={conversationGroupIds}
-            groupFolderOrder={groupFolderOrder}
-            setGroupFolderOrder={setGroupFolderOrder}
-            collapsedGroupIds={collapsedGroupIds}
-            expandedGroupPreviewIds={expandedGroupPreviewIds}
-            discoveryConversationIds={groupDiscoveryConversationIds}
-            onToggleGroupCollapsed={toggleGroupCollapsed}
-            onToggleGroupPreviewExpanded={toggleGroupPreviewExpanded}
-            isCreatingConversationFlow={isCreatingConversationFlow}
-            activeConversationId={activeRootConversationId}
-            onLaunchFromGroup={launchFromGroup}
-            renderConversationCard={(conversation) => (
-              <ConversationSubConversationGroup
-                key={conversation.id}
-                conversation={conversation}
-                subConversations={
-                  groupedSubConversationsByParentId.get(conversation.id) ?? []
-                }
-                expandedIds={expandedSubConversationParentIds}
-                onToggle={toggleSubConversationParentExpanded}
-                renderParent={(parent) => renderConversationCard(parent)}
-                renderChild={(child) => (
-                  <div
-                    key={child.id}
-                    data-testid="sub-conversation-row"
-                    data-conversation-id={child.id}
-                  >
-                    {renderConversationCard(child)}
-                  </div>
-                )}
-              />
-            )}
-          />
-        ) : null}
-
-        {!showInitialSkeleton &&
-        !compact &&
-        organizeMode === "chronological" ? (
+        {!showInitialSkeleton && !compact ? (
           <div className="space-y-0.5">
             {nestedVisibleConversations.map((row) => (
               <ConversationSubConversationGroup

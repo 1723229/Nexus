@@ -1,13 +1,6 @@
 from __future__ import annotations
 
-from litellm.exceptions import (
-    APIConnectionError,
-    BadRequestError,
-    InternalServerError,
-    RateLimitError,
-    ServiceUnavailableError,
-    Timeout as LiteLLMTimeout,
-)
+from nexus.sdk.llm._litellm import submodule
 
 from .classifier import (
     is_content_policy_violation,
@@ -33,6 +26,8 @@ def map_provider_exception(exception: Exception) -> Exception:
 
     Returns original exception if no mapping applies.
     """
+    errors = submodule("exceptions")
+
     # Context window exceeded first (highest priority among normal retries)
     if is_context_window_exceeded(exception):
         return LLMContextWindowExceedError(str(exception))
@@ -46,15 +41,20 @@ def map_provider_exception(exception: Exception) -> Exception:
     if looks_like_auth_error(exception):
         return LLMAuthenticationError(str(exception))
 
-    if isinstance(exception, RateLimitError):
+    if isinstance(exception, errors.RateLimitError):
         return LLMRateLimitError(str(exception))
 
-    if isinstance(exception, LiteLLMTimeout):
+    if isinstance(exception, errors.Timeout):
         return LLMTimeoutError(str(exception))
 
     # Connectivity and service-side availability issues → service unavailable
     if isinstance(
-        exception, (APIConnectionError, ServiceUnavailableError, InternalServerError)
+        exception,
+        (
+            errors.APIConnectionError,
+            errors.ServiceUnavailableError,
+            errors.InternalServerError,
+        ),
     ):
         return LLMServiceUnavailableError(str(exception))
 
@@ -64,7 +64,7 @@ def map_provider_exception(exception: Exception) -> Exception:
         return LLMContentPolicyViolationError(str(exception))
 
     # Generic client-side 4xx errors
-    if isinstance(exception, BadRequestError):
+    if isinstance(exception, errors.BadRequestError):
         # Temporary SGLang fallback until the LiteLLM fix ships and is verified:
         # https://github.com/BerriAI/litellm/pull/48837 (issue #48836).
         # Remove this branch once our LiteLLM dependency includes that fix.

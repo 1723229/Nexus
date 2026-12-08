@@ -13,10 +13,10 @@ from urllib.parse import urlparse
 
 import httpx
 import websockets
-from litellm.types.utils import Delta, ModelResponseStream, StreamingChoices
 from websockets.exceptions import ConnectionClosed
 
 from nexus.sdk.agent.base import AgentBase
+from nexus.sdk.llm._litellm import submodule
 from nexus.sdk.conversation.base import BaseConversation, ConversationStateProtocol
 from nexus.sdk.utils.pydantic_secrets import client_context
 
@@ -115,12 +115,13 @@ def _token_delta_callback(
 
     def callback(event: Event) -> None:
         if isinstance(event, StreamingDeltaEvent):
-            delta = Delta(
+            chunks = submodule("types.utils")
+            delta = chunks.Delta(
                 content=event.content, reasoning_content=event.reasoning_content
             )
             on_token(
-                ModelResponseStream(
-                    id=event.id, choices=[StreamingChoices(index=0, delta=delta)]
+                chunks.ModelResponseStream(
+                    id=event.id, choices=[chunks.StreamingChoices(index=0, delta=delta)]
                 )
             )
 

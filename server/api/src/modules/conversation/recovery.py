@@ -12,27 +12,30 @@ import httpx
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...infrastructure.config.settings import settings
 from ..gateway.access import authorize
 from ..gateway.keys import session_key
 from ..model.personal import memory_enabled, user_dir
 from ..model.sealing import unseal
 from ..sandbox.driver import SandboxDriver, SandboxImageMissing
+from ..sandbox.events import record
 from ..sandbox.launch import LaunchSpec
-from ..sandbox.models import InstanceState, SandboxInstance, SandboxProfile
+from ..sandbox.models import EventKind, InstanceState, SandboxInstance, SandboxProfile
+from ..sandbox.quota import effective, limits
 from ..skill.materialize import DONE, version_dir
 from ..skill.models import SkillFile
-from .creation import Provisioning, capped, wait_alive
+from .creation import Provisioning, wait_alive
 from .engine_status import EngineStatusError, engine_info
 from .exceptions import (
     ConversationNotFoundError,
     SandboxDataMissingError,
     SandboxImageUnavailableError,
+    SandboxLimitReachedError,
     SandboxStartFailedError,
 )
 from .launch import keep_codex_plugins_off, launch_spec, session_dirs
 from .models import Conversation
-from .reservation import RESERVATION_LOCK, check_capacity
+from .reaper import EngineCheck, make_room
+from .reservation import RESERVATION_LOCK, has_room
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +93,7 @@ async def _restore_spec(db: AsyncSession, row: Conversation, instance: SandboxIn
     required = [dirs.conversations / UUID(row.id).hex, dirs.persistence, dirs.home, dirs.workspace]
     if not instance.image_digest or not all(path.is_dir() for path in required):
         raise SandboxDataMissingError()
+    ceilings = await limits(db, row.owner_id)
     if not keep_codex_plugins_off(dirs.home):
         logger.info("conversation %s keeps the codex home it was started with; its plugin sync is not turned off", row.id)
     spec = launch_spec(
@@ -100,9 +104,9 @@ async def _restore_spec(db: AsyncSession, row: Conversation, instance: SandboxIn
         key_generation=instance.key_generation,
         memory=memory_dir,
         skill_dirs=skill_dirs,
-        cpu_millicores=capped(cpu, settings.SANDBOX_HOST_MAX_CPU_MILLICORES, LaunchSpec.cpu_millicores),
-        memory_mib=capped(memory_mib, settings.SANDBOX_HOST_MAX_MEMORY_MIB, LaunchSpec.memory_mib),
-        pids_limit=pids,
+        cpu_millicores=effective(cpu, ceilings.cpu_millicores, LaunchSpec.cpu_millicores, host=config.host_cpu_millicores),
+        memory_mib=effective(memory_mib, ceilings.memory_mib, LaunchSpec.memory_mib, host=config.host_memory_mib),
+        pids_limit=effective(pids, ceilings.pids_limit, LaunchSpec.pids_limit),
         environment=environment,
     )
     if not all(Path(mount.source).is_dir() for mount in spec.mounts) or not all((d / DONE).is_file() for d in skill_dirs):
@@ -135,6 +139,14 @@ async def _restore(
         except Exception:
             logger.exception("Could not stop failed restore %s", instance.id)
             instance.state = InstanceState.STOPPING.value
+        record(
+            db,
+            EventKind.START_FAILED,
+            conversation_id=row.id,
+            instance_id=instance.id,
+            operation="restore",
+            reason=type(error).__name__,
+        )
         await db.commit()
         if isinstance(error, SandboxDataMissingError):
             raise
@@ -144,8 +156,12 @@ async def _restore(
 
     instance.endpoint = running.endpoint
     instance.container_id = running.container_id
+    instance.memory_mib = spec.memory_mib
+    instance.cpu_millicores = spec.cpu_millicores
+    instance.pids_limit = spec.pids_limit
     instance.started_at = instance.last_active_at = datetime.now(UTC)
     instance.state = InstanceState.RUNNING.value
+    record(db, EventKind.CREATED, conversation_id=row.id, instance_id=instance.id, operation="restore")
     await db.commit()
 
 
@@ -161,6 +177,7 @@ async def ensure_runtime(
     scoped: bool = False,
 ) -> None:
     deadline = time.monotonic() + config.alive_timeout_seconds
+    reclaim_attempted = False
     while time.monotonic() < deadline:
         row = await authorize(db, conversation_id, user_id, scoped=scoped, lock=True)
         if row is None:
@@ -198,16 +215,34 @@ async def ensure_runtime(
         if instance.state in (InstanceState.REMOVED.value, InstanceState.FAILED.value):
             if not instance.image_digest:
                 raise SandboxDataMissingError()
+            profile_id = instance.profile_id
+            image_digest = instance.image_digest
+            key_generation = instance.key_generation + 1
+            lease_generation = instance.lease_generation + 1
             await db.flush()
             await db.execute(select(func.pg_advisory_xact_lock(RESERVATION_LOCK)))
-            await check_capacity(db, row.owner_id, config.max_live, config.max_per_user)
+            if not await has_room(db, user_id, config.max_live, config.max_per_user):
+                # Another request may restore or delete this conversation while we reclaim a slot.
+                await db.commit()
+                if reclaim_attempted:
+                    raise SandboxLimitReachedError()
+                reclaim_attempted = True
+                await make_room(
+                    db,
+                    user_id=user_id,
+                    max_live=config.max_live,
+                    max_per_user=config.max_per_user,
+                    driver=driver,
+                    check=EngineCheck(client=client, master_key=config.master_key),
+                )
+                continue
             db.add(
                 SandboxInstance(
                     conversation_id=row.id,
-                    profile_id=instance.profile_id,
-                    image_digest=instance.image_digest,
-                    key_generation=instance.key_generation + 1,
-                    lease_generation=instance.lease_generation + 1,
+                    profile_id=profile_id,
+                    image_digest=image_digest,
+                    key_generation=key_generation,
+                    lease_generation=lease_generation,
                 )
             )
             # Publish the slot and release the global quota lock before talking to Docker.

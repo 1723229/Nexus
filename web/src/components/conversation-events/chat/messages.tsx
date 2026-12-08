@@ -9,13 +9,14 @@ import {
 import React from "react";
 import { useVirtualizer, type VirtualItem } from "@tanstack/react-virtual";
 import { useTranslation } from "react-i18next";
-import { DelayedActivity } from "#/components/features/chat/delayed-activity";
+import { ActivityIndicator } from "#/components/features/chat/delayed-activity";
 import { AgentEvent } from "#/types/agent-server/core";
 import type { OHEvent } from "#/stores/use-event-store";
 import { I18nKey } from "#/i18n/declaration";
 import { useAgentState } from "#/hooks/use-agent-state";
 import { AgentState } from "#/types/agent-state";
 import {
+  isFinishActionEvent,
   isObservationEvent,
   isPlanningFileEditorObservationEvent,
   isStreamingDeltaEvent,
@@ -64,6 +65,7 @@ interface MessagesProps {
   isLoadingOlder?: boolean;
   pendingMessages?: React.ReactNode;
   pendingSessionId?: string;
+  awaitingReply?: boolean;
   /** A shared, read-only view: nothing in it can act on the conversation. */
   readOnly?: boolean;
   canBranch?: boolean;
@@ -208,6 +210,7 @@ export const Messages: React.FC<MessagesProps> = React.memo(
     isLoadingOlder = false,
     pendingMessages,
     pendingSessionId,
+    awaitingReply = false,
     readOnly = false,
     canBranch = !readOnly,
     scrollParent,
@@ -414,7 +417,12 @@ export const Messages: React.FC<MessagesProps> = React.memo(
     const tail = messages.at(-1);
     const streamingTail = !!tail && isStreamingDeltaEvent(tail);
     const showWaitingLine =
-      isAgentRunning && visibleTailItem?.kind !== "group" && !streamingTail;
+      !confirmationPending &&
+      (awaitingReply ||
+        (isAgentRunning &&
+          visibleTailItem?.kind !== "group" &&
+          !streamingTail &&
+          (!tail || !isFinishActionEvent(tail))));
 
     const renderEventMessage = (
       event: OHEvent,
@@ -574,7 +582,10 @@ export const Messages: React.FC<MessagesProps> = React.memo(
             allEvents={allEvents}
             actionById={actionById}
             isLive={
-              isAgentRunning && isTail && (!onlyThinking || !streamingTail)
+              isAgentRunning &&
+              isTail &&
+              !awaitingReply &&
+              (!onlyThinking || !streamingTail)
             }
             awaitingConfirmation={confirmationPending && isTail}
             open={groupOpen}
@@ -1167,7 +1178,7 @@ export const Messages: React.FC<MessagesProps> = React.memo(
           )
         ) && pendingMessages}
         {showWaitingLine && (
-          <DelayedActivity
+          <ActivityIndicator
             key={tailItemKey}
             testId="live-thinking"
             label={t(I18nKey.REPLY$GENERATING)}
@@ -1292,6 +1303,7 @@ export const Messages: React.FC<MessagesProps> = React.memo(
   (prevProps, nextProps) =>
     prevProps.pendingMessages === nextProps.pendingMessages &&
     prevProps.pendingSessionId === nextProps.pendingSessionId &&
+    prevProps.awaitingReply === nextProps.awaitingReply &&
     prevProps.hasOlderEvents === nextProps.hasOlderEvents &&
     prevProps.onLoadOlder === nextProps.onLoadOlder &&
     prevProps.isLoadingOlder === nextProps.isLoadingOlder &&

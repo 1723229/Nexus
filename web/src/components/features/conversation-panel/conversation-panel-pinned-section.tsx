@@ -5,8 +5,7 @@ import { I18nKey } from "#/i18n/declaration";
 import type { AppConversation } from "#/api/conversation-service/agent-server-conversation-service.types";
 import { cn } from "#/utils/utils";
 import {
-  getGroupConversationPreview,
-  GROUP_CONVERSATIONS_PREVIEW_LIMIT,
+  getPinnedConversationPreview,
 } from "./conversation-panel-list-helpers";
 
 interface ConversationPanelPinnedSectionProps {
@@ -29,8 +28,7 @@ export function ConversationPanelPinnedSection({
   const { t } = useTranslation("nexus");
 
   const { visibleConversations, isPreviewTruncated, isShowingAll } =
-    getGroupConversationPreview(pinnedConversations, {
-      limit: GROUP_CONVERSATIONS_PREVIEW_LIMIT,
+    getPinnedConversationPreview(pinnedConversations, {
       expanded: isPreviewExpanded,
       activeConversationId,
     });

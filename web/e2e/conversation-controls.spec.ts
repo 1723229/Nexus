@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
-import { capturePlatformEvidence, test, expect, label, login } from "./fixtures";
+import {
+  capturePlatformEvidence,
+  test,
+  expect,
+  label,
+  login,
+} from "./fixtures";
 
 async function withConversation(
   page: Page,
@@ -46,15 +52,10 @@ async function withConversation(
 test("sidebar layouts, sort orders, metadata and age filters", async ({
   page,
 }) => {
-  await withConversation(page, async () => {
+  await withConversation(page, async (cid) => {
     const id = (name: string) => page.getByTestId(name);
     const menu = id("conversation-layouts-toggle");
-    for (const layout of [
-      "by-workspace",
-      "recent-activity",
-      "focused",
-      "minimal",
-    ]) {
+    for (const layout of ["recent-activity", "focused", "minimal"]) {
       await test.step(`choose ${layout} layout`, async () => {
         await menu.click();
         const option = id(`layout-preset-${layout}`);
@@ -67,8 +68,6 @@ test("sidebar layouts, sort orders, metadata and age filters", async ({
     await menu.click();
     await id("advanced-options-row").click();
     for (const option of [
-      "organize-chronological",
-      "organize-grouped",
       "sort-updated",
       "sort-created",
       "scope-relevant",
@@ -114,29 +113,17 @@ test("sidebar layouts, sort orders, metadata and age filters", async ({
     }
     await id("advanced-options-close").click();
     await expect(age).not.toBeVisible();
-  });
-});
-
-test("macros fill editable drafts without sending them", async ({ page }) => {
-  await withConversation(page, async (cid) => {
-    const input = page.getByTestId("chat-input");
-    const url = `/api/conversations/${cid}/events/count`;
-    const before = await (await page.request.get(url)).json();
-    for (const name of [
-      "increase-test-coverage-button",
-      "fix-readme-button",
-      "auto-merge-prs-button",
-      "clean-dependencies-button",
-    ]) {
-      await test.step(`preview macro ${name}`, async () => {
-        await input.fill("");
-        await page.getByTestId("chat-plus-button").click();
-        await page.getByTestId("macros-button").click();
-        await page.getByTestId(name).click();
-        await expect(input).toHaveText(/\S.{10,}/);
-      });
-    }
-    expect(await (await page.request.get(url)).json()).toBe(before);
+    await menu.click();
+    await id("delete-all-conversations").click();
+    await expect(id("confirm-button")).toBeVisible();
+    await capturePlatformEvidence(
+      page,
+      "conversation-bulk-delete-confirmation",
+      { confirmed: false },
+    );
+    await id("cancel-button").click();
+    await expect(id("confirm-button")).toBeHidden();
+    await expect(await page.request.get(`/api/conversations/${cid}`)).toBeOK();
   });
 });
 
@@ -278,8 +265,21 @@ test("workspace files can be refreshed, previewed, downloaded and opened in a se
 }) => {
   await withConversation(page, async (cid, note, headers) => {
     const id = (name: string) => page.getByTestId(name);
-    const html =
-      "<button onclick=\"this.textContent='Verified'\">Ready</button>";
+    const html = `<!doctype html>
+<meta charset="utf-8">
+<title>Release checklist</title>
+<style>
+  body { margin: 0; padding: 24px; background: #f4f7f6; color: #203331; font: 14px system-ui, sans-serif; }
+  main { border: 1px solid #d9e3df; border-radius: 14px; padding: 18px; background: white; }
+  h1 { margin: 0 0 12px; font-size: 23px; }
+  ul { padding-inline-start: 20px; line-height: 1.7; }
+  button { border: 0; border-radius: 8px; padding: 8px 14px; background: #216653; color: white; cursor: pointer; }
+</style>
+<main>
+  <h1>Release checklist</h1>
+  <ul><li>Review the scope</li><li>Verify the delivery</li><li>Record the sign-off</li></ul>
+  <button onclick="this.textContent='Verified'">Ready</button>
+</main>`;
     for (const [name, data, mimeType] of [
       ["preview.html", html, "text/html"],
       ["note.md", note, "text/markdown"],
@@ -312,6 +312,12 @@ test("workspace files can be refreshed, previewed, downloaded and opened in a se
       refresh.click(),
     ]);
     await expect(refresh).toBeEnabled();
+    await expect(id("files-tab-content")).toContainText(
+      label("FILES$NO_FILE_SELECTED"),
+    );
+    await capturePlatformEvidence(page, "workspace-no-file-selected", {
+      hasFiles: true,
+    });
     await tree.getByText("preview.html", { exact: true }).click();
     await id("file-content-viewer-iframe").evaluate(async (frame) => {
       const panel = frame.closest('[role="tabpanel"]');
@@ -372,6 +378,21 @@ test("workspace files can be refreshed, previewed, downloaded and opened in a se
     await modal.getByRole("button", { name: /默认|default|預設/i }).click();
     await modal.locator('button[type="submit"]').click();
     await expect(modal).not.toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/conversations/${cid}/panel`);
+    await expect(id("conversation-mobile-panel-top")).toBeVisible();
+    await expect(id("file-content-viewer-markdown")).toContainText(note);
+    await expect(id("files-tab-tree-resize-handle")).toBeHidden();
+    await expect(
+      id("files-tab-content-mode-toggle-option-plain"),
+    ).toBeInViewport();
+    await id("files-tab-content-mode-toggle-option-plain").click();
+    await expect(id("files-tab-content")).toContainText(note);
+    await id("files-tab-content-mode-toggle-option-rich").click();
+    await capturePlatformEvidence(page, "workspace-preview-mobile", {
+      selectedFileRestored: true,
+      sourceModeToggled: true,
+    });
   });
 });
 
@@ -466,6 +487,16 @@ test("the assistant creates two workspace artifacts and its visible reply can be
     await capturePlatformEvidence(page, "real-agent-output-and-copy", {
       files: ["summary.md", "preview.html"],
       clipboardVerified: true,
+    });
+    await reply
+      .getByTestId("reply-workspace-file")
+      .filter({ hasText: "summary.md" })
+      .click();
+    await expect(
+      page.getByTestId("file-content-viewer-markdown"),
+    ).toContainText(token);
+    await capturePlatformEvidence(page, "real-agent-artifact-opened", {
+      artifactOpenedFromReply: true,
     });
     for (const format of ["markdown", "html"]) {
       for (const [toolDetails, timestamps] of [

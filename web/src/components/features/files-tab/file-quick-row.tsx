@@ -1,9 +1,9 @@
-import { ListTree } from "lucide-react";
-import type { ReactNode } from "react";
+import { FileText, ListTree } from "lucide-react";
+import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import CloseIcon from "#/icons/u-close.svg?react";
 import { I18nKey } from "#/i18n/declaration";
-import { cn } from "#/utils/utils";
+import styles from "./files-workspace.module.css";
 
 interface FileQuickRowProps {
   /** Open file tabs only (paths the user or agent has opened). */
@@ -33,12 +33,28 @@ export function FileQuickRow({
   actions,
 }: FileQuickRowProps) {
   const { t } = useTranslation("nexus");
+  const tabsRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const tabs = tabsRef.current;
+    const active = tabs?.querySelector('[aria-selected="true"]')?.parentElement;
+    if (!tabs || !active) return undefined;
+    const revealActiveTab = () => {
+      const viewport = tabs.getBoundingClientRect();
+      const tab = active.getBoundingClientRect();
+      if (tab.left < viewport.left) tabs.scrollBy(tab.left - viewport.left, 0);
+      else if (tab.right > viewport.right)
+        tabs.scrollBy(tab.right - viewport.right, 0);
+    };
+    revealActiveTab();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(revealActiveTab);
+    observer.observe(tabs);
+    return () => observer.disconnect();
+  }, [openPaths, selectedPath]);
 
   return (
-    <div
-      className="flex h-8.5 shrink-0 items-stretch gap-1.5 overflow-y-hidden border-b border-border px-2"
-      data-testid="file-quick-row"
-    >
+    <div className={styles.strip} data-testid="file-quick-row">
       <button
         type="button"
         onClick={onToggleTree}
@@ -54,38 +70,23 @@ export function FileQuickRow({
             ? I18nKey.FILES$HIDE_FILE_TREE
             : I18nKey.FILES$SHOW_FILE_TREE,
         )}
-        className={cn(
-          "shrink-0 self-center inline-flex items-center justify-center w-6 h-6 rounded-md cursor-pointer",
-          "text-text-tertiary hover:bg-tertiary",
-          isTreeVisible && "bg-surface-raised",
-        )}
+        className={styles.tool}
       >
-        <ListTree className="w-3 h-3" aria-hidden strokeWidth={2} />
+        <ListTree size={15} aria-hidden strokeWidth={2} />
       </button>
 
       {openPaths.length > 0 ? (
         <div
+          ref={tabsRef}
           role="tablist"
           aria-label={t(I18nKey.COMMON$FILES)}
-          className="file-strip-scrollbar-hidden flex min-h-0 min-w-0 flex-1 flex-nowrap items-stretch overflow-x-auto overflow-y-hidden overscroll-y-none"
+          className="file-strip-scrollbar-hidden flex min-h-0 min-w-0 flex-1 flex-nowrap gap-1 overflow-x-auto overflow-y-hidden overscroll-y-none p-0.5"
         >
-          {openPaths.map((path, index) => {
+          {openPaths.map((path) => {
             const isSelected = selectedPath === path;
             const fileName = path.split("/").pop() || path;
             return (
-              <div
-                key={path}
-                className={cn(
-                  "group/file-tab relative flex shrink-0 items-stretch",
-                  // Vertical edges on every tab (left on the first, right on all).
-                  "border-r border-r-border",
-                  index === 0 && "border-l border-l-border",
-                  "border-b-2 -mb-px transition-colors",
-                  isSelected
-                    ? "border-b-contrast text-contrast"
-                    : "border-b-transparent text-muted hover:text-contrast hover:border-b-contrast/25",
-                )}
-              >
+              <div key={path} className={`${styles.tab} group/file-tab`}>
                 <button
                   type="button"
                   role="tab"
@@ -93,8 +94,9 @@ export function FileQuickRow({
                   onClick={() => onSelectFile(path)}
                   title={path}
                   data-testid={`file-quick-row-item-${path}`}
-                  className="flex min-w-0 max-w-40 items-center pl-2.5 pr-1 text-xs cursor-pointer text-inherit"
+                  className="flex min-h-7 min-w-0 max-w-40 cursor-pointer items-center gap-1.5 ps-2 pe-1 text-xs text-inherit"
                 >
+                  <FileText size={13} aria-hidden className="shrink-0" />
                   <span className="truncate">{fileName}</span>
                 </button>
                 <button
@@ -102,14 +104,7 @@ export function FileQuickRow({
                   data-testid={`file-quick-row-close-${path}`}
                   aria-label={t(I18nKey.FILES$CLOSE_TAB, { path })}
                   title={t(I18nKey.FILES$CLOSE_TAB, { path })}
-                  className={cn(
-                    "inline-flex items-center justify-center size-5 self-center mr-1 rounded-sm shrink-0 cursor-pointer",
-                    "text-inherit hover:bg-contrast/10",
-                    // Always visible on small / touch-first viewports; hover to
-                    // reveal on fine pointers (desktop).
-                    "opacity-100 transition-opacity",
-                    "md:opacity-0 md:group-hover/file-tab:opacity-100 md:group-focus-within/file-tab:opacity-100",
-                  )}
+                  className="me-1 inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm text-inherit hover:bg-contrast/10 md:opacity-0 md:group-hover/file-tab:opacity-100 md:group-focus-within/file-tab:opacity-100 [@media(pointer:coarse)]:opacity-100"
                   onClick={() => onCloseFile(path)}
                 >
                   <CloseIcon width={10} height={10} aria-hidden />

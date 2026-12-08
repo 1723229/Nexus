@@ -3,10 +3,10 @@
 import json
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
+from functools import cache
 from typing import Any
 
-from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler, HTTPHandler
-
+from nexus.sdk.llm._litellm import submodule
 from nexus.sdk.llm.exceptions import LLMBadRequestError
 
 
@@ -34,34 +34,41 @@ def _image_loss(expected: int, data: Any, body: Any) -> LLMBadRequestError | Non
     )
 
 
-class _ImageDeliveryHTTPHandler(HTTPHandler):
-    def __init__(self, expected: int, timeout: Any):
-        super().__init__(timeout=timeout)
-        self.expected = expected
-        self.rejection: LLMBadRequestError | None = None
+@cache
+def _guarding_handlers() -> tuple[type[Any], type[Any]]:
+    """The synchronous and asynchronous handlers that check delivery, built when litellm is first needed."""
+    handlers = submodule("llms.custom_httpx.http_handler")
 
-    def post(self, *args: Any, **kwargs: Any):
-        data = kwargs.get("data", args[1] if len(args) > 1 else None)
-        body = kwargs.get("json", args[2] if len(args) > 2 else None)
-        self.rejection = _image_loss(self.expected, data, body)
-        if self.rejection is not None:
-            raise self.rejection
-        return super().post(*args, **kwargs)
+    class _ImageDeliveryHTTPHandler(handlers.HTTPHandler):
+        def __init__(self, expected: int, timeout: Any):
+            super().__init__(timeout=timeout)
+            self.expected = expected
+            self.rejection: LLMBadRequestError | None = None
+
+        def post(self, *args: Any, **kwargs: Any):
+            data = kwargs.get("data", args[1] if len(args) > 1 else None)
+            body = kwargs.get("json", args[2] if len(args) > 2 else None)
+            self.rejection = _image_loss(self.expected, data, body)
+            if self.rejection is not None:
+                raise self.rejection
+            return super().post(*args, **kwargs)
 
 
-class _AsyncImageDeliveryHTTPHandler(AsyncHTTPHandler):
-    def __init__(self, expected: int, timeout: Any):
-        super().__init__(timeout=timeout)
-        self.expected = expected
-        self.rejection: LLMBadRequestError | None = None
+    class _AsyncImageDeliveryHTTPHandler(handlers.AsyncHTTPHandler):
+        def __init__(self, expected: int, timeout: Any):
+            super().__init__(timeout=timeout)
+            self.expected = expected
+            self.rejection: LLMBadRequestError | None = None
 
-    async def post(self, *args: Any, **kwargs: Any):
-        data = kwargs.get("data", args[1] if len(args) > 1 else None)
-        body = kwargs.get("json", args[2] if len(args) > 2 else None)
-        self.rejection = _image_loss(self.expected, data, body)
-        if self.rejection is not None:
-            raise self.rejection
-        return await super().post(*args, **kwargs)
+        async def post(self, *args: Any, **kwargs: Any):
+            data = kwargs.get("data", args[1] if len(args) > 1 else None)
+            body = kwargs.get("json", args[2] if len(args) > 2 else None)
+            self.rejection = _image_loss(self.expected, data, body)
+            if self.rejection is not None:
+                raise self.rejection
+            return await super().post(*args, **kwargs)
+
+    return _ImageDeliveryHTTPHandler, _AsyncImageDeliveryHTTPHandler
 
 
 @contextmanager
@@ -81,11 +88,8 @@ def image_delivery_client(
     if provider != "deepseek" or not count:
         yield {}
         return
-    client = (
-        _AsyncImageDeliveryHTTPHandler(count, timeout)
-        if asynchronous
-        else _ImageDeliveryHTTPHandler(count, timeout)
-    )
+    sync_handler, async_handler = _guarding_handlers()
+    client = (async_handler if asynchronous else sync_handler)(count, timeout)
     try:
         yield {"client": client}
     except Exception as error:

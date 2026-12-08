@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { FileText, FileWarning } from "lucide-react";
 
 import { I18nKey } from "#/i18n/declaration";
 import { useActiveConversation } from "#/hooks/query/use-active-conversation";
@@ -9,6 +10,7 @@ import {
   withWorkspaceCacheBuster,
 } from "#/stores/use-workspace-mutation-counter";
 import { MarkdownRenderer } from "#/components/features/markdown/markdown-renderer";
+import { ConversationTabEmptyState } from "#/components/features/conversation/conversation-tab-empty-state";
 import { isMarkdownFilePath } from "#/utils/is-markdown-file-path";
 import { COLOR_THEMES } from "#/themes/color-themes";
 import { cn } from "#/utils/utils";
@@ -49,13 +51,14 @@ function UnpreviewableFallback({ path }: { path: string }) {
   const documentLabel = OFFICE_DOCUMENT_LABELS[getExtension(path)];
   return (
     <div
-      className="flex h-full w-full items-center justify-center text-sm text-muted"
+      className="flex h-full w-full flex-col items-center justify-center gap-3 px-4 text-center text-sm text-muted"
       data-testid={
         documentLabel
           ? "file-content-viewer-unsupported-document"
           : "file-content-viewer-binary-fallback"
       }
     >
+      <FileWarning size={25} strokeWidth={1.5} aria-hidden />
       {documentLabel
         ? t(I18nKey.FILES$UNSUPPORTED_DOCUMENT, { type: documentLabel })
         : t(I18nKey.FILES$BINARY_FALLBACK)}
@@ -85,7 +88,10 @@ export function FileContentViewer({ path, viewMode }: FileContentViewerProps) {
 
   if (query.isLoading) {
     return (
-      <div className="flex h-full w-full items-center justify-center text-sm text-muted">
+      <div
+        role="status"
+        className="flex h-full w-full items-center justify-center text-sm text-muted"
+      >
         {t(I18nKey.FILES$LOADING_FILES)}
       </div>
     );
@@ -100,9 +106,11 @@ export function FileContentViewer({ path, viewMode }: FileContentViewerProps) {
     // we have one; fall back to the generic translated string otherwise.
     return (
       <div
-        className="flex h-full w-full items-center justify-center text-sm text-muted"
+        className="flex h-full w-full flex-col items-center justify-center gap-3 px-4 text-center text-sm wrap-anywhere text-muted"
+        role="alert"
         data-testid="file-content-viewer-error"
       >
+        <FileWarning size={25} strokeWidth={1.5} aria-hidden />
         {(query.error as Error | undefined)?.message ??
           t(I18nKey.FILES$LOAD_ERROR)}
       </div>
@@ -111,6 +119,16 @@ export function FileContentViewer({ path, viewMode }: FileContentViewerProps) {
 
   const { kind, text, staticUrl, mimeType } = query.data;
   const bustedStaticUrl = withWorkspaceCacheBuster(staticUrl, mutationCounter);
+
+  if (kind === "text" && text === "") {
+    return (
+      <ConversationTabEmptyState
+        icon={<FileText aria-hidden strokeWidth={1.45} />}
+      >
+        {t(I18nKey.FILES$EMPTY_FILE)}
+      </ConversationTabEmptyState>
+    );
+  }
 
   // ----- Plain mode: raw source bytes, syntax-highlighted when we can
   // recognize the grammar (falls through to a `<pre>` otherwise). This
@@ -187,18 +205,14 @@ export function FileContentViewer({ path, viewMode }: FileContentViewerProps) {
   }
 
   if (kind === "text" && isMarkdownFilePath(path)) {
-    // Match the right-pane chrome color so the rich-rendered markdown
-    // blends with the surrounding files tab instead of painting a stark
-    // white card. `--nx-scroll-fade-from` keeps wide-table edge fades on
-    // the same surface (otherwise they default to `--nx-color-base`).
     return (
       <div
         data-testid="file-content-viewer-markdown"
-        className="h-full w-full overflow-auto bg-surface text-foreground custom-scrollbar-always file-preview-markdown"
+        className="h-full w-full overflow-auto bg-canvas-base text-foreground custom-scrollbar"
       >
         <div
           className={cn(
-            "prose prose-sm max-w-none p-6",
+            "prose prose-sm mx-auto max-w-prose px-4 py-5 wrap-anywhere",
             "file-preview-prose",
             !isLightTheme && "prose-invert",
           )}

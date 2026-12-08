@@ -20,7 +20,7 @@ export function TreeNode({
   onSelectFile,
 }: TreeNodeProps) {
   const [isOpen, setIsOpen] = useState(false);
-  const indentPx = 8 + depth * 12;
+  const indentPx = 6 + depth * 10;
 
   if (node.isDirectory) {
     return (
@@ -29,10 +29,10 @@ export function TreeNode({
           type="button"
           onClick={() => setIsOpen((prev) => !prev)}
           aria-expanded={isOpen}
+          title={node.name}
           data-testid={`file-tree-dir-${node.path}`}
           className={cn(
-            "flex w-full items-center gap-1.5 py-1 pr-2 pl-(--file-tree-row-indent) text-left text-sm text-contrast",
-            "hover:bg-tertiary cursor-pointer",
+            "flex min-h-8 w-full cursor-pointer items-center gap-1.5 rounded-md py-1 ps-(--file-tree-row-indent) pe-2 text-start text-xs text-contrast hover:bg-interactive-hover",
           )}
           // per-row indentation computed from tree depth at runtime
           style={{ "--file-tree-row-indent": `${indentPx}px` } as CSSProperties}
@@ -74,12 +74,13 @@ export function TreeNode({
         type="button"
         onClick={() => onSelectFile(node.path)}
         data-testid={`file-tree-file-${node.path}`}
+        aria-current={isSelected || undefined}
+        title={node.path}
         className={cn(
-          "flex w-full items-center gap-1.5 py-1 pr-2 pl-(--file-tree-row-indent) text-left text-sm",
-          "hover:bg-tertiary cursor-pointer",
+          "flex min-h-8 w-full cursor-pointer items-center gap-1.5 rounded-md py-1 ps-(--file-tree-row-indent) pe-2 text-start text-xs hover:bg-interactive-hover",
           isSelected
-            ? "bg-interactive-hover text-contrast"
-            : "text-text-tertiary",
+            ? "bg-interactive-hover font-medium text-contrast"
+            : "text-text-secondary",
         )}
         // per-row indentation computed from tree depth at runtime
         style={

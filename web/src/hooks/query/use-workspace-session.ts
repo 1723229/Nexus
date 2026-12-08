@@ -44,7 +44,10 @@ export function useWorkspaceSession(): {
   error: Error | null;
 } {
   const { data: conversation } = useActiveConversation();
-  const runtimeIsReady = useRuntimeIsReady({ allowAgentError: true });
+  const agentRuntimeIsReady = useRuntimeIsReady({ allowAgentError: true });
+  const runtimeIsReady = conversation?.runtime_managed
+    ? conversation.sandbox_status === "RUNNING"
+    : agentRuntimeIsReady;
 
   const conversationId = conversation?.id;
   const conversationUrl = conversation?.conversation_url;
@@ -57,6 +60,7 @@ export function useWorkspaceSession(): {
       conversationId,
       conversationUrl,
       sessionApiKey,
+      conversation?.runtime_managed,
     ],
     queryFn: async () => {
       if (conversation?.runtime_managed) {

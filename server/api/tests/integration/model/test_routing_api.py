@@ -13,6 +13,28 @@ from src.modules.model.models import ModelProvider
 from src.modules.model.routing import choose, pin_available
 
 
+async def test_effective_route_exposes_only_the_active_models_reported_effort(superuser_auth_client, monkeypatch):
+    client = superuser_auth_client
+    reported = {
+        "current_effort": "medium",
+        "available_efforts": [
+            {"value": "none", "name": "None"},
+            {"value": "medium", "name": "Medium"},
+        ],
+    }
+    monkeypatch.setattr(probe, "probe", AsyncMock(return_value=reported))
+    _, route_id = await add_route(client, "global", "verified-model")
+    path = f"/api/model-routes/{route_id}"
+    assert (await client.post(path + "/probe", json={"expected_revision": 1})).status_code == 200
+    activate = {"expected_revision": 1, "expected_policy_revision": 1}
+    assert (await client.post(path + "/activate", json=activate)).status_code == 200
+    effective = await client.get("/api/model-routes/effective")
+    assert effective.json() == {"source": "global", "model": "verified-model", "effort": reported}
+    refused = await client.post("/api/conversations", json={"acp_effort": "high"})
+    assert refused.status_code == 422
+    assert refused.json()["code"] == "reasoning_effort_unavailable"
+
+
 async def add_route(client, scope, name, protocol="anthropic-messages"):
     provider = await client.post(
         "/api/model-providers",
@@ -62,7 +84,7 @@ async def test_access_is_scoped_and_old_activation_cannot_replace_newer_state(
     superuser_auth_client, test_superuser, db_session, monkeypatch
 ):
     client = superuser_auth_client
-    checked = AsyncMock()
+    checked = AsyncMock(return_value=None)
     monkeypatch.setattr(probe, "probe", checked)
     global_provider, global_route = await add_route(client, "global", "platform")
     own_provider, own_route = await add_route(client, "personal", "private")
@@ -100,7 +122,7 @@ async def test_access_is_scoped_and_old_activation_cannot_replace_newer_state(
 
 async def test_unverified_switch_preserves_active_route(superuser_auth_client, monkeypatch):
     client = superuser_auth_client
-    monkeypatch.setattr(probe, "probe", AsyncMock())
+    monkeypatch.setattr(probe, "probe", AsyncMock(return_value=None))
     _, original = await add_route(client, "global", "one")
     _, replacement = await add_route(client, "global", "two", "openai-responses")
     assert (await client.post(f"/api/model-routes/{original}/probe", json={"expected_revision": 1})).status_code == 200

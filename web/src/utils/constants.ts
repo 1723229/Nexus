@@ -21,11 +21,6 @@ export const SETTINGS_FORM = {
   LABEL_CLASSNAME: "text-2xs font-medium leading-4 tracking-metadata",
 };
 
-// Chat input constants
-export const CHAT_INPUT = {
-  HEIGHT_THRESHOLD: 100, // Height in pixels when suggestions should be hidden
-};
-
 // UI tolerance constants
 export const EPS = 1.5; // px tolerance for "near min" height comparisons
 

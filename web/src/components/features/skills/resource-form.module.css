@@ -1,0 +1,163 @@
+/* Resource editors follow OpenDesign's compact, grouped form layout. */
+.editor {
+  width: 100%;
+  max-width: 65rem;
+  min-width: 0;
+  margin-inline: auto;
+}
+
+.panel {
+  min-width: 0;
+  border: 1px solid var(--nx-border);
+  border-radius: 12px;
+  padding: clamp(12px, 1.8vw, 16px);
+  background: var(--nx-color-base);
+}
+
+.inset {
+  background: color-mix(
+    in srgb,
+    var(--nx-foreground) 2.5%,
+    var(--nx-color-base)
+  );
+}
+
+.fields
+  :is(
+    input:not(
+      [type="file"],
+      [type="checkbox"],
+      [type="radio"],
+      [role="combobox"]
+    ),
+    [data-slot="combo-box-input-group"],
+    textarea,
+    select
+  ) {
+  border-color: var(--nx-border);
+  background-color: var(--nx-color-base);
+}
+
+.fields
+  :is(
+    input:not(
+      [type="file"],
+      [type="checkbox"],
+      [type="radio"],
+      [role="combobox"]
+    ),
+    textarea,
+    select
+  ):focus,
+.fields [data-slot="combo-box-input-group"]:focus-within {
+  border-color: var(--nx-text-secondary);
+}
+
+.fields :is(input, textarea, select)[aria-invalid="true"] {
+  border-color: var(--nx-feedback-error, #c33);
+}
+
+.panel input[type="checkbox"],
+.check {
+  inline-size: 15px;
+  block-size: 15px;
+  flex-shrink: 0;
+  accent-color: var(--nx-foreground);
+}
+
+.disclosure {
+  min-width: 0;
+  border: 1px solid var(--nx-border);
+  border-radius: 10px;
+  background: var(--nx-color-base);
+}
+
+.disclosure > summary {
+  display: flex;
+  min-height: 42px;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+
+.disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.disclosure > summary:hover {
+  background: var(--nx-interactive-hover);
+}
+
+.disclosure > summary > svg:last-child {
+  margin-inline-start: auto;
+  flex: none;
+  color: var(--nx-text-secondary);
+}
+
+.disclosure[open] > summary {
+  border-bottom: 1px solid var(--nx-border);
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.disclosure[open] > summary > svg:last-child {
+  transform: rotate(180deg);
+}
+
+.footer {
+  position: sticky;
+  z-index: 2;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-top: 1px solid var(--nx-border);
+  padding: 10px 0;
+  background: var(--nx-color-base);
+}
+
+@media (max-width: 767px) {
+  .footer {
+    position: static;
+  }
+}
+
+.fileButton {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--nx-border);
+  border-radius: 8px;
+  padding: 6px 12px;
+  background: var(--nx-color-base);
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.filePicker {
+  position: relative;
+  width: fit-content;
+  cursor: pointer;
+}
+
+.filePicker:hover .fileButton {
+  background: var(--nx-interactive-hover);
+}
+
+.filePicker:focus-within .fileButton {
+  outline: 2px solid var(--nx-text-secondary);
+  outline-offset: 2px;
+}
+
+.filePicker:has(input:disabled) {
+  cursor: not-allowed;
+  opacity: 0.55;
+}

@@ -1,5 +1,6 @@
 import type { ResourcePin } from "#/stores/resource-choices";
 import { useConversationProjectFilter } from "#/stores/conversation-project-filter-store";
+import type { ACPEffortOption } from "@nexus/client";
 import { AgentServerClient } from "@nexus/client/clients";
 import { getAgentServerClientOptions } from "../agent-server-client-options";
 
@@ -18,6 +19,18 @@ const client = (timeout?: number) =>
 
 /** Starting a conversation starts its sandbox, which the call waits for. */
 class NexusConversationService {
+  static readEffort(id: string): Promise<{
+    current_effort: string | null;
+    available_efforts: ACPEffortOption[];
+  } | null> {
+    return client().get(`/api/conversations/${id}/effort`);
+  }
+
+  static findDraft(projectId: number | null): Promise<{ id: string | null }> {
+    const filter = projectId === null ? "" : `?project_id=${projectId}`;
+    return client().get(`/api/conversations/draft${filter}`);
+  }
+
   static saveFallbackTitle(
     id: string,
     title: string,
@@ -28,7 +41,7 @@ class NexusConversationService {
   }
 
   static resources(id: string): Promise<{
-    skills: { name: string; version_id: number }[];
+    skills: { name: string; skill_id: number; version_id: number; scope: "user" | "global" }[];
     mcp: { name: string; version_id: number | null }[];
     mcp_skipped: { name: string; reason: string }[];
   }> {
@@ -52,6 +65,7 @@ class NexusConversationService {
     sandboxProfileId?: number | null;
     skillSelections?: ResourcePin[];
     mcpSelections?: ResourcePin[];
+    acpEffort?: string;
   }): Promise<CreatedConversation> {
     const projectId =
       input.projectId === undefined
@@ -65,6 +79,7 @@ class NexusConversationService {
           : {}),
         ...(projectId !== null ? { project_id: projectId } : {}),
         ...(input.fallbackTitle ? { fallback_title: input.fallbackTitle } : {}),
+        ...(input.acpEffort ? { acp_effort: input.acpEffort } : {}),
         ...(input.skillSelections?.length
           ? { skill_selections: input.skillSelections }
           : {}),

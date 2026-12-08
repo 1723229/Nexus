@@ -1,20 +1,13 @@
 import { useEffect, useState } from "react";
 import { MatrixLoader } from "#/components/shared/MatrixLoader";
 
-/** Only mount while there is genuinely outstanding work. Fast replies skip this line. */
-export function DelayedActivity({
-  label,
-  testId,
-}: {
+interface ActivityProps {
   label: string;
   testId?: string;
-}) {
-  const [visible, setVisible] = useState(false);
-  useEffect(() => {
-    const timeout = window.setTimeout(() => setVisible(true), 800);
-    return () => window.clearTimeout(timeout);
-  }, []);
-  return visible ? (
+}
+
+export function ActivityIndicator({ label, testId }: ActivityProps) {
+  return (
     <div
       role="status"
       aria-busy="true"
@@ -24,5 +17,15 @@ export function DelayedActivity({
       <MatrixLoader size={15} />
       {label}
     </div>
-  ) : null;
+  );
+}
+
+/** Brief gaps between tool steps can use the existing activity row. */
+export function DelayedActivity(props: ActivityProps) {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const timeout = window.setTimeout(() => setVisible(true), 800);
+    return () => window.clearTimeout(timeout);
+  }, []);
+  return visible ? <ActivityIndicator {...props} /> : null;
 }

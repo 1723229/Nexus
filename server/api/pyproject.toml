@@ -111,6 +111,10 @@ module = "aiomcache"
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
+module = "asyncpg"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
 module = "croniter"
 ignore_missing_imports = true
 

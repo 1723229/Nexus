@@ -230,7 +230,7 @@ async def update_provider(provider_id: ResourceId, payload: ProviderUpdate, db: 
         await db.execute(
             update(ModelRoute)
             .where(ModelRoute.provider_id == row.id, ModelRoute.revoked.is_(False))
-            .values(revision=ModelRoute.revision + 1, tested_at=None)
+            .values(revision=ModelRoute.revision + 1, tested_at=None, tested_effort=None)
         )
     await db.commit()
     return show_provider(row)
@@ -264,12 +264,16 @@ async def provider_catalog(provider_id: ResourceId, db: AsyncSessionDep, princip
     return {"models": await sandbox_tests.catalog(db, protocol, cred)}
 
 
-@router.get("/model-routes/effective", response_model=EffectiveRead)
+@router.get("/model-routes/effective", response_model=EffectiveRead, response_model_exclude_unset=True)
 async def effective_route(db: AsyncSessionDep, principal: CurrentPrincipalDep):
     selected = await choose(db, principal.user_id)
     if selected is None:
         return {"source": "none", "model": None}
-    return {"source": "global" if selected.provider.owner_id is None else "personal", "model": selected.route.model}
+    return {
+        "source": "global" if selected.provider.owner_id is None else "personal",
+        "model": selected.route.model,
+        **({"effort": selected.route.tested_effort} if selected.route.tested_effort is not None else {}),
+    }
 
 
 @router.get("/model-routes", response_model=RouteList, response_model_exclude_unset=True)
@@ -317,6 +321,7 @@ async def update_route(route_id: ResourceId, payload: RouteUpdate, db: AsyncSess
     row.model = payload.model
     row.revision += 1
     row.tested_at = None
+    row.tested_effort = None
     await db.commit()
     return show_route(row, provider, None, None)
 
@@ -359,7 +364,7 @@ async def probe_route(route_id: ResourceId, payload: Probe, db: AsyncSessionDep,
     version = provider.credential_revision
     cred = credential(provider, row.model, settings.SECRET_KEY)
     await db.rollback()
-    await sandbox_tests.probe(db, adapter, cred)
+    effort = await sandbox_tests.probe(db, adapter, cred)
     await lock(db)
     row, provider = await route_for(db, route_id, principal.user_id, principal.is_superuser)
     check_revision(row.revision, payload.expected_revision)
@@ -372,6 +377,7 @@ async def probe_route(route_id: ResourceId, payload: Probe, db: AsyncSessionDep,
     row.tested_at = datetime.now(UTC)
     row.tested_provider_revision = version
     row.tested_executor = adapter.id
+    row.tested_effort = effort
     await db.commit()
     return show_route(row, provider, active, adapter.id)
 

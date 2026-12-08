@@ -16,10 +16,8 @@ import time
 import uuid
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from typing import Annotated, Any, ClassVar, Final, Literal
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Final, Literal
 
-from litellm import asystemone as litellm_asystemone, systemone as litellm_systemone
-from litellm.types.decisions import MAX_DECISION_QUESTIONS, DecisionsResponse
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -29,6 +27,7 @@ from pydantic import (
     model_validator,
 )
 
+from nexus.sdk.llm._litellm import litellm, submodule
 from nexus.sdk.llm.exceptions import (
     LLMBadRequestError,
     LLMError,
@@ -37,12 +36,16 @@ from nexus.sdk.llm.exceptions import (
     LLMServiceUnavailableError,
     LLMTimeoutError,
     map_provider_exception,
+    provider_retryable_errors,
 )
-from nexus.sdk.llm.llm import LLM_RETRY_EXCEPTIONS
 from nexus.sdk.llm.utils.metrics import Metrics, MetricsSnapshot
 from nexus.sdk.llm.utils.retry_mixin import RetryMixin, transient_error_condition
 from nexus.sdk.logger import get_logger
 from nexus.sdk.utils.pydantic_secrets import SecretField
+
+
+if TYPE_CHECKING:
+    from litellm.types.decisions import DecisionsResponse
 
 
 logger = get_logger(__name__)
@@ -67,14 +70,16 @@ _MAX_SCORE_LEVELS: Final[int] = 10
 # LiteLLM's ChoiceQuestion caps criteria at 255 but exports no constant for it.
 _LITELLM_MAX_CHOICE_OPTIONS: Final[int] = 255
 
-# SDK errors that a custom send() raises for failures worth retrying, on top
-# of the LiteLLM errors LLM already retries.
-_RETRY_EXCEPTIONS: Final[tuple[type[Exception], ...]] = (
-    *LLM_RETRY_EXCEPTIONS,
-    LLMRateLimitError,
-    LLMTimeoutError,
-    LLMServiceUnavailableError,
-)
+
+
+def _retry_exceptions() -> tuple[type[Exception], ...]:
+    """The errors a decision retries: those LLM retries, and the SDK errors a custom send() raises."""
+    return (
+        *provider_retryable_errors(),
+        LLMRateLimitError,
+        LLMTimeoutError,
+        LLMServiceUnavailableError,
+    )
 
 # Instructions and criteria may be plain text or JSON structure, which keeps
 # the question apart from the context and examples that guide it.
@@ -311,14 +316,14 @@ class DecisionModel(BaseModel, RetryMixin):
         provider. Raise ``LLMRateLimitError``, ``LLMTimeoutError`` or
         ``LLMServiceUnavailableError`` for failures worth retrying.
         """
-        response = litellm_systemone(**self._litellm_kwargs(state, questions))
+        response = litellm().systemone(**self._litellm_kwargs(state, questions))
         return _reply_from_litellm(response)
 
     async def asend(
         self, state: Any, questions: Mapping[str, Question]
     ) -> DecisionReply:
         """Async :meth:`send`, used by :meth:`adecide`."""
-        response = await litellm_asystemone(**self._litellm_kwargs(state, questions))
+        response = await litellm().asystemone(**self._litellm_kwargs(state, questions))
         return _reply_from_litellm(response)
 
     def _litellm_kwargs(
@@ -354,7 +359,7 @@ class DecisionModel(BaseModel, RetryMixin):
     def _retry_decorator(self) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
         return self.retry_decorator(
             num_retries=self.num_retries,
-            retry_exceptions=transient_error_condition(_RETRY_EXCEPTIONS),
+            retry_exceptions=transient_error_condition(_retry_exceptions()),
             retry_min_wait=self.retry_min_wait,
             retry_max_wait=self.retry_max_wait,
             retry_multiplier=self.retry_multiplier,
@@ -452,10 +457,11 @@ def _secret_value(secret: str | SecretStr | None) -> str | None:
 
 
 def _check_litellm_limits(questions: Mapping[str, Question]) -> None:
-    if len(questions) > MAX_DECISION_QUESTIONS:
+    limit = submodule("types.decisions").MAX_DECISION_QUESTIONS
+    if len(questions) > limit:
         raise LLMBadRequestError(
             f"{len(questions)} questions exceed LiteLLM's limit of "
-            f"{MAX_DECISION_QUESTIONS} per call; split them across calls "
+            f"{limit} per call; split them across calls "
             "with the same state"
         )
     for name, question in questions.items():
@@ -501,7 +507,7 @@ def _sdk_error(e: Exception) -> Exception:
     return map_provider_exception(e)
 
 
-def _reply_from_litellm(response: DecisionsResponse) -> DecisionReply:
+def _reply_from_litellm(response: "DecisionsResponse") -> DecisionReply:
     cost = response.hidden_params.get("response_cost")
     usage = response.usage
     return DecisionReply(

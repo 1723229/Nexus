@@ -11,6 +11,7 @@ import hashlib
 import json
 import socket
 import time
+from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -18,7 +19,7 @@ from typing import Any
 import docker
 from docker.errors import DockerException, ImageNotFound, NotFound
 
-from ...modules.sandbox.driver import SandboxImageMissing
+from ...modules.sandbox.driver import RunnerInfo, SandboxImageMissing
 from ...modules.sandbox.launch import LaunchSpec, RunningSandbox
 
 LABEL_CONVERSATION = "nexus.conversation"
@@ -33,6 +34,20 @@ STOP_GRACE_SECONDS = 30
 
 REMOVAL_WAIT_SECONDS = 15
 """The daemon removes a stopped container a moment after the stop returns."""
+
+HOST_INFO_TTL_SECONDS = 30
+MIB = 1024 * 1024
+
+
+def _available_memory(total_bytes: int) -> int | None:
+    try:
+        fields = dict(line.split(":", 1) for line in Path("/proc/meminfo").read_text().splitlines())
+        total = int(fields["MemTotal"].split()[0]) * 1024
+        available = int(fields["MemAvailable"].split()[0]) // 1024
+    except (OSError, ValueError, KeyError):
+        return None
+    # A Docker socket can belong to a different kernel, for example under Docker Desktop.
+    return available if abs(total - total_bytes) <= total_bytes // 20 else None
 
 
 def _free_loopback_port() -> int:
@@ -60,6 +75,9 @@ class DockerSandboxDriver:
         self._scan_lock = asyncio.Lock()
         self._scan_key: tuple | None = None
         self._scan_result: dict[str, dict] = {}
+        self._info_lock = asyncio.Lock()
+        self._inventory: RunnerInfo | None = None
+        self._inventory_expires = 0.0
 
     def _exposure(self, port: int) -> dict[str, Any]:
         """How the container is reached: on a shared network by name, or on a loopback port of this host."""
@@ -241,6 +259,38 @@ class DockerSandboxDriver:
     async def endpoint_of(self, conversation_id: str) -> str | None:
         return await asyncio.to_thread(self._endpoint_of, conversation_id)
 
+    async def share_stopped_history(self, conversation_id: str, root: Path, image: str) -> None:
+        """Make old owner-only events readable, without launching the conversation's engine."""
+
+        def share() -> None:
+            if self._find(conversation_id) is not None or root.is_symlink() or not root.is_dir():
+                raise RuntimeError("The stopped conversation's event directory is not available for repair.")
+            self._docker().containers.run(
+                image,
+                entrypoint=["python"],
+                command=["/usr/local/lib/nexus/share-event-history.py", "/session", conversation_id],
+                user="10001:10001",
+                mounts=[docker.types.Mount(target="/session", source=str(root), type="bind")],
+                network_mode="none",
+                read_only=True,
+                cap_drop=["ALL"],
+                security_opt=["no-new-privileges"],
+                mem_limit="128m",
+                pids_limit=32,
+                remove=True,
+            )
+
+        task = asyncio.create_task(asyncio.to_thread(share))
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            # The caller holds the restore lock until the helper has exited.
+            with suppress(DockerException, OSError, RuntimeError):
+                await task
+            raise
+        except (DockerException, OSError) as error:
+            raise RuntimeError("Saved history could not be shared.") from error
+
     def _conversations(self) -> list[str]:
         # The daemon includes labels in its snapshot. A later inspect can race with auto-removal.
         found = self._docker().api.containers(all=True, filters={"label": f"{LABEL_DEPLOYMENT}={self._deployment}"})
@@ -250,6 +300,22 @@ class DockerSandboxDriver:
     async def conversations(self) -> list[str]:
         """The conversations that have a container of this deployment on the daemon, running or not."""
         return await asyncio.to_thread(self._conversations)
+
+    def _host_info(self) -> RunnerInfo:
+        daemon = self._docker().api
+        stats = daemon.info()
+        total_bytes = int(stats["MemTotal"])
+        available_bytes = stats.get("MemAvailable")
+        available = int(available_bytes) // MIB if available_bytes is not None else _available_memory(total_bytes)
+        running = daemon.containers(filters={"label": [f"{LABEL_DEPLOYMENT}={self._deployment}", LABEL_CONVERSATION]})
+        return RunnerInfo(int(stats["NCPU"]) * 1000, total_bytes // MIB, available, len(running))
+
+    async def info(self) -> RunnerInfo:
+        async with self._info_lock:
+            if self._inventory is None or time.monotonic() >= self._inventory_expires:
+                self._inventory = await asyncio.to_thread(self._host_info)
+                self._inventory_expires = time.monotonic() + HOST_INFO_TTL_SECONDS
+            return self._inventory
 
 
 def clear_directory(directory: str, image: str) -> None:

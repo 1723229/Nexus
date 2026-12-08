@@ -18,7 +18,7 @@ export function ConversationWorkspaceDialog({
   const { t } = useTranslation("nexus");
   const projects = useRegistryProjects();
   const [value, setValue] = React.useState<number | null>(current ?? null);
-  const joined = projects.data?.filter((p) => p.my_role !== null);
+  const joined = projects.data;
   return (
     <ConfirmationModal
       text={t(I18nKey.PROJ$MOVE_CHAT)}

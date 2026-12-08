@@ -11,6 +11,12 @@ from pydantic import BaseModel, Field, field_validator
 from nexus.sdk.agent.acp_models import ACPEffortOption, ACPModelInfo
 from nexus.sdk.agent.base import AgentBase
 from nexus.sdk.conversation.conversation_stats import ConversationStats
+from nexus.sdk.conversation.event_page import (  # re-export: the SDK owns the page the API reads with
+    EventPage as EventPage,
+)
+from nexus.sdk.conversation.event_page import (
+    EventSortOrder as EventSortOrder,
+)
 from nexus.sdk.conversation.request import (  # re-export for backward compat
     ACPEnabledAgent as ACPEnabledAgent,
 )
@@ -107,13 +113,6 @@ class ConversationSortOrder(StrEnum):
     UPDATED_AT = "UPDATED_AT"
     CREATED_AT_DESC = "CREATED_AT_DESC"
     UPDATED_AT_DESC = "UPDATED_AT_DESC"
-
-
-class EventSortOrder(StrEnum):
-    """Enum for event sorting options."""
-
-    TIMESTAMP = "TIMESTAMP"
-    TIMESTAMP_DESC = "TIMESTAMP_DESC"
 
 
 class StoredConversation(ConversationConfig):
@@ -529,15 +528,6 @@ class Success(BaseModel):
 
 class FileUploadResult(Success):
     file_size: int = Field(description="Number of bytes written to the destination")
-
-
-class EventPage(NexusModel):
-    items: list[Event]
-    next_page_id: str | None = None
-    tail_seq: int | None = Field(
-        default=None,
-        description="Durable socket cursor for the unfiltered newest page (-1 for an empty log).",
-    )
 
 
 class AddModelRouterRouteRequest(BaseModel):

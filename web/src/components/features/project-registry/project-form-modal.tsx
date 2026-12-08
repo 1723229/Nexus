@@ -7,14 +7,14 @@ import { ModalBody } from "#/components/shared/modals/modal-body";
 import { ModalCloseButton } from "#/components/shared/modals/modal-close-button";
 import { BrandButton } from "#/components/features/settings/brand-button";
 import { SettingsInput } from "#/components/features/settings/settings-input";
-import { SettingsDropdownInput } from "#/components/features/settings/settings-dropdown-input";
+import formStyles from "#/components/features/skills/resource-form.module.css";
 import { displayErrorToast } from "#/utils/custom-toast-handlers";
 import { cn } from "#/utils/utils";
 import { formControlMultilineFieldClassName } from "#/utils/form-control-classes";
 import { modalTitleLgClassName } from "#/utils/modal-classes";
 import type {
   ProjectInfo,
-  ProjectVisibility,
+  ProjectPatch,
 } from "#/api/project-registry/project-registry.api";
 import { useProjectMutations } from "#/hooks/query/use-project-registry";
 
@@ -25,7 +25,7 @@ interface ProjectFormModalProps {
   onClose: () => void;
 }
 
-/** Creates a project, or changes the name, purpose and visibility of one. */
+/** Creates a project, or edits its name and purpose. */
 export function ProjectFormModal({
   project,
   onDone,
@@ -36,9 +36,6 @@ export function ProjectFormModal({
   const [name, setName] = React.useState(project?.name ?? "");
   const [description, setDescription] = React.useState(
     project?.description ?? "",
-  );
-  const [visibility, setVisibility] = React.useState<ProjectVisibility>(
-    project?.visibility ?? "private",
   );
   const [nameMissing, setNameMissing] = React.useState(false);
   const busy = create.isPending || update.isPending;
@@ -61,17 +58,15 @@ export function ProjectFormModal({
         {
           name: name.trim(),
           description: description.trim() || undefined,
-          visibility,
         },
         { onSuccess: (made) => onDone(made), onError: fail },
       );
       return;
     }
-    const patch: Record<string, string> = {};
+    const patch: ProjectPatch = {};
     if (name.trim() !== project.name) patch.name = name.trim();
     if (description.trim() !== (project.description ?? ""))
       patch.description = description.trim();
-    if (visibility !== project.visibility) patch.visibility = visibility;
     if (Object.keys(patch).length === 0) {
       onClose();
       return;
@@ -95,17 +90,26 @@ export function ProjectFormModal({
       <ModalBody
         testID="project-form"
         width="md"
-        className="relative dialog-viewport-height dialog-viewport-width items-stretch gap-0 overflow-y-auto border border-border custom-scrollbar"
+        className="relative dialog-viewport-height dialog-viewport-width items-stretch gap-0 overflow-y-auto border border-border bg-canvas-base custom-scrollbar"
       >
         <ModalCloseButton
           onClose={onClose}
           testId="project-form-close"
           disabled={busy}
         />
-        <h2 className={cn("mb-4 pr-6 wrap-anywhere", modalTitleLgClassName)}>
+        <h2
+          className={cn(
+            "mb-4 pr-6 wrap-anywhere",
+            modalTitleLgClassName,
+            "font-semibold",
+          )}
+        >
           {title}
         </h2>
-        <form onSubmit={submit} className="flex flex-col gap-4">
+        <form
+          onSubmit={submit}
+          className={`${formStyles.fields} flex flex-col gap-4`}
+        >
           <SettingsInput
             testId="project-name"
             label={t(I18nKey.PROJ$FIELD_NAME)}
@@ -125,20 +129,7 @@ export function ProjectFormModal({
               className={cn(formControlMultilineFieldClassName, "resize-y")}
             />
           </label>
-          <SettingsDropdownInput
-            testId="project-visibility"
-            name="visibility"
-            label={t(I18nKey.PROJ$FIELD_VISIBILITY)}
-            items={[
-              { key: "private", label: t(I18nKey.PROJ$VISIBILITY_PRIVATE) },
-              { key: "listed", label: t(I18nKey.PROJ$VISIBILITY_LISTED) },
-            ]}
-            selectedKey={visibility}
-            onSelectionChange={(key) =>
-              key && setVisibility(key as ProjectVisibility)
-            }
-          />
-          <div className="flex justify-end gap-3">
+          <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-3">
             <BrandButton
               type="button"
               variant="secondary"

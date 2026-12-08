@@ -21,8 +21,8 @@ async def accepted(db: AsyncSession, row: Any) -> Any:
     return row
 
 
-async def a_project(db: AsyncSession, owner: int, visibility: str = "private") -> int:
-    return int((await accepted(db, Project(name=f"p-{owner}-{visibility}", created_by=owner, visibility=visibility))).id)
+async def a_project(db: AsyncSession, owner: int) -> int:
+    return int((await accepted(db, Project(name=f"p-{owner}", created_by=owner))).id)
 
 
 async def a_conversation(db: AsyncSession, owner: int, project: int | None = None) -> None:
@@ -70,15 +70,6 @@ async def test_a_project_member_cannot_reach_another_owners_conversation(
 
 async def test_somebody_outside_the_project_gets_nothing(db_session: AsyncSession, test_user: dict, test_user_2: dict):
     project = await a_project(db_session, test_user["id"])
-    await a_conversation(db_session, test_user["id"], project)
-
-    assert await authorize(db_session, CONVERSATION, test_user_2["id"]) is None
-
-
-async def test_a_listed_project_does_not_open_its_conversations_to_everybody(
-    db_session: AsyncSession, test_user: dict, test_user_2: dict
-):
-    project = await a_project(db_session, test_user["id"], visibility="listed")
     await a_conversation(db_session, test_user["id"], project)
 
     assert await authorize(db_session, CONVERSATION, test_user_2["id"]) is None

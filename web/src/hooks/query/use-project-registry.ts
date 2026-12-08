@@ -1,8 +1,12 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import ProjectRegistryService, {
   type ProjectInput,
   type ProjectPatch,
-  type ProjectRole,
 } from "#/api/project-registry/project-registry.api";
 
 export const PROJECT_REGISTRY_QUERY_KEY = ["project-registry"] as const;
@@ -31,12 +35,15 @@ export function useProjectMembers(id: number, enabled: boolean) {
   });
 }
 
-/** Only a maintainer may read these. */
-export function useProjectRequests(id: number, enabled: boolean) {
-  return useQuery({
-    queryKey: [...PROJECT_REGISTRY_QUERY_KEY, "requests", id],
-    queryFn: () => ProjectRegistryService.requests(id),
-    enabled,
+export function useProjectCandidates(id: number, search: string) {
+  return useInfiniteQuery({
+    queryKey: [...PROJECT_REGISTRY_QUERY_KEY, "candidates", id, search],
+    queryFn: ({ pageParam }) =>
+      ProjectRegistryService.candidates(id, pageParam, search),
+    initialPageParam: 1,
+    getNextPageParam: (last, _pages, page) =>
+      last.has_more ? page + 1 : undefined,
+    meta: { disableToast: true },
   });
 }
 
@@ -74,46 +81,26 @@ export function useProjectMutations() {
     mutationFn: (id: number) => ProjectRegistryService.remove(id),
     onSuccess: refresh,
   });
-  // The page reports these two errors itself, so the global handler must not toast them again.
-  const addMember = useMutation({
-    mutationFn: (args: { id: number; username: string; role: ProjectRole }) =>
-      ProjectRegistryService.addMember(args.id, args.username, args.role),
-    onSuccess: refresh,
-    meta: { disableToast: true },
-  });
-  const setRole = useMutation({
-    mutationFn: (args: { id: number; userId: number; role: ProjectRole }) =>
-      ProjectRegistryService.setRole(args.id, args.userId, args.role),
-    onSuccess: refresh,
-    meta: { disableToast: true },
-  });
-  const removeMember = useMutation({
-    mutationFn: (args: { id: number; userId: number }) =>
-      ProjectRegistryService.removeMember(args.id, args.userId),
-    onSuccess: refresh,
-  });
-  const askToJoin = useMutation({
-    mutationFn: (args: { id: number; message: string }) =>
-      ProjectRegistryService.askToJoin(args.id, args.message),
-    onSuccess: refresh,
-  });
-  const decide = useMutation({
+  const replaceMembers = useMutation({
     mutationFn: (args: {
       id: number;
-      requestId: number;
-      status: "approved" | "rejected";
-    }) => ProjectRegistryService.decide(args.id, args.requestId, args.status),
-    onSuccess: refresh,
+      userIds: number[];
+      expectedUserIds: number[];
+    }) =>
+      ProjectRegistryService.replaceMembers(
+        args.id,
+        args.userIds,
+        args.expectedUserIds,
+      ),
+    onSuccess: (members, { id }) => {
+      queryClient.setQueryData(
+        [...PROJECT_REGISTRY_QUERY_KEY, "members", id],
+        members,
+      );
+      void refresh();
+    },
+    meta: { disableToast: true },
   });
 
-  return {
-    create,
-    update,
-    remove,
-    addMember,
-    setRole,
-    removeMember,
-    askToJoin,
-    decide,
-  };
+  return { create, update, remove, replaceMembers };
 }

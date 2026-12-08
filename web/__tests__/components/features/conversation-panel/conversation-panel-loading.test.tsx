@@ -698,34 +698,6 @@ describe("ConversationPanel list loading", () => {
       expect(screen.getAllByText("Conversation 2")).toHaveLength(1);
     });
 
-    it("renders pinned conversations only in the pinned section in grouped mode", async () => {
-      useConversationPanelPreferencesStore.setState({
-        organizeMode: "grouped",
-      });
-      vi.spyOn(
-        AgentServerConversationService,
-        "searchConversations",
-      ).mockResolvedValue({
-        items: mockConversations.map((conversation) =>
-          conversation.id === "2"
-            ? { ...conversation, tags: { pinned: "true" } }
-            : conversation,
-        ),
-        next_page_id: null,
-      });
-
-      renderConversationPanel();
-
-      const pinnedSection = await screen.findByTestId(
-        "conversation-panel-pinned-section",
-      );
-      expect(
-        within(pinnedSection).getAllByTestId("conversation-card"),
-      ).toHaveLength(1);
-      expect(await screen.findAllByTestId("conversation-card")).toHaveLength(3);
-      expect(screen.getAllByText("Conversation 2")).toHaveLength(1);
-    });
-
     it("hides the pinned section after the last pin is removed", async () => {
       const items = mockConversations.map((conversation) =>
         conversation.id === "2"

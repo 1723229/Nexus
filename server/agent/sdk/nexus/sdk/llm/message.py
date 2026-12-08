@@ -1,13 +1,12 @@
 import json
 from abc import abstractmethod
 from collections.abc import Iterable, Sequence
-from typing import Annotated, Any, ClassVar, Literal
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal
 
-from litellm import ChatCompletionMessageToolCall, ResponseFunctionToolCall
-from litellm.types.responses.main import OutputFunctionToolCall
-from litellm.types.utils import Message as LiteLLMMessage
+from openai.types.responses import ResponseFunctionToolCall
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from nexus.sdk.llm._litellm import submodule
 from nexus.sdk.llm._message_normalization import (
     ChatMessageMetadata,
     FunctionOutput,
@@ -21,6 +20,11 @@ from nexus.sdk.utils import DEFAULT_TEXT_CONTENT_LIMIT, maybe_truncate
 from nexus.sdk.utils.deprecation import handle_deprecated_model_fields
 from nexus.sdk.utils.masking import PreserveDataUrls
 
+
+if TYPE_CHECKING:
+    from litellm import ChatCompletionMessageToolCall
+    from litellm.types.responses.main import OutputFunctionToolCall
+    from litellm.types.utils import Message as LiteLLMMessage
 
 logger = get_logger(__name__)
 
@@ -45,7 +49,7 @@ class MessageToolCall(BaseModel):
 
     @classmethod
     def from_chat_tool_call(
-        cls, tool_call: ChatCompletionMessageToolCall
+        cls, tool_call: "ChatCompletionMessageToolCall"
     ) -> "MessageToolCall":
         """Create a MessageToolCall from a Chat Completions tool call."""
         if not tool_call.type == "function":
@@ -67,7 +71,7 @@ class MessageToolCall(BaseModel):
 
     @classmethod
     def from_responses_function_call(
-        cls, item: ResponseFunctionToolCall | OutputFunctionToolCall
+        cls, item: "ResponseFunctionToolCall | OutputFunctionToolCall"
     ) -> "MessageToolCall":
         """Create a MessageToolCall from a typed OpenAI Responses function_call item.
 
@@ -489,7 +493,7 @@ class Message(BaseModel):
         return maybe_truncate(text, DEFAULT_TEXT_CONTENT_LIMIT)
 
     @classmethod
-    def from_llm_chat_message(cls, message: LiteLLMMessage) -> "Message":
+    def from_llm_chat_message(cls, message: "LiteLLMMessage") -> "Message":
         """Convert a LiteLLMMessage (Chat Completions) to our Message class.
 
         Provider-agnostic mapping for reasoning:
@@ -563,7 +567,13 @@ class Message(BaseModel):
                     part = normalize_text_part(raw_part)
                     if part is not None and part.text:
                         assistant_text_parts.append(part.text)
-            elif isinstance(item, (OutputFunctionToolCall, ResponseFunctionToolCall)):
+            elif isinstance(
+                item,
+                (
+                    submodule("types.responses.main").OutputFunctionToolCall,
+                    ResponseFunctionToolCall,
+                ),
+            ):
                 tc = MessageToolCall.from_responses_function_call(item)
                 tool_calls.append(tc)
             elif isinstance(item, FunctionOutput):

@@ -6,14 +6,26 @@ with LiteLLM types.
 """
 
 import warnings
-from typing import ClassVar
+from collections.abc import Mapping
+from functools import cache
+from typing import TYPE_CHECKING, Any, ClassVar
 
-from litellm import ResponsesAPIResponse
-from litellm.types.utils import ModelResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, TypeAdapter, field_validator
 
+from nexus.sdk.llm._litellm import submodule
 from nexus.sdk.llm.message import Message
 from nexus.sdk.llm.utils.metrics import MetricsSnapshot
+
+
+# Pydantic builds the field before LiteLLM is needed. Mappings are validated
+# against the original provider types when a response is actually deserialized.
+if TYPE_CHECKING:
+    from litellm import ResponsesAPIResponse
+    from litellm.types.utils import ModelResponse
+
+    RawResponse = ModelResponse | ResponsesAPIResponse
+else:
+    RawResponse = Any
 
 
 # Suppress Pydantic serializer warnings from litellm
@@ -23,6 +35,13 @@ warnings.filterwarnings("ignore", message="Pydantic serializer warnings")
 
 
 __all__ = ["LLMResponse"]
+
+
+@cache
+def _raw_response_adapter() -> TypeAdapter[RawResponse]:
+    chat = submodule("types.utils").ModelResponse
+    responses = submodule("types.llms.openai").ResponsesAPIResponse
+    return TypeAdapter(responses | chat)
 
 
 class LLMResponse(BaseModel):
@@ -41,9 +60,16 @@ class LLMResponse(BaseModel):
 
     message: Message
     metrics: MetricsSnapshot
-    raw_response: ModelResponse | ResponsesAPIResponse
+    raw_response: RawResponse
 
     model_config: ClassVar[ConfigDict] = ConfigDict(arbitrary_types_allowed=True)
+
+    @field_validator("raw_response", mode="before")
+    @classmethod
+    def _restore_raw_response(cls, value: Any) -> Any:
+        if isinstance(value, Mapping):
+            return _raw_response_adapter().validate_python(value)
+        return value
 
     @property
     def continues_turn(self) -> bool:

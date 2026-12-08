@@ -1,15 +1,19 @@
 import styles from "./skill-library.module.css";
+import formStyles from "#/components/features/skills/resource-form.module.css";
 import React from "react";
 import { TrySkillButton } from "./try-skill-button";
-import {
-  resourceButton,
-  resourceField,
-} from "#/components/features/skills/resource-controls";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { HttpError } from "@nexus/client";
 import { useTranslation } from "react-i18next";
 import { I18nKey } from "#/i18n/declaration";
-import { Info, X } from "lucide-react";
+import {
+  ChevronDown,
+  CopyPlus,
+  Download,
+  GitBranch,
+  Info,
+  X,
+} from "lucide-react";
 import {
   SkillBackButton,
   SkillPageHeading,
@@ -19,6 +23,7 @@ import {
 } from "./skill-document";
 import { ConfirmationModal } from "#/components/shared/modals/confirmation-modal";
 import { BrandButton } from "#/components/features/settings/brand-button";
+import { SettingsInput } from "#/components/features/settings/settings-input";
 import { displayErrorToast } from "#/utils/custom-toast-handlers";
 
 import SkillService, {
@@ -210,62 +215,89 @@ export function SkillDetail({
             />
           )}
         </section>
-        <h3 className="mb-2 text-sm font-semibold">
-          {t(I18nKey.SKILLREG$VERSIONS)}
-        </h3>
-        <ul className="flex flex-col gap-2">
-          {(versions ?? []).map((version) => (
-            <li
-              key={version.id}
-              data-testid={`skill-version-${version.version}`}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2 text-sm"
-            >
-              <span>
-                {t(I18nKey.SKILLREG$VERSION, { version: version.version })}
-                {" · "}
-                <span data-testid={`skill-version-status-${version.version}`}>
-                  {t(STATUS_TEXT[version.status])}
-                </span>
-                {version.note ? ` · ${version.note}` : ""}
-              </span>
-              <span className="flex gap-2">
-                <BrandButton
-                  type="button"
-                  variant={
-                    version.version === versionNumber ? "tertiary" : "secondary"
-                  }
-                  testId={`skill-view-${version.version}`}
-                  onClick={() => {
-                    setViewing(version.version);
-                    previewRef.current?.focus();
-                  }}
-                >
-                  {t(I18nKey.SKILLREG$VIEW)}
-                </BrandButton>
-                {canChange && version.status === "archived" ? (
+        <section
+          className={formStyles.panel}
+          aria-labelledby="skill-versions-heading"
+        >
+          <h2
+            id="skill-versions-heading"
+            className="mb-3 flex items-center gap-2 text-sm font-semibold"
+          >
+            <GitBranch size={15} aria-hidden />
+            {t(I18nKey.SKILLREG$VERSIONS)}
+          </h2>
+          <ul className={styles.fileList}>
+            {(versions ?? []).map((version) => (
+              <li
+                key={version.id}
+                data-testid={`skill-version-${version.version}`}
+                className={`${styles.fileRow} flex-wrap justify-between`}
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <strong>
+                      {t(I18nKey.SKILLREG$VERSION, {
+                        version: version.version,
+                      })}
+                    </strong>
+                    <span
+                      data-testid={`skill-version-status-${version.version}`}
+                      className={
+                        version.status === "published"
+                          ? "rounded-full bg-feedback-success/10 px-2 py-0.5 text-xs text-feedback-success"
+                          : "rounded-full bg-surface-raised px-2 py-0.5 text-xs text-muted"
+                      }
+                    >
+                      {t(STATUS_TEXT[version.status])}
+                    </span>
+                  </div>
+                  {version.note && (
+                    <p className="mt-1 wrap-anywhere text-xs text-muted">
+                      {version.note}
+                    </p>
+                  )}
+                </div>
+                <span className="flex flex-wrap gap-2">
                   <BrandButton
                     type="button"
-                    variant="secondary"
-                    testId={`skill-rollback-${version.version}`}
-                    isDisabled={busy}
-                    onClick={() =>
-                      rollback.mutate(
-                        { id: skill.id, version: version.version },
-                        { onError: fail },
-                      )
+                    variant={
+                      version.version === versionNumber
+                        ? "tertiary"
+                        : "secondary"
                     }
+                    testId={`skill-view-${version.version}`}
+                    onClick={() => {
+                      setViewing(version.version);
+                      previewRef.current?.focus();
+                    }}
                   >
-                    {t(I18nKey.SKILLREG$ROLLBACK)}
+                    {t(I18nKey.SKILLREG$VIEW)}
                   </BrandButton>
-                ) : null}
-              </span>
-            </li>
-          ))}
-        </ul>
+                  {canChange && version.status === "archived" ? (
+                    <BrandButton
+                      type="button"
+                      variant="secondary"
+                      testId={`skill-rollback-${version.version}`}
+                      isDisabled={busy}
+                      onClick={() =>
+                        rollback.mutate(
+                          { id: skill.id, version: version.version },
+                          { onError: fail },
+                        )
+                      }
+                    >
+                      {t(I18nKey.SKILLREG$ROLLBACK)}
+                    </BrandButton>
+                  ) : null}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
 
         {shown.data && (
-          <section className="mt-3 space-y-2 rounded-lg border border-border p-3 text-xs">
-            <div className="flex flex-wrap gap-2">
+          <section className={`${formStyles.panel} mt-3 grid gap-3`}>
+            <div className="flex flex-wrap gap-2 text-xs text-muted">
               <span>{shown.data.source}</span>
               {shown.data.category && <span>{shown.data.category}</span>}
               {shown.data.triggers?.map((trigger) => (
@@ -285,13 +317,24 @@ export function SkillDetail({
               )}
             </div>
             {shown.data.files.length > 0 && (
-              <ul className="border-t border-border pt-2 font-mono">
+              <ul className={styles.fileList}>
                 {shown.data.files.map((file) => (
-                  <li key={file.path} className="flex justify-between gap-2">
-                    <SkillFileLink file={file} version={shown.data}>
-                      {file.path}
-                    </SkillFileLink>
-                    <span>{file.size} B</span>
+                  <li key={file.path} className={styles.fileRow}>
+                    <div className="min-w-0 flex-1 [&_a]:flex [&_a]:items-center [&_a]:gap-2 [&_a:hover]:underline">
+                      <SkillFileLink file={file} version={shown.data}>
+                        <Download
+                          size={14}
+                          aria-hidden
+                          className="shrink-0 text-muted"
+                        />
+                        <code className="min-w-0 wrap-anywhere">
+                          {file.path}
+                        </code>
+                      </SkillFileLink>
+                    </div>
+                    <span className="shrink-0 text-xs text-muted">
+                      {file.size} B
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -299,28 +342,31 @@ export function SkillDetail({
           </section>
         )}
         {selectedVersion && (
-          <div className="my-4 rounded-lg border border-border p-3 text-sm [&_summary]:cursor-pointer">
-            <details>
-              <summary>{t(I18nKey.RESOURCE$CREATE_PERSONAL_COPY)}</summary>
-              <label className="my-2 grid max-w-sm gap-1">
-                {t(I18nKey.RESOURCE$COPY_NAME)}
-                <input
-                  className={resourceField}
-                  value={copyName}
-                  onChange={(e) => setCopyName(e.target.value)}
-                />
-              </label>
-              <button
+          <details className={`${formStyles.disclosure} my-4`}>
+            <summary>
+              <CopyPlus size={15} aria-hidden />
+              {t(I18nKey.RESOURCE$CREATE_PERSONAL_COPY)}
+              <ChevronDown size={15} aria-hidden />
+            </summary>
+            <div className="flex flex-wrap items-end gap-3 p-3">
+              <SettingsInput
+                type="text"
+                label={t(I18nKey.RESOURCE$COPY_NAME)}
+                className="max-w-xs"
+                value={copyName}
+                onChange={setCopyName}
+              />
+              <BrandButton
                 type="button"
-                data-testid="skill-fork"
-                className={resourceButton}
-                disabled={!/^[\w-]{1,100}$/.test(copyName) || fork.isPending}
+                testId="skill-fork"
+                variant="secondary"
+                isDisabled={!/^[\w-]{1,100}$/.test(copyName) || fork.isPending}
                 onClick={() => fork.mutate()}
               >
                 {t(I18nKey.RESOURCE$SAVE_COPY_AS_DRAFT)}
-              </button>
-            </details>
-          </div>
+              </BrandButton>
+            </div>
+          </details>
         )}
         {personal && global && (
           <button

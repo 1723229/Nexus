@@ -1,5 +1,5 @@
 import { useLayoutEffect } from "react";
-import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   act,
   cleanup,
@@ -12,7 +12,6 @@ import {
 import { MemoryRouter, Route, Routes } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderWithProviders, useParamsMock } from "test-utils";
-import { SUGGESTIONS } from "#/utils/suggestions";
 import { ChatInterface } from "#/components/features/chat/chat-interface";
 import {
   useConversationId,
@@ -139,113 +138,6 @@ beforeEach(() => {
     isLoading: false,
     hasMore: false,
     loadOlder: vi.fn().mockResolvedValue(undefined),
-  });
-});
-
-describe("ChatInterface - Chat Suggestions", () => {
-  // Create a new QueryClient for each test
-  let queryClient: QueryClient;
-
-  beforeEach(() => {
-    queryClient = new QueryClient({
-      defaultOptions: {
-        queries: {
-          retry: false,
-        },
-      },
-    });
-
-    useOptimisticUserMessageStore.getState().clearPendingMessages();
-
-    useErrorMessageStore.setState({
-      errorMessage: null,
-    });
-    (
-      useUnifiedUploadFiles as unknown as ReturnType<typeof vi.fn>
-    ).mockReturnValue({
-      mutateAsync: vi
-        .fn()
-        .mockResolvedValue({ skipped_files: [], uploaded_files: [] }),
-      isLoading: false,
-    });
-  });
-
-  test("should hide chat suggestions when there is a user message", () => {
-    const mockUserEvent: MessageEvent = {
-      id: "msg-1",
-      timestamp: "2025-07-01T00:00:00Z",
-      source: "user",
-      llm_message: {
-        role: "user",
-        content: [{ type: "text", text: "Hello" }],
-      },
-      activated_skills: [],
-      extended_content: [],
-    };
-
-    useEventStore.setState({
-      events: [mockUserEvent],
-      eventIds: new Set(["msg-1"]),
-      uiEvents: [mockUserEvent],
-    });
-
-    renderWithQueryClient(<ChatInterface />, queryClient);
-
-    // Check if ChatSuggestions is not rendered with user events
-    expect(screen.queryByTestId("chat-suggestions")).not.toBeInTheDocument();
-  });
-
-  test("should hide chat suggestions when there is an optimistic user message", () => {
-    useOptimisticUserMessageStore.getState().enqueuePendingMessage({
-      conversationId: "test-conversation-id",
-      text: "Optimistic message",
-    });
-
-    renderWithQueryClient(<ChatInterface />, queryClient);
-
-    // Check if ChatSuggestions is not rendered with optimistic user message
-    expect(screen.queryByTestId("chat-suggestions")).not.toBeInTheDocument();
-  });
-});
-
-describe("ChatInterface - Empty state", () => {
-  it("shows suggestions in an empty conversation until the first message is queued", () => {
-    renderChatInterfaceWithRouter();
-    expect(screen.getByTestId("chat-suggestions")).toBeInTheDocument();
-    act(() => {
-      useOptimisticUserMessageStore.getState().enqueuePendingMessage({
-        conversationId: "test-conversation-id",
-        text: "First message",
-      });
-    });
-    expect(screen.queryByTestId("chat-suggestions")).not.toBeInTheDocument();
-    act(() => useOptimisticUserMessageStore.getState().clearPendingMessages());
-  });
-
-  it("should render the default suggestions", () => {
-    renderChatInterfaceWithRouter();
-
-    const suggestions = screen.getByTestId("chat-suggestions");
-    const repoSuggestions = Object.keys(SUGGESTIONS.repo);
-
-    // check that there are at most 4 suggestions displayed
-    const displayedSuggestions = within(suggestions).getAllByRole("button");
-    expect(displayedSuggestions.length).toBeLessThanOrEqual(4);
-
-    // Check that each displayed suggestion is one of the repo suggestions
-    displayedSuggestions.forEach((suggestion) => {
-      expect(repoSuggestions).toContain(suggestion.textContent);
-    });
-  });
-
-  it("hides the empty-state suggestions in an automation thread", () => {
-    renderWithProviders(
-      <MemoryRouter>
-        <ChatInterface showEmptyStateSuggestions={false} />
-      </MemoryRouter>,
-    );
-
-    expect(screen.queryByTestId("chat-suggestions")).not.toBeInTheDocument();
   });
 });
 
@@ -663,10 +555,6 @@ describe("ChatInterface - Scroll-up loads older events", () => {
     ) as HTMLElement | null;
     expect(scrollContainer).not.toBeNull();
 
-    // ChatSuggestions should NOT take over the chat area when agent
-    // actions are present in the loaded window.
-    expect(screen.queryByTestId("chat-suggestions")).not.toBeInTheDocument();
-
     // The Messages list should be rendered (the bug was that it was
     // gated on `conversationUserEventsExist` and stayed hidden here,
     // leaving a blank chat with nothing to scroll).
@@ -793,7 +681,9 @@ describe("ChatInterface - Pending message queue", () => {
     const pendingMessage = await screen.findByTestId("user-message");
     expect(pendingMessage).toHaveTextContent("hello world");
     expect(pendingMessage).toHaveAttribute("data-pending-status", "sending");
-    expect(screen.getByTestId("chat-message-sending")).toBeInTheDocument();
+    expect(screen.getByTestId("live-thinking")).toHaveTextContent(
+      I18nKey.REPLY$GENERATING,
+    );
     expect(screen.queryByTestId("chat-message-retry")).not.toBeInTheDocument();
 
     resolveSend?.({ queued: false });
@@ -1134,7 +1024,6 @@ describe("ChatInterface - initial attachment recovery", () => {
   it("captures the submitted draft before an attachment upload yields to a newer edit", async () => {
     localStorage.clear();
     sessionStorage.clear();
-    useConversationStore.getState().resetConversationState();
     useConversationStore.getState().clearMessageToSend();
     useConversationStore.getState().clearAllFiles();
     useErrorMessageStore.getState().removeErrorMessage();
@@ -1405,20 +1294,14 @@ describe("ChatInterface - session connection handoff", () => {
       { tab: "originating", hasSession: true },
       { tab: "another", hasSession: false },
     ])(
-      "keeps suggestions hidden while saved history replays in the $tab tab",
+      "renders saved history replayed in the $tab tab",
       async ({ hasSession }) => {
         const socket = await renderFailedHistory(1, hasSession);
 
         act(() => socket.open());
-        expect
-          .soft(screen.queryByTestId("chat-suggestions"))
-          .not.toBeInTheDocument();
         act(() =>
           socket.receive({ type: "sync", from_seq: -1, through_seq: 0 }),
         );
-        expect
-          .soft(screen.queryByTestId("chat-suggestions"))
-          .not.toBeInTheDocument();
         act(() =>
           socket.receive({ type: "durable", seq: 0, event: savedMessage }),
         );
@@ -1426,23 +1309,16 @@ describe("ChatInterface - session connection handoff", () => {
         expect(
           await screen.findByText("Saved conversation history"),
         ).toBeVisible();
-        expect(
-          screen.queryByTestId("chat-suggestions"),
-        ).not.toBeInTheDocument();
       },
     );
 
-    it("shows a truly empty fallback after sync and waits for replay again on reconnect", async () => {
+    it("replays newly saved history after reconnecting an empty conversation", async () => {
       const socket = await renderFailedHistory(0);
 
       act(() => socket.open());
-      expect
-        .soft(screen.queryByTestId("chat-suggestions"))
-        .not.toBeInTheDocument();
       act(() =>
         socket.receive({ type: "sync", from_seq: -1, through_seq: null }),
       );
-      expect(screen.getByTestId("chat-suggestions")).toBeInTheDocument();
 
       // The conversation can gain history while disconnected. A previous empty
       // sync must not let a new transport OPEN bypass this connection's replay.
@@ -1452,15 +1328,9 @@ describe("ChatInterface - session connection handoff", () => {
       });
       const reconnected = HistoryWebSocket.instances[1];
       act(() => reconnected.open());
-      expect
-        .soft(screen.queryByTestId("chat-suggestions"))
-        .not.toBeInTheDocument();
       act(() =>
         reconnected.receive({ type: "sync", from_seq: -1, through_seq: 0 }),
       );
-      expect
-        .soft(screen.queryByTestId("chat-suggestions"))
-        .not.toBeInTheDocument();
       act(() =>
         reconnected.receive({ type: "durable", seq: 0, event: savedMessage }),
       );
@@ -1468,11 +1338,10 @@ describe("ChatInterface - session connection handoff", () => {
       expect(
         await screen.findByText("Saved conversation history"),
       ).toBeVisible();
-      expect(screen.queryByTestId("chat-suggestions")).not.toBeInTheDocument();
     });
   });
 
-  it("does not flash empty-chat suggestions while reconnecting saved session history", () => {
+  it("keeps session activity visible while reconnecting saved history", () => {
     const { backend } = getActiveBackend();
     const key = sessionActivityKey(backend.id, "test-conversation-id");
     const activity = useSessionActivityStore.getState();
@@ -1499,11 +1368,10 @@ describe("ChatInterface - session connection handoff", () => {
         <ChatInterface />
       </MemoryRouter>,
     );
-    expect(screen.queryByTestId("chat-suggestions")).not.toBeInTheDocument();
     expect(screen.getByTestId("event-group-toggle")).toBeVisible();
   });
 
-  it("shows empty-chat suggestions once a started session is connected with no history", () => {
+  it("keeps session activity visible in a connected conversation without history", () => {
     const { backend } = getActiveBackend();
     const key = sessionActivityKey(backend.id, "test-conversation-id");
     const activity = useSessionActivityStore.getState();
@@ -1530,33 +1398,7 @@ describe("ChatInterface - session connection handoff", () => {
         <ChatInterface />
       </MemoryRouter>,
     );
-    expect(screen.getByTestId("chat-suggestions")).toBeInTheDocument();
     expect(screen.getByTestId("event-group-toggle")).toBeVisible();
-  });
-
-  it("keeps empty-chat suggestions hidden while a started session is still pending", () => {
-    const { backend } = getActiveBackend();
-    const key = sessionActivityKey(backend.id, "test-conversation-id");
-    const activity = useSessionActivityStore.getState();
-    activity.begin(key, "initialize");
-    vi.spyOn(conversationWebSocket, "useConversationWebSocket").mockReturnValue(
-      {
-        connectionState: "OPEN",
-        mainConnectionState: "OPEN",
-        recoveryState: "idle",
-        isLoadingHistory: false,
-        isHistoryReady: true,
-        hasConnectedOnce: true,
-        sendMessage: vi.fn(),
-        reconnect: vi.fn(),
-      },
-    );
-    renderWithProviders(
-      <MemoryRouter>
-        <ChatInterface />
-      </MemoryRouter>,
-    );
-    expect(screen.queryByTestId("chat-suggestions")).not.toBeInTheDocument();
   });
 
   it.each(["initialize", "resume"] as const)(
@@ -1699,7 +1541,11 @@ describe("ChatInterface - session connection handoff", () => {
           text: "Another message",
         });
       });
-      expect(screen.getByTestId("chat-message-sending")).toBeVisible();
+      expect(screen.getByText("Another message")).toBeVisible();
+      expect(
+        useSessionActivityStore.getState().entries[key].at(-1)?.phase,
+      ).toBe("complete");
+      expect(screen.getByTestId("live-thinking")).toBeVisible();
     },
   );
 });

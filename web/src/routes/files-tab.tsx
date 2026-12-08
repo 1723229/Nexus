@@ -7,7 +7,10 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import AgentServerConversationService from "#/api/conversation-service/agent-server-conversation-service.api";
+import { invalidateConversationQueries } from "#/hooks/mutation/conversation-mutation-utils";
+import { getApiErrorMessage } from "#/utils/api-error-message";
 
 import { NoFileSelectedMessage } from "#/components/features/files-tab/no-file-selected-message";
 import { I18nKey } from "#/i18n/declaration";
@@ -45,6 +48,7 @@ import RefreshIcon from "#/icons/u-refresh.svg?react";
 import LinkExternalIcon from "#/icons/link-external.svg?react";
 import DownloadIcon from "#/icons/u-download.svg?react";
 import { useActiveConversation } from "#/hooks/query/use-active-conversation";
+import styles from "#/components/features/files-tab/files-workspace.module.css";
 
 /**
  * Workspace file browser. Diff/Commits live in the sibling Commits
@@ -149,6 +153,23 @@ function FilesTab() {
 
   const queryClient = useQueryClient();
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const sandboxStatus = activeConversation?.sandbox_status;
+  const workspaceStopped =
+    activeConversation?.runtime_managed &&
+    (sandboxStatus === "PAUSED" || sandboxStatus === "STARTING");
+  const openWorkspace = useMutation({
+    mutationFn: (id: string) =>
+      AgentServerConversationService.ensureRuntime(id),
+    onSuccess: (_, id) => {
+      invalidateConversationQueries(queryClient, id);
+      bumpWorkspaceMutationCounter();
+      void queryClient.invalidateQueries({ queryKey: ["workspace-files", id] });
+    },
+    meta: { disableToast: true },
+  });
+  const starting =
+    sandboxStatus === "STARTING" ||
+    (openWorkspace.isPending && openWorkspace.variables === conversationId);
   const refreshFiles = async () => {
     setIsRefreshing(true);
     // Bumping the counter re-keys every `workspace-file-content` query, so
@@ -172,21 +193,61 @@ function FilesTab() {
         aria-label={t(I18nKey.FILES$REFRESH)}
         title={t(I18nKey.FILES$REFRESH)}
         data-testid="files-tab-refresh"
-        className="flex items-center justify-center w-6.5 py-1 rounded-file-action hover:enabled:bg-interactive-hover cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+        className={styles.tool}
       >
         <RefreshIcon
           width={12.75}
           height={15}
-          color="var(--nx-contrast)"
+          color="currentColor"
           className={isRefreshing ? "animate-spin" : ""}
         />
       </button>
     </>
   );
 
+  if (workspaceStopped) {
+    return (
+      <main
+        className={`${styles.workspace} h-full w-full`}
+        data-testid="files-tab"
+      >
+        <WorkspacePath path={workspacePath} />
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-4 text-sm text-muted">
+          <p role="status">
+            {t(
+              starting
+                ? I18nKey.CHAT_INTERFACE$RESUMING_SANDBOX
+                : I18nKey.CHAT_INTERFACE$STOPPED,
+            )}
+          </p>
+          {conversationId && activeConversation?.can_write !== false && (
+            <button
+              type="button"
+              className="rounded-md border border-border px-3 py-2 text-foreground disabled:opacity-60"
+              data-testid="files-start-runtime"
+              disabled={starting}
+              onClick={() => openWorkspace.mutate(conversationId)}
+            >
+              {t(I18nKey.COMMON$START_RUNTIME)}
+            </button>
+          )}
+          {openWorkspace.error &&
+            openWorkspace.variables === conversationId && (
+              <p role="alert" className="text-danger">
+                {getApiErrorMessage(
+                  openWorkspace.error,
+                  t(I18nKey.CONVERSATION$OPEN_FAILED),
+                )}
+              </p>
+            )}
+        </div>
+      </main>
+    );
+  }
+
   return (
     <main
-      className="h-full w-full flex flex-col items-stretch"
+      className={`${styles.workspace} h-full w-full`}
       data-testid="files-tab"
     >
       <WorkspacePath path={workspacePath} />
@@ -204,7 +265,10 @@ function FilesTab() {
         </p>
       )}
       {filesQuery.isLoading ? (
-        <div className="flex flex-1 items-center justify-center text-sm text-muted">
+        <div
+          role="status"
+          className="flex flex-1 items-center justify-center text-sm text-muted"
+        >
           {t(I18nKey.FILES$LOADING_FILES)}
         </div>
       ) : (
@@ -218,11 +282,14 @@ function FilesTab() {
             onToggleTree={toggleTreeVisible}
             actions={quickRowActions}
           />
-          <div ref={treeLayoutRef} className="flex h-full min-h-0 flex-1">
+          <div
+            ref={treeLayoutRef}
+            className={`${styles.body} flex min-h-0 flex-1`}
+          >
             {isTreeVisible && (
               <>
                 <aside
-                  className="w-(--files-tab-tree-width) shrink-0 border-r border-border overflow-y-auto custom-scrollbar-always"
+                  className={`${styles.tree} w-(--files-tab-tree-width) shrink-0 overflow-y-auto border-e border-border custom-scrollbar`}
                   data-testid="files-tab-tree"
                   style={
                     {
@@ -244,12 +311,12 @@ function FilesTab() {
               </>
             )}
             <section
-              className="flex h-full min-h-0 min-w-0 flex-1 flex-col"
+              className="flex min-h-0 min-w-0 flex-1 flex-col"
               data-testid="files-tab-content"
             >
               {selectedPath ? (
                 <>
-                  <div className="flex items-center gap-3 px-3 py-1.5 border-b border-border">
+                  <div className={styles.toolbar}>
                     <SegmentedToggle<ViewMode>
                       ariaLabel={t(I18nKey.FILES$RICH)}
                       testId="files-tab-content-mode-toggle"
@@ -259,6 +326,7 @@ function FilesTab() {
                         { value: "plain", label: t(I18nKey.FILES$PLAIN) },
                       ]}
                       onChange={setFilesTabContentViewMode}
+                      className={styles.mode}
                     />
                     <div className="ml-auto flex items-center gap-1">
                       {downloadableFile ? (
@@ -269,7 +337,7 @@ function FilesTab() {
                           aria-label={t(I18nKey.FILES$DOWNLOAD)}
                           title={t(I18nKey.FILES$DOWNLOAD)}
                           data-testid="files-tab-download"
-                          className="flex items-center justify-center w-6.5 py-1 rounded-file-action hover:enabled:bg-interactive-hover cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed text-contrast"
+                          className={styles.tool}
                         >
                           <DownloadIcon width={14} height={14} />
                         </button>
@@ -282,20 +350,24 @@ function FilesTab() {
                           aria-label={t(I18nKey.FILES$OPEN_IN_NEW_WINDOW)}
                           title={t(I18nKey.FILES$OPEN_IN_NEW_WINDOW)}
                           data-testid="files-tab-open-in-new-window"
-                          className="flex items-center justify-center w-6.5 py-1 rounded-file-action hover:bg-interactive-hover cursor-pointer text-contrast"
+                          className={styles.tool}
                         >
                           <LinkExternalIcon width={14} height={14} />
                         </a>
                       ) : null}
                     </div>
                   </div>
-                  <FileContentViewer
-                    path={selectedPath}
-                    viewMode={contentViewMode}
-                  />
+                  <div className={styles.preview}>
+                    <FileContentViewer
+                      path={selectedPath}
+                      viewMode={contentViewMode}
+                    />
+                  </div>
                 </>
               ) : (
-                <NoFileSelectedMessage />
+                <div className={`${styles.preview} mt-2`}>
+                  <NoFileSelectedMessage />
+                </div>
               )}
             </section>
           </div>

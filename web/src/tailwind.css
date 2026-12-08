@@ -949,11 +949,6 @@ code .token {
   --text-sm: 0.9375rem;
 }
 
-/* Match wide-table fades to the Files rich-preview surface. */
-@utility file-preview-markdown {
-  --nx-scroll-fade-from: var(--nx-surface);
-}
-
 /* Keep the Files prose palette together, including dark prose-invert mode. */
 @utility file-preview-prose {
   --tw-prose-body: var(--nx-foreground);
@@ -1172,10 +1167,6 @@ code .token {
 /* Menu geometry keeps its existing pixel, rem and viewport units. */
 @utility tools-menu-offset {
   left: -16px;
-}
-
-@utility tools-submenu-offset {
-  top: -4px;
 }
 
 @utility tools-git-submenu-offset {

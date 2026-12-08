@@ -22,7 +22,13 @@ from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
 from acp.exceptions import RequestError as ACPRequestError
-from acp.schema import NewSessionResponse, PromptResponse
+from acp.schema import (
+    AgentMessageChunk,
+    NewSessionResponse,
+    PromptResponse,
+    SessionUpdateNotice,
+    TextContentBlock,
+)
 from pydantic import SecretStr
 
 import nexus.sdk.agent.acp_agent as acp_agent_module
@@ -79,6 +85,7 @@ from nexus.sdk.credential import CredentialSyncError, ResolvedCredential
 from nexus.sdk.event import (
     ACPToolCallEvent,
     ActionEvent,
+    ConversationStateUpdateEvent,
     MessageEvent,
     SystemPromptEvent,
 )
@@ -330,6 +337,9 @@ def test_npx_cache_warm_failure_continues_with_normal_startup(tmp_path, caplog):
 
     assert "continuing with normal startup" in caplog.text
     conn.initialize.assert_awaited_once()
+    capabilities = conn.initialize.call_args.kwargs.get("client_capabilities")
+    assert capabilities is not None
+    assert capabilities.session.notices is not None
 
 
 # ---------------------------------------------------------------------------
@@ -1210,6 +1220,34 @@ class TestACPErrorDetail:
 
 
 class TestNexusACPClient:
+    @pytest.mark.asyncio
+    async def test_session_notice_is_logged_without_streaming_it_as_a_reply(self, caplog):
+        client = _NexusACPBridge()
+        tokens: list[str] = []
+        client.on_token = tokens.append
+        client.mask = lambda text: text.replace("test-alias", "[redacted]")
+
+        await client.session_update(
+            "s1",
+            SessionUpdateNotice(
+                session_update="notice",
+                severity="warning",
+                title="Model metadata for `test-alias` not found.",
+            ),
+        )
+        await client.session_update(
+            "s1",
+            AgentMessageChunk(
+                session_update="agent_message_chunk",
+                content=TextContentBlock(type="text", text="Warning: invoice overdue."),
+            ),
+        )
+
+        assert "Model metadata for `[redacted]` not found." in caplog.text
+        assert "test-alias" not in caplog.text
+        assert tokens == ["Warning: invoice overdue."]
+        assert client.accumulated_text == tokens
+
     def test_reset_clears_state(self):
         client = _NexusACPBridge()
         client.accumulated_text.append("hello")
@@ -6458,12 +6496,14 @@ class TestEstimateCostFromTokens:
         }
         mock_litellm = MagicMock()
         mock_litellm.model_cost = mock_cost_map
-        with patch.dict("sys.modules", {"litellm": mock_litellm}):
+        with patch("nexus.sdk.agent.acp_agent.litellm", return_value=mock_litellm):
             cost = _estimate_cost_from_tokens("gemini-3-flash-preview", 1000, 500)
             assert cost == pytest.approx(1000 * 5e-07 + 500 * 3e-06)
 
     def test_import_failure_returns_zero(self):
-        with patch.dict("sys.modules", {"litellm": None}):
+        with patch(
+            "nexus.sdk.agent.acp_agent.litellm", side_effect=ImportError("litellm")
+        ):
             assert (
                 _estimate_cost_from_tokens("gemini-3-flash-preview", 1000, 500) == 0.0
             )
@@ -6710,6 +6750,39 @@ class TestACPSessionIdPersistence:
         assert kwargs["cwd"] == str(tmp_path)
         conn.new_session.assert_not_awaited()
         assert agent._session_id == "stored-sess"
+
+    @pytest.mark.parametrize(
+        ("started_a_turn", "explicit_session", "recreate"),
+        [(False, False, True), (True, False, False), (False, True, False)],
+    )
+    def test_missing_claude_session_is_recreated_only_before_its_first_turn(
+        self, tmp_path, started_a_turn, explicit_session, recreate
+    ):
+        agent = ACPAgent(
+            acp_command=["claude-agent-acp"],
+            acp_resume_session_id="prewarmed" if explicit_session else None,
+        )
+        state = _make_state(tmp_path)
+        state.agent_state = {"acp_session_id": "prewarmed"}
+        if started_a_turn:
+            state.events.append(
+                ConversationStateUpdateEvent(
+                    key="execution_status", value=ConversationExecutionStatus.RUNNING
+                )
+            )
+        conn = self._make_conn(
+            load_exc=ACPRequestError(
+                -32002, "Resource not found", {"sessionId": "prewarmed"}
+            ),
+        )
+
+        if not recreate:
+            with pytest.raises(ACPRequestError, match="No new session was started"):
+                self._patched_start_acp_server(agent, state, conn=conn)
+            conn.new_session.assert_not_awaited()
+        else:
+            self._patched_start_acp_server(agent, state, conn=conn)
+            assert agent._session_id == "sess-new"
 
     def test_cancel_drain_restart_preserves_session_id_for_resume(self, tmp_path):
         """A cancelled-prompt drain timeout restarts the subprocess, but should
@@ -7910,6 +7983,20 @@ class TestACPSecretRegistryEnvInjection:
             registry_secrets={"ANTHROPIC_API_KEY": "sk-from-registry"},
         )
         assert env.get("ANTHROPIC_API_KEY") == "sk-from-registry"
+
+    def test_resume_gives_claude_code_the_saved_model_before_capability_discovery(self, tmp_path):
+        state = _make_state(tmp_path)
+        state.agent_state = {
+            "acp_session_id": "saved-session",
+            "acp_session_cwd": str(state.workspace.working_dir),
+        }
+        agent = ACPAgent(
+            acp_command=["claude-agent-acp"],
+            acp_model="gateway-reasoning-model",
+            acp_effort="low",
+        )
+        env = self._run_start_capturing_env(agent, tmp_path, state=state)
+        assert env.get("ANTHROPIC_MODEL") == "gateway-reasoning-model"
 
     @pytest.mark.parametrize(
         ("command", "configured", "expected"),

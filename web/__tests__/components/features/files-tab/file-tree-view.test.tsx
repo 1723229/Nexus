@@ -96,12 +96,12 @@ describe("FileTreeView", () => {
       await user.click(screen.getByTestId(`file-tree-dir-${path}`));
     }
     const rows = [
-      [screen.getByTestId("file-tree-dir-src"), 8],
-      [screen.getByTestId("file-tree-dir-src/nested"), 20],
-      [screen.getByTestId("file-tree-dir-src/nested/deep"), 32],
-      [screen.getByTestId("file-tree-file-README.md"), 24],
-      [screen.getByTestId("file-tree-file-src/main.ts"), 36],
-      [screen.getByTestId("file-tree-file-src/nested/deep/example.ts"), 60],
+      [screen.getByTestId("file-tree-dir-src"), 6],
+      [screen.getByTestId("file-tree-dir-src/nested"), 16],
+      [screen.getByTestId("file-tree-dir-src/nested/deep"), 26],
+      [screen.getByTestId("file-tree-file-README.md"), 22],
+      [screen.getByTestId("file-tree-file-src/main.ts"), 32],
+      [screen.getByTestId("file-tree-file-src/nested/deep/example.ts"), 52],
     ] as const;
     const compiler = await compile(
       await readFile(resolve("src/tailwind.css"), "utf8"),
@@ -119,9 +119,10 @@ describe("FileTreeView", () => {
         )
         .map(([, , body]) => body)
         .join("\n");
-      const padding = /(?:^|\n)\s*padding-left:\s*var\((--[\w-]+)\);/.exec(
-        declarations,
-      );
+      const padding =
+        /(?:^|\n)\s*padding-inline-start:\s*var\((--[\w-]+)\);/.exec(
+          declarations,
+        );
 
       // Assert: the generated property reader consumes this row's real value.
       // A missing utility or a mismatched reader/writer breaks the contract.

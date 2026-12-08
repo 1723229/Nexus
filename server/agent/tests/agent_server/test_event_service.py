@@ -33,7 +33,11 @@ from nexus.agent_server.event_service import (
     RunSlot,
     _log_emit_failure,
 )
-from nexus.agent_server.exceptions import CondensationUnavailable, ServiceInactive
+from nexus.agent_server.exceptions import (
+    CondensationUnavailable,
+    ConversationAlreadyRunning,
+    ServiceInactive,
+)
 from nexus.agent_server.file_router import _create_zip_from_directory
 from nexus.agent_server.models import (
     ConfirmationResponseRequest,
@@ -91,6 +95,48 @@ from tests.agent_server.stress.scripts import (
 )
 
 
+@pytest_asyncio.fixture
+async def started_warmup_service(event_service, tmp_path):
+    event_service.conversations_dir = tmp_path / "conversations"
+    event_service.stored.workspace = LocalWorkspace(working_dir=str(tmp_path))
+    await event_service.start()
+    try:
+        yield event_service
+    finally:
+        await event_service.close()
+
+
+async def test_many_warmup_waiters_share_one_state_worker_and_do_not_block_other_threads(started_warmup_service):
+    event_service = started_warmup_service
+    entered, release = threading.Event(), threading.Event()
+    calls = []
+
+    def warm_up(_conversation):
+        calls.append(threading.current_thread().name)
+        entered.set()
+        assert release.wait(10)
+
+    with patch.object(LocalConversation, "_ensure_agent_ready", warm_up):
+        first = asyncio.create_task(event_service.warm_up())
+        waiters = [first]
+        try:
+            assert await asyncio.to_thread(entered.wait, 5)
+            waiters += [asyncio.create_task(event_service.warm_up()) for _ in range(40)]
+            await asyncio.sleep(0)
+            first.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await first
+            async with asyncio.timeout(2):
+                assert await asyncio.to_thread(lambda: "unrelated work") == "unrelated work"
+            assert len(calls) == 1
+            assert event_service._state_executor is not None
+        finally:
+            release.set()
+            results = await asyncio.gather(*waiters, return_exceptions=True)
+        assert results[1:] == [None] * 40
+        assert len(calls) == 1
+
+
 # Agent for a new conversation. meta.json (StoredConversation) no longer carries
 # the agent — base_state.json is its single source of truth — so tests pass it to
 # EventService separately.
@@ -137,6 +183,21 @@ def event_service(sample_stored_conversation, sample_agent):
         conversations_dir=Path("test_conversation_dir"),
     )
     return service
+
+
+@pytest.mark.asyncio
+async def test_effort_switch_is_refused_while_a_turn_runs(event_service):
+    event_service._conversation = MagicMock(spec=LocalConversation)
+    previous_run = asyncio.create_task(asyncio.Event().wait())
+    event_service._run_task = previous_run
+    try:
+        with pytest.raises(ConversationAlreadyRunning):
+            await event_service.switch_acp_effort("high")
+        event_service._conversation.switch_acp_effort.assert_not_called()
+    finally:
+        previous_run.cancel()
+        with suppress(asyncio.CancelledError):
+            await previous_run
 
 
 @pytest.mark.asyncio

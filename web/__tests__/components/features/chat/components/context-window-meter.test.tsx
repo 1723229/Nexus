@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { fireEvent, screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "test-utils";
 import useMetricsStore from "#/stores/metrics-store";
@@ -18,7 +19,7 @@ vi.mock("#/hooks/use-select-conversation-tab", () => ({
 }));
 
 vi.mock("#/hooks/query/use-active-conversation", () => ({
-  useActiveConversation: () => ({ data: undefined }),
+  useActiveConversation: () => ({ data: { id: "current-chat" } }),
 }));
 
 vi.mock("#/hooks/query/use-conversation-metrics", () => ({
@@ -64,6 +65,7 @@ describe("ContextWindowMeter", () => {
       cost: null,
       max_budget_per_task: null,
       usage: null,
+      sourceConversationId: null,
     });
   });
 
@@ -79,6 +81,7 @@ describe("ContextWindowMeter", () => {
     useMetricsStore.setState({
       cost: null,
       max_budget_per_task: null,
+      sourceConversationId: "current-chat",
       usage: {
         prompt_tokens: 0,
         completion_tokens: 0,
@@ -105,6 +108,7 @@ describe("ContextWindowMeter", () => {
     useMetricsStore.setState({
       cost: null,
       max_budget_per_task: null,
+      sourceConversationId: "current-chat",
       usage: {
         prompt_tokens: 0,
         completion_tokens: 0,
@@ -122,13 +126,15 @@ describe("ContextWindowMeter", () => {
     expect(trigger.className).not.toContain("--nx-interactive-hover");
   });
 
-  it("opens a popover with compact usage details", () => {
+  it("opens a popover with current occupancy and accumulated counts", async () => {
+    const user = userEvent.setup();
     useMetricsStore.setState({
       cost: null,
       max_budget_per_task: null,
+      sourceConversationId: "current-chat",
       usage: {
-        prompt_tokens: 0,
-        completion_tokens: 0,
+        prompt_tokens: 12_345,
+        completion_tokens: 654,
         cache_read_tokens: 0,
         cache_write_tokens: 0,
         context_window: 1_000_000,
@@ -138,25 +144,29 @@ describe("ContextWindowMeter", () => {
 
     renderWithProviders(<ContextWindowMeter />);
 
-    fireEvent.click(screen.getByTestId("context-window-meter"));
+    await user.click(screen.getByTestId("context-window-meter"));
 
     expect(
       screen.getByTestId("context-window-meter-popover"),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("20% CONVERSATION$USED (80% CONVERSATION$LEFT)"),
+      screen.getByText("20%"),
     ).toBeInTheDocument();
-    expect(screen.getByText("198.5k / 1.0M")).toBeInTheDocument();
+    expect(screen.getByText("198.5K / 1M")).toBeInTheDocument();
+    expect(screen.getByText("12,345")).toBeInTheDocument();
+    expect(screen.getByText("654")).toBeInTheDocument();
     expect(
       screen.getByTestId("context-window-compact-button"),
     ).toHaveTextContent("CONVERSATION$COMPACT_CONTEXT");
     expect(screen.getByText("CONVERSATION$CONTEXT_WINDOW")).toBeInTheDocument();
   });
 
-  it("closes the popover with Escape and returns focus to the meter", () => {
+  it("closes the popover with Escape and returns focus to the meter", async () => {
+    const user = userEvent.setup();
     useMetricsStore.setState({
       cost: null,
       max_budget_per_task: null,
+      sourceConversationId: "current-chat",
       usage: {
         prompt_tokens: 0,
         completion_tokens: 0,
@@ -169,21 +179,23 @@ describe("ContextWindowMeter", () => {
     renderWithProviders(<ContextWindowMeter />);
     const trigger = screen.getByTestId("context-window-meter");
 
-    fireEvent.click(trigger);
+    await user.click(trigger);
     const compactButton = screen.getByTestId("context-window-compact-button");
     compactButton.focus();
-    fireEvent.keyDown(compactButton, { key: "Escape" });
+    await user.keyboard("{Escape}");
 
     expect(
       screen.queryByTestId("context-window-meter-popover"),
     ).not.toBeInTheDocument();
-    expect(trigger).toHaveFocus();
+    await waitFor(() => expect(trigger).toHaveFocus());
   });
 
-  it("opens the Usage drawer from the popover meter", () => {
+  it("opens the Usage drawer from the popover meter", async () => {
+    const user = userEvent.setup();
     useMetricsStore.setState({
       cost: 1.25,
       max_budget_per_task: null,
+      sourceConversationId: "current-chat",
       usage: {
         prompt_tokens: 0,
         completion_tokens: 0,
@@ -196,30 +208,8 @@ describe("ContextWindowMeter", () => {
 
     renderWithProviders(<ContextWindowMeter />);
 
-    fireEvent.click(screen.getByTestId("context-window-meter"));
-    fireEvent.click(screen.getByTestId("context-window-meter-bar-button"));
-
-    expect(navigateToTabMock).toHaveBeenCalledWith("usage");
-  });
-
-  it("opens the Usage drawer from the usage row", () => {
-    useMetricsStore.setState({
-      cost: 1.25,
-      max_budget_per_task: null,
-      usage: {
-        prompt_tokens: 0,
-        completion_tokens: 0,
-        cache_read_tokens: 0,
-        cache_write_tokens: 0,
-        context_window: 1_000_000,
-        per_turn_token: 198_500,
-      },
-    });
-
-    renderWithProviders(<ContextWindowMeter />);
-
-    fireEvent.click(screen.getByTestId("context-window-meter"));
-    fireEvent.click(screen.getByTestId("context-window-plan-usage"));
+    await user.click(screen.getByTestId("context-window-meter"));
+    await user.click(screen.getByTestId("context-window-meter-bar-button"));
 
     expect(navigateToTabMock).toHaveBeenCalledWith("usage");
   });

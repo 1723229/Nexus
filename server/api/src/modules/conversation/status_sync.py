@@ -14,7 +14,7 @@ from typing import Any
 import httpx
 from nexus.sdk.conversation.conversation_stats import ConversationStats
 from pydantic import ValidationError
-from sqlalchemy import case, func, select, update
+from sqlalchemy import Select, case, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..gateway.keys import session_key
@@ -46,17 +46,12 @@ class Synced:
 
 
 def stored_status(reported: str) -> str | None:
-    """The status the table can hold for what the engine reported, or ``None`` when it must not be written.
+    """The status the table holds for what the engine reported, or ``None`` when it must not be written.
 
-    The engine's ``stuck`` is a run that cannot continue, which the table calls ``error``; ``deleting`` is the
-    delete route's own business and is never copied.
+    ``deleting`` is the delete route's own business and is never copied; a status this code does not know
+    is left alone rather than guessed at.
     """
-    if reported == "stuck":
-        return ExecutionStatus.ERROR.value
-    if reported in STORED:
-        return reported
-
-    return None
+    return reported if reported in STORED else None
 
 
 def public_metrics(metrics: dict[str, Any]) -> dict[str, Any]:
@@ -91,7 +86,7 @@ def kept_metrics(info: dict[str, Any]) -> dict[str, Any]:
     return public_metrics(combined.model_dump())
 
 
-async def _running_instances(db: AsyncSession) -> AsyncIterator[Any]:
+async def _running_instances(db: AsyncSession, *, only: Select | None = None) -> AsyncIterator[Any]:
     # Bound the pass even if new sandboxes are created faster than the engine replies.
     last_id = await db.scalar(select(func.max(SandboxInstance.id)))
     cursor = 0
@@ -114,6 +109,8 @@ async def _running_instances(db: AsyncSession) -> AsyncIterator[Any]:
         .order_by(SandboxInstance.id)
         .limit(BATCH)
     )
+    if only is not None:
+        query = query.where(Conversation.id.in_(only))
     await db.commit()
     while last_id is not None and cursor < last_id:
         rows = (await db.execute(query.where(SandboxInstance.id > cursor, SandboxInstance.id <= last_id))).all()
@@ -125,10 +122,10 @@ async def _running_instances(db: AsyncSession) -> AsyncIterator[Any]:
         cursor = rows[-1].id
 
 
-async def sync_status(db: AsyncSession, *, client: httpx.AsyncClient, master_key: str) -> Synced:
+async def sync_status(db: AsyncSession, *, client: httpx.AsyncClient, master_key: str, only: Select | None = None) -> Synced:
     """One pass over the running sandboxes; a sandbox that does not answer keeps the row it had."""
     report = Synced()
-    async for instance_id, conversation_id, endpoint, generation, status, title, metrics in _running_instances(db):
+    async for instance_id, conversation_id, endpoint, generation, status, title, metrics in _running_instances(db, only=only):
         report.looked_at += 1
         try:
             info = await engine_info(

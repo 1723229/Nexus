@@ -1,11 +1,9 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Protocol, TypeGuard
+from typing import TYPE_CHECKING, Protocol, TypeGuard
 
-from litellm import ChatCompletionToolParam, Message as LiteLLMMessage
-from litellm.types.utils import Choices, ModelResponse, StreamingChoices
-
+from nexus.sdk.llm._litellm import submodule
 from nexus.sdk.llm._message_normalization import NonNativeMessageMetadata
 from nexus.sdk.llm.exceptions import LLMNoResponseError
 from nexus.sdk.llm.mixins.fn_call_converter import (
@@ -14,6 +12,11 @@ from nexus.sdk.llm.mixins.fn_call_converter import (
     convert_non_fncall_messages_to_fncall_messages,
 )
 from nexus.sdk.llm.utils.model_features import ModelFeatures
+
+
+if TYPE_CHECKING:
+    from litellm import ChatCompletionToolParam
+    from litellm.types.utils import Choices, ModelResponse, StreamingChoices
 
 
 class _HostSupports(Protocol):
@@ -78,10 +81,12 @@ class NonNativeToolCallingMixin:
                 + str(resp)
             )
 
+        response_types = submodule("types.utils")
+
         def _all_choices(
             items: Sequence[Choices | StreamingChoices],
         ) -> TypeGuard[list[Choices]]:
-            return all(isinstance(c, Choices) for c in items)
+            return all(isinstance(c, response_types.Choices) for c in items)
 
         if not _all_choices(resp.choices):
             raise AssertionError(
@@ -104,5 +109,5 @@ class NonNativeToolCallingMixin:
         if metadata.provider_specific_fields:
             last["provider_specific_fields"] = metadata.provider_specific_fields
 
-        resp.choices[0].message = LiteLLMMessage.model_validate(last)
+        resp.choices[0].message = response_types.Message.model_validate(last)
         return resp

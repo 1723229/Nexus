@@ -110,7 +110,7 @@ async def test_the_same_name_twice_is_409_and_another_account_may_use_it(live):
 
 async def test_a_project_task_needs_a_project_the_caller_may_write_in(live):
     owner = await live.signed_in("owner")
-    project = await owner.post("/api/v1/projects", json={"name": "plans", "visibility": "private"})
+    project = await owner.post("/api/v1/projects", json={"name": "plans"})
     assert project.status_code == 201, project.text[:300]
     outsider = await live.signed_in("outsider")
 

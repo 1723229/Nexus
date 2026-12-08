@@ -22,7 +22,7 @@ from .exceptions import (
     ScheduleNameTakenError,
     ScheduleProjectAccessError,
 )
-from .models import ExecutionStatus, ScheduleExecution, ScheduleJob
+from .models import MANUAL_TICK_PREFIX, ExecutionStatus, ScheduleExecution, ScheduleJob
 from .poller import disable
 from .schemas import ScheduleCreate, ScheduleExecutionRead, ScheduleRead, ScheduleUpdate
 
@@ -32,10 +32,11 @@ PAGE = 100
 REASON_BY_USER = "disabled_by_owner"
 
 
-def _checked(cron: str, timezone: str) -> None:
+def _checked(cron: str, timezone: str, now: datetime) -> datetime:
     try:
         check_cron(cron)
         check_timezone(timezone)
+        return next_tick(cron, timezone, now)
     except InvalidScheduleError as error:
         raise ScheduleInvalidError() from error
 
@@ -44,7 +45,7 @@ def _read(job: ScheduleJob, last: ScheduleExecution | None, now: datetime) -> Sc
     upcoming = None
     if job.enabled:
         try:
-            upcoming = next_tick(job.cron, job.timezone, now)
+            upcoming = job.next_run_at or next_tick(job.cron, job.timezone, now)
         except InvalidScheduleError:
             upcoming = None
 
@@ -81,13 +82,13 @@ async def _last_runs(db: AsyncSession, job_ids: list[int]) -> dict[int, Schedule
 class ScheduleService:
     """Everything the routes do with a caller's own tasks."""
 
-    async def _mine(self, db: AsyncSession, job_id: int, user_id: int) -> ScheduleJob:
-        found = await db.execute(
-            select(ScheduleJob).where(
-                ScheduleJob.id == job_id, ScheduleJob.owner_id == user_id, ScheduleJob.is_deleted.is_(False)
-            )
+    async def _mine(self, db: AsyncSession, job_id: int, user_id: int, *, lock: bool = False) -> ScheduleJob:
+        query = select(ScheduleJob).where(
+            ScheduleJob.id == job_id, ScheduleJob.owner_id == user_id, ScheduleJob.is_deleted.is_(False)
         )
-        job = found.scalar_one_or_none()
+        if lock:
+            query = query.with_for_update().execution_options(populate_existing=True)
+        job = await db.scalar(query)
         if job is None:
             raise ScheduleJobNotFoundError()
 
@@ -122,7 +123,7 @@ class ScheduleService:
         self, payload: ScheduleCreate, user_id: int, db: AsyncSession, *, now: datetime | None = None
     ) -> ScheduleRead:
         moment = now or datetime.now(UTC)
-        _checked(payload.cron, payload.timezone)
+        upcoming = _checked(payload.cron, payload.timezone, moment)
         # Serialize creates for this owner through the count and insert.
         await db.execute(select(User.id).where(User.id == user_id).with_for_update(key_share=True))
         held = await db.scalar(
@@ -146,7 +147,9 @@ class ScheduleService:
             timezone=payload.timezone,
             overlap_policy=payload.overlap_policy,
             enabled=payload.enabled,
+            next_run_at=upcoming if payload.enabled else None,
         )
+        job.created_at = moment
         db.add(job)
         await self._commit(db)
         await db.refresh(job)
@@ -156,13 +159,18 @@ class ScheduleService:
     async def change(
         self, job_id: int, payload: ScheduleUpdate, user_id: int, db: AsyncSession, *, now: datetime | None = None
     ) -> ScheduleRead:
+        job = await self._mine(db, job_id, user_id, lock=True)
         moment = now or datetime.now(UTC)
-        job = await self._mine(db, job_id, user_id)
         sent = payload.model_fields_set
         cron = payload.cron if payload.cron is not None else job.cron
         zone = payload.timezone if payload.timezone is not None else job.timezone
-        if "cron" in sent or "timezone" in sent or payload.enabled is True:
-            _checked(cron, zone)
+        cadence_changed = (cron, zone) != (job.cron, job.timezone)
+        enabling = payload.enabled is True and not job.enabled
+        if cadence_changed or enabling:
+            upcoming = _checked(cron, zone, moment)
+            if payload.enabled is not False and (job.enabled or enabling):
+                job.next_run_at = upcoming
+                job.last_triggered_at = moment
 
         for field in ("name", "cron", "prompt", "timezone", "overlap_policy"):
             if field in sent:
@@ -170,13 +178,11 @@ class ScheduleService:
 
         if payload.enabled is False and job.enabled:
             await disable(db, job, REASON_BY_USER, None, source="user", now=moment)
-        elif payload.enabled is True and not job.enabled:
+        elif enabling:
             job.enabled = True
             job.disabled_reason = None
             job.disabled_detail = None
             job.disabled_at = None
-            # Start counting from now, so the ticks missed while it was off are not made up.
-            job.last_triggered_at = moment
         job.updated_at = moment
 
         await self._commit(db)
@@ -186,16 +192,19 @@ class ScheduleService:
         return _read(job, last.get(job.id), moment)
 
     async def remove(self, job_id: int, user_id: int, db: AsyncSession) -> None:
-        job = await self._mine(db, job_id, user_id)
+        job = await self._mine(db, job_id, user_id, lock=True)
         job.is_deleted = True
         job.deleted_at = datetime.now(UTC)
         job.enabled = False
+        job.next_run_at = None
         await db.commit()
 
     async def run_now(self, job_id: int, user_id: int, db: AsyncSession) -> ScheduleExecutionRead:
         """Queue one run at once, outside the schedule; the worker starts it on its next pass."""
         job = await self._mine(db, job_id, user_id)
-        execution = ScheduleExecution(job_id=job.id, tick=f"manual:{secrets.token_hex(8)}", status=ExecutionStatus.QUEUED.value)
+        execution = ScheduleExecution(
+            job_id=job.id, tick=f"{MANUAL_TICK_PREFIX}{secrets.token_hex(8)}", status=ExecutionStatus.QUEUED.value
+        )
         db.add(execution)
         await db.commit()
         await db.refresh(execution)

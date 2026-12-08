@@ -33,6 +33,7 @@ class ExecutionStatus(StrEnum):
     PAUSED = "paused"
     FINISHED = "finished"
     ERROR = "error"
+    STUCK = "stuck"
 
 
 class Conversation(Base, TimestampMixin, SoftDeleteMixin):
@@ -65,7 +66,7 @@ class Conversation(Base, TimestampMixin, SoftDeleteMixin):
         Index("ix_conversation_owner_updated", "owner_id", text("updated_at DESC")),
         Index("ix_conversation_project_updated", "project_id", text("updated_at DESC")),
         CheckConstraint(
-            "execution_status IN ('idle', 'running', 'waiting_for_confirmation', 'paused', 'finished', 'error')",
+            "execution_status IN ('idle', 'running', 'waiting_for_confirmation', 'paused', 'finished', 'error', 'stuck')",
             name="execution_status",
         ),
     )

@@ -27,6 +27,7 @@ export function WebSocketProviderWrapper({
     <ConversationWebSocketProvider
       conversationId={conversationId}
       conversationUrl={conversationUrl}
+      runtimeUrl={conversation?.conversation_url}
       runtimeManaged={conversation?.runtime_managed}
       sessionApiKey={conversation?.session_api_key}
     >

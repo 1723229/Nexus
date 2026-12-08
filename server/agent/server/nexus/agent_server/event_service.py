@@ -10,10 +10,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from functools import partial
 from pathlib import Path
-from typing import Any, TypeVar, cast
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 from uuid import UUID, uuid4
-
-from pydantic import ValidationError
 
 from nexus.agent_server.bash_service import BashEventService
 from nexus.agent_server.conversation_lease import (
@@ -46,10 +44,12 @@ from nexus.sdk.agent.acp_file_credentials import (
 )
 from nexus.sdk.agent.stream_context import StreamProgress
 from nexus.sdk.conversation.base import BaseConversation
-from nexus.sdk.conversation.event_store import (
-    UNREADABLE_EVENT_FILE_CODE,
-    EventLog,
+from nexus.sdk.conversation.event_page import (
+    event_matches_body as _event_matches_body,
+    search_page,
+    searchable_event,
 )
+from nexus.sdk.conversation.event_store import UNREADABLE_EVENT_FILE_CODE, EventLog
 from nexus.sdk.conversation.events_list_base import EventsListBase
 from nexus.sdk.conversation.exceptions import ConversationRunError
 from nexus.sdk.conversation.impl.local_conversation import (
@@ -90,10 +90,11 @@ from nexus.sdk.event.conversation_state import (
 )
 from nexus.sdk.event.error_classification import ErrorClassification, FailureKind
 from nexus.sdk.event.llm_completion_log import LLMCompletionLogEvent
+from nexus.sdk.event.llm_convertible.message import MessageEvent
+from nexus.sdk.event.user_action import InterruptEvent
 from nexus.sdk.git.exceptions import GitCommandError, GitRepositoryError
 from nexus.sdk.git.utils import run_git_command, validate_git_repository
 from nexus.sdk.io import LocalFileStore
-from nexus.sdk.llm.streaming import LLMStreamChunk
 from nexus.sdk.llm import TextContent
 from nexus.sdk.mcp.config import MCPServer
 from nexus.sdk.mcp.utils import MCPToolProvider
@@ -104,6 +105,9 @@ from nexus.sdk.utils.cipher import Cipher
 from nexus.sdk.utils.files import atomic_write_text
 from nexus.sdk.utils.pydantic_secrets import cipher_context, client_context
 from nexus.sdk.workspace import LocalWorkspace
+
+if TYPE_CHECKING:
+    from nexus.sdk.llm.streaming import LLMStreamChunk
 
 LEASE_RENEW_INTERVAL_SECONDS = 15.0
 # Bounds initial-state push so subscribe_to_events does not stall on a
@@ -290,6 +294,7 @@ class EventService:
         default_factory=lambda: PubSub[StreamProgress](max_subscribers=50), init=False
     )
     _run_task: asyncio.Task | None = field(default=None, init=False)
+    _warm_task: asyncio.Task[None] | None = field(default=None, init=False)
     # Set when a send_message(run=True) is rejected because a run is still
     # wrapping up; consumed by _run_and_publish to re-run the stranded message.
     _rerun_requested: bool = field(default=False, init=False)
@@ -645,22 +650,10 @@ class EventService:
         return True
 
     def _get_searchable_event(self, events: EventsListBase, index: int) -> Event | None:
-        try:
-            event = events[index]
-        except (FileNotFoundError, UnicodeDecodeError, ValidationError) as exc:
-            logger.warning(
-                "Skipping unreadable event at index %d for conversation %s (%s)",
-                index,
-                self.stored.id,
-                type(exc).__name__,
-            )
-            return None
-        if (
-            isinstance(event, ConversationErrorEvent)
-            and event.code == UNREADABLE_EVENT_FILE_CODE
-        ):
-            return None  # the log's stand-in for a damaged file
-        return event
+        return searchable_event(events, index)
+
+    def _event_matches_body(self, event: Event, body: str) -> bool:
+        return _event_matches_body(event, body)
 
     def _search_events_sync(
         self,
@@ -678,76 +671,19 @@ class EventService:
         Reads directly from the EventLog without acquiring the state lock.
         EventLog reads are safe without the FIFOLock because events are
         append-only and immutable once written.
-
-        Performance:
-            Events are appended in chronological order and never reordered,
-            so the on-disk index order matches the timestamp sort order.
-            We exploit that by iterating the underlying ``Sequence`` lazily
-            by index (forward for TIMESTAMP, backward for TIMESTAMP_DESC),
-            stopping as soon as we have ``limit + 1`` filter matches.
-
-            This turns ``search_events`` from O(N) disk reads + O(N log N)
-            sort into O(limit + skipped) reads with no sort, which is the
-            difference between "loads instantly" and "blocks for seconds"
-            for long conversations.
         """
-        events = self._events_for_read()
-        total = len(events)
-
-        # Convert datetime to ISO string for comparison (ISO strings are comparable)
-        timestamp_gte_str = timestamp__gte.isoformat() if timestamp__gte else None
-        timestamp_lt_str = timestamp__lt.isoformat() if timestamp__lt else None
-
-        reverse = sort_order == EventSortOrder.TIMESTAMP_DESC
-
-        # Resolve page_id to a starting index. Prefer the EventLog's O(1)
-        # id-to-index map; fall back to a linear scan for plain sequences
-        # (e.g. in tests). An unknown page_id falls back to the natural
-        # start of the iteration order, matching prior behavior.
-        start_index: int | None = None
-        if page_id:
-            get_index = getattr(events, "get_index", None)
-            if get_index is not None:
-                try:
-                    start_index = get_index(page_id)
-                except KeyError:
-                    start_index = None
-            else:
-                for i in range(total):
-                    event = self._get_searchable_event(events, i)
-                    if event is not None and event.id == page_id:
-                        start_index = i
-                        break
-        if start_index is None:
-            start_index = total - 1 if reverse else 0
-
-        if reverse:
-            indices: range = range(start_index, -1, -1)
-        else:
-            indices = range(start_index, total)
-
-        items: list[Event] = []
-        next_page_id: str | None = None
-        for i in indices:
-            event = self._get_searchable_event(events, i)
-            if event is None:
-                continue
-            if not self._event_matches_filters(
-                event, kind, source, body, timestamp_gte_str, timestamp_lt_str
-            ):
-                continue
-            if len(items) >= limit:
-                next_page_id = event.id
-                break
-            items.append(event)
-
-        tail_seq = None
-        filters = (kind, source, body, timestamp__gte, timestamp__lt)
-        if reverse and page_id is None and all(f is None for f in filters) and isinstance(events, EventLog):
-            # 'total' bounded the iteration, even if more events arrived while
-            # reading this page. get_seq preserves holes in a reloaded log.
-            tail_seq = events.get_seq(total - 1) if total else -1
-        return EventPage(items=items, next_page_id=next_page_id, tail_seq=tail_seq)
+        return search_page(
+            self._events_for_read(),
+            self._get_searchable_event,
+            page_id=page_id,
+            limit=limit,
+            kind=kind,
+            source=source,
+            body=body,
+            sort_order=sort_order,
+            timestamp_gte=timestamp__gte,
+            timestamp_lt=timestamp__lt,
+        )
 
     def _scan_sync(
         self, take: Callable[[Iterator[Event]], _T], newest_first: bool
@@ -929,32 +865,6 @@ class EventService:
 
     async def _create_state_update_event(self) -> ConversationStateUpdateEvent:
         return await self.run_state_op(self._create_state_update_event_sync)
-
-    def _event_matches_body(self, event: Event, body: str) -> bool:
-        """Check if event's message content matches body filter (case-insensitive)."""
-        # Import here to avoid circular imports
-        from nexus.sdk.event.llm_convertible.message import MessageEvent
-        from nexus.sdk.llm.message import content_to_str
-
-        # Only check MessageEvent instances for body content
-        if not isinstance(event, MessageEvent):
-            return False
-
-        # Extract text content from the message
-        text_parts = content_to_str(event.llm_message.content)
-
-        # Also check extended content if present
-        if event.extended_content:
-            extended_text_parts = content_to_str(event.extended_content)
-            text_parts.extend(extended_text_parts)
-
-        # Also check reasoning content if present
-        if event.reasoning_content:
-            text_parts.append(event.reasoning_content)
-
-        # Combine all text content and perform case-insensitive substring match
-        full_text = " ".join(text_parts).lower()
-        return body.lower() in full_text
 
     async def batch_get_events(self, event_ids: list[str]) -> list[Event | None]:
         """Given a list of ids, get events (Or none for any which were not found)"""
@@ -1466,7 +1376,7 @@ class EventService:
                     self._stream_pub_sub(frame), self._main_loop
                 )
 
-        def _token_streaming_callback(chunk: LLMStreamChunk | str) -> None:
+        def _token_streaming_callback(chunk: "LLMStreamChunk | str") -> None:
             if isinstance(chunk, str):
                 _publish_stream_delta(content=chunk)
                 return
@@ -1668,12 +1578,47 @@ class EventService:
         self._run_session_slot = None
         owner.release()
 
+    def _prepare_unstarted_message(self, event_id: str) -> bool:
+        """Only recover a lone, never-started first turn. Never resume an interrupt."""
+        if self._conversation is None:
+            return False
+        with self._conversation._state as state:
+            if state.execution_status != ConversationExecutionStatus.IDLE:
+                return False
+            found = False
+            for event in state.events:
+                if isinstance(event, MessageEvent) and event.source == "user":
+                    if event.id != event_id:
+                        return False
+                    found = True
+                if isinstance(event, InterruptEvent) or (
+                    isinstance(event, ConversationStateUpdateEvent)
+                    and event.key == "execution_status"
+                    and event.value != ConversationExecutionStatus.IDLE
+                ) or (
+                    isinstance(event, ConversationErrorEvent)
+                    and event.code == UNREADABLE_EVENT_FILE_CODE
+                ):
+                    return False
+            if found and state.last_user_message_id is None:
+                # The append can survive a crash before its last-message update.
+                state.last_user_message_id = event_id
+            return found and state.last_user_message_id == event_id
+
+    async def retry_saved_initial_message(self, event_id: str) -> None:
+        """Complete a keyed first send cut short between saving and starting."""
+        try:
+            await self.run(saved_initial_message_id=event_id)
+        except ConversationAlreadyRunning:
+            pass
+
     async def run(
         self,
         acp_internal_rerun_generation: int | None = None,
         *,
         run_slot: RunSlot | None = None,
         wait_for_capacity: bool = False,
+        saved_initial_message_id: str | None = None,
     ):
         """Run the conversation asynchronously in the background.
 
@@ -1714,6 +1659,10 @@ class EventService:
                 raise ConversationAlreadyRunning()
             if self._closing:
                 raise ServiceInactive()
+            if saved_initial_message_id is not None and not await self.run_state_op(
+                self._prepare_unstarted_message, saved_initial_message_id
+            ):
+                return
             # Re-check: the status read above can yield to a late stop too.
             if (
                 acp_internal_rerun_generation is not None
@@ -2046,6 +1995,29 @@ class EventService:
             raise ServiceInactive()
         await self.run_state_op(self._conversation.reject_pending_actions, reason)
 
+    async def warm_up(self) -> None:
+        """Start the agent now, so the first message does not wait for it.
+
+        An ACP agent spawns its adapter and opens its session on the first message. Doing that here, in
+        the time a conversation takes to be created, moves the cold start out of the first turn. Starting
+        an agent that is already started does nothing.
+        """
+        if self._conversation is None or self._closing:
+            return
+        if self._warm_task is None or self._warm_task.done():
+            self._warm_task = asyncio.create_task(
+                self.run_state_op(self._conversation._ensure_agent_ready)
+            )
+            # A detached HTTP waiter must not cancel the shared initialization.
+            self._warm_task.add_done_callback(self._warm_up_done)
+        await asyncio.shield(self._warm_task)
+
+    def _warm_up_done(self, task: asyncio.Task[None]) -> None:
+        if self._warm_task is task:
+            self._warm_task = None
+        if not task.cancelled():
+            task.exception()
+
     async def pause(self):
         if self._conversation:
             self._explicit_interrupt_generation += 1
@@ -2209,12 +2181,28 @@ class EventService:
     async def switch_acp_effort(self, effort: str) -> None:
         """Switch the reasoning effort on an ACP conversation.
 
-        Same lifecycle as :meth:`switch_acp_model`: a live switch runs in a
-        worker thread, a not-yet-run conversation only persists the value.
+        Serialize the change with the next run. An already-started ACP session
+        must validate the setting even when its sandbox was just restored.
         """
         if self._conversation is None:
             raise ServiceInactive()
-        await self.run_state_op(self._conversation.switch_acp_effort, effort)
+        async with self._run_lock:
+            if (self._run_task is not None and not self._run_task.done()) or (
+                await self._get_execution_status()
+                in (
+                    ConversationExecutionStatus.RUNNING,
+                    ConversationExecutionStatus.WAITING_FOR_CONFIRMATION,
+                )
+            ):
+                raise ConversationAlreadyRunning()
+            agent = self._conversation.agent
+            if (
+                isinstance(agent, ACPAgent)
+                and not agent.has_live_acp_session
+                and self._conversation.state.agent_state.get("acp_session_id")
+            ):
+                await self.warm_up()
+            await self.run_state_op(self._conversation.switch_acp_effort, effort)
 
     async def close_connections(self, code: int, reason: str) -> None:
         """Close the client sockets subscribed to this conversation."""

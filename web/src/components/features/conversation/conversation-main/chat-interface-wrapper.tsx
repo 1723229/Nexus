@@ -13,7 +13,6 @@ import {
 interface ChatInterfaceWrapperProps {
   isRightPanelShown: boolean;
   pendingContent?: ReactNode;
-  showEmptyStateSuggestions?: boolean;
   composerDockTarget?: HTMLElement | null;
   onDockedComposerSubmit?: () => void;
   minimalComposer?: boolean;
@@ -25,7 +24,6 @@ const THREAD_CLASSNAME =
 
 export function ChatInterfaceWrapper({
   isRightPanelShown: _isRightPanelShown,
-  showEmptyStateSuggestions = true,
   composerDockTarget = null,
   onDockedComposerSubmit,
   minimalComposer = false,
@@ -55,7 +53,6 @@ export function ChatInterfaceWrapper({
         <div className={THREAD_CLASSNAME}>
           {pendingContent ?? (
             <ChatInterface
-              showEmptyStateSuggestions={showEmptyStateSuggestions}
               composerDockTarget={composerDockTarget}
               onDockedComposerSubmit={onDockedComposerSubmit}
               minimalComposer={minimalComposer}

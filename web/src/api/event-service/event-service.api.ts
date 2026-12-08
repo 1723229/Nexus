@@ -1,4 +1,4 @@
-import { ConversationClient } from "@nexus/client/clients";
+import { AgentServerClient, ConversationClient } from "@nexus/client/clients";
 import { RemoteEventsList } from "@nexus/client/events/remote-events-list";
 import { AgentEvent } from "#/types/agent-server/core";
 import {
@@ -45,6 +45,32 @@ class EventService {
         sessionApiKey,
       }),
     ).getEventCount(conversationId);
+  }
+
+  /**
+   * Read a page of a conversation's events from the platform, which reads them off its data volume.
+   * It works while the conversation's sandbox is stopped, and returns the page the live search would,
+   * so a caller can show history before the sandbox is back.
+   */
+  static async readHistory(
+    conversationId: string,
+    options: Pick<EventSearchOptions, "limit" | "pageId" | "sortOrder"> = {},
+  ): Promise<EventSearchPage<AgentEvent>> {
+    const page = await new AgentServerClient(getAgentServerClientOptions()).get<
+      EventSearchPage<AgentEvent> | undefined
+    >(`/api/conversations/${conversationId}/history`, {
+      params: {
+        limit: options.limit ?? 100,
+        ...(options.pageId ? { page_id: options.pageId } : {}),
+        ...(options.sortOrder ? { sort_order: options.sortOrder } : {}),
+      },
+    });
+
+    return {
+      items: (page?.items ?? []) as AgentEvent[],
+      next_page_id: page?.next_page_id ?? null,
+      tail_seq: page?.tail_seq,
+    };
   }
 
   /**

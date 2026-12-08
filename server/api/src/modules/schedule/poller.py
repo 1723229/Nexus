@@ -12,7 +12,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import SQLColumnExpression, and_, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,13 +22,13 @@ from ..project.models import Project, ProjectMemberRole
 from ..project.policy import RANK, role_of
 from ..sandbox.models import InstanceState, SandboxInstance
 from ..user.models import User
-from .cron import InvalidScheduleError, due_tick, tick_name
-from .models import ExecutionStatus, OverlapPolicy, ScheduleDisableEvent, ScheduleExecution, ScheduleJob
+from .cron import InvalidScheduleError, ScheduleExhausted, due_tick, next_tick, tick_name
+from .models import MANUAL_TICK_PREFIX, ExecutionStatus, OverlapPolicy, ScheduleDisableEvent, ScheduleExecution, ScheduleJob
 
 logger = logging.getLogger(__name__)
 
 BATCH = 50
-"""Jobs looked at per pass; the least recently polled go first, so a long list is taken in turns."""
+"""Rows locked in one transaction, in deadline order."""
 
 FAILURES_TO_DISABLE = 3
 """Consecutive failed runs after which a job is switched off."""
@@ -38,17 +38,26 @@ LAUNCH_LOCK = 7_265_004
 """Two-key advisory locks are scoped to this namespace and a schedule execution id."""
 
 REASON_INVALID = "invalid_schedule"
+REASON_EXHAUSTED = "schedule_exhausted"
 REASON_FAILING = "consecutive_failures"
 REASON_OWNER_LEFT = "owner_left_project"
 REASON_READ_ONLY = "project_read_only"
 REASON_OWNER_INACTIVE = "owner_inactive"
 INACTIVE_DETAIL = "The owner's account is inactive."
-
-STILL_GOING = (ExecutionStatus.QUEUED.value, ExecutionStatus.RUNNING.value)
+DISABLED_DETAIL = "The schedule was disabled before dispatch."
+TERMINAL = (ConversationStatus.FINISHED.value, ConversationStatus.ERROR.value, ConversationStatus.STUCK.value)
 
 
 class TransientLaunchError(Exception):
     """The run could not start for a reason that will pass (no free sandbox); it is skipped, not counted as a failure."""
+
+
+class DispatchUnconfirmedError(Exception):
+    """The engine may have received the prompt. Keep the durable intent for recovery."""
+
+
+class LaunchCancelledError(Exception):
+    """The job was deleted or its automatic execution was disabled."""
 
 
 class LaunchAccessError(Exception):
@@ -81,8 +90,8 @@ async def require_launch_access(db: AsyncSession, job: ScheduleJob, *, lock_proj
     await _require_project_write(db, job, lock=lock_project)
 
 
-Launcher = Callable[[AsyncSession, ScheduleJob], Awaitable[str]]
-"""Starts a conversation for the job and sends its prompt; answers the conversation id."""
+Launcher = Callable[[AsyncSession, ScheduleJob, ScheduleExecution], Awaitable[str]]
+"""Starts or recovers one run and returns its conversation id."""
 
 
 @dataclass
@@ -110,82 +119,132 @@ async def disable(
     job.disabled_reason = reason
     job.disabled_detail = detail
     job.disabled_at = now
-    db.add(ScheduleDisableEvent(job_id=job.id, reason=reason, source=source, execution_id=execution_id, detail=detail))
+    job.next_run_at = None
+    event = ScheduleDisableEvent(job_id=job.id, reason=reason, source=source, execution_id=execution_id, detail=detail)
+    event.created_at = now
+    db.add(event)
     await db.flush()
+    if reason == REASON_EXHAUSTED:
+        # No more deadlines does not revoke a previously queued occurrence.
+        return
+    await db.execute(
+        update(ScheduleExecution)
+        .where(
+            ScheduleExecution.job_id == job.id,
+            ScheduleExecution.status == ExecutionStatus.QUEUED.value,
+            ~ScheduleExecution.tick.startswith(MANUAL_TICK_PREFIX),
+        )
+        .values(status=ExecutionStatus.CANCELLED.value, finished_at=now, error=DISABLED_DETAIL)
+    )
+
+
+def _sandbox_removed() -> SQLColumnExpression[bool]:
+    return (
+        select(SandboxInstance.id)
+        .where(SandboxInstance.conversation_id == Conversation.id, SandboxInstance.state == InstanceState.REMOVED.value)
+        .correlate(Conversation)
+        .exists()
+    )
 
 
 async def _overlapping(db: AsyncSession, job: ScheduleJob) -> bool:
-    found = await db.scalar(
-        select(func.count())
-        .select_from(ScheduleExecution)
-        .where(ScheduleExecution.job_id == job.id, ScheduleExecution.status.in_(STILL_GOING))
+    pending = (
+        select(ScheduleExecution.id)
+        .outerjoin(Conversation, Conversation.id == ScheduleExecution.conversation_id)
+        .where(
+            ScheduleExecution.job_id == job.id,
+            or_(
+                ScheduleExecution.status == ExecutionStatus.QUEUED.value,
+                and_(
+                    ScheduleExecution.status == ExecutionStatus.RUNNING.value,
+                    or_(
+                        ScheduleExecution.conversation_id.is_(None),
+                        and_(
+                            Conversation.is_deleted.is_(False),
+                            Conversation.execution_status.not_in(TERMINAL),
+                            ~_sandbox_removed(),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        .exists()
     )
 
-    return bool(found)
+    return bool(await db.scalar(select(pending)))
+
+
+async def _record_tick(db: AsyncSession, job: ScheduleJob, tick: datetime, now: datetime, report: Polled) -> None:
+    skip = job.overlap_policy == OverlapPolicy.SKIP.value and await _overlapping(db, job)
+    made = await db.execute(
+        insert(ScheduleExecution)
+        .values(
+            job_id=job.id,
+            tick=tick_name(tick),
+            status=ExecutionStatus.SKIPPED.value if skip else ExecutionStatus.QUEUED.value,
+            error="The previous run was still going." if skip else None,
+            finished_at=now if skip else None,
+            created_at=now,
+        )
+        .on_conflict_do_nothing(index_elements=["job_id", "tick"])
+        .returning(ScheduleExecution.id)
+    )
+    job.last_triggered_at = tick
+    if made.scalar_one_or_none() is not None:
+        if skip:
+            report.skipped += 1
+        else:
+            report.queued.append(job.id)
 
 
 async def poll(db: AsyncSession, *, now: datetime) -> Polled:
     """Create the executions the due jobs owe; nothing is launched here."""
     report = Polled()
-    found = await db.execute(
+    query = (
         select(ScheduleJob, User.is_deleted)
         .join(User, User.id == ScheduleJob.owner_id)
         .where(
             ScheduleJob.enabled.is_(True),
             ScheduleJob.is_deleted.is_(False),
             ScheduleJob.trigger_type == "cron",
+            or_(ScheduleJob.next_run_at <= now, ScheduleJob.next_run_at.is_(None)),
         )
-        .order_by(ScheduleJob.last_polled_at.asc().nulls_first(), ScheduleJob.id)
+        .order_by(ScheduleJob.next_run_at.asc().nulls_last(), ScheduleJob.id)
         .limit(BATCH)
         .with_for_update(of=ScheduleJob, skip_locked=True)
+        .execution_options(populate_existing=True)
     )
-    for job, owner_inactive in found.all():
-        report.looked_at += 1
-        job.last_polled_at = now
-        if owner_inactive:
-            await disable(db, job, REASON_OWNER_INACTIVE, INACTIVE_DETAIL, source="system", now=now)
-            report.disabled.append(job.id)
-            continue
-        try:
-            tick = due_tick(job.cron, job.timezone, now, last_triggered=job.last_triggered_at, created=job.created_at)
-        except InvalidScheduleError as error:
-            await disable(db, job, REASON_INVALID, str(error), source="system", now=now)
-            report.disabled.append(job.id)
-            continue
-        if tick is None:
-            continue
-
-        try:
-            await _require_project_write(db, job, lock=False)
-        except LaunchAccessError as error:
-            await disable(db, job, error.reason, str(error), source="system", now=now)
-            report.disabled.append(job.id)
-            continue
-
-        skip = job.overlap_policy == OverlapPolicy.SKIP.value and await _overlapping(db, job)
-        made = await db.execute(
-            insert(ScheduleExecution)
-            .values(
-                job_id=job.id,
-                tick=tick_name(tick),
-                status=ExecutionStatus.SKIPPED.value if skip else ExecutionStatus.QUEUED.value,
-                error="The previous run was still going." if skip else None,
-                finished_at=now if skip else None,
-                created_at=now,
-            )
-            .on_conflict_do_nothing(index_elements=["job_id", "tick"])
-            .returning(ScheduleExecution.id)
-        )
-        job.last_triggered_at = tick
-        if made.scalar_one_or_none() is None:
-            continue
-        if skip:
-            report.skipped += 1
-        else:
-            report.queued.append(job.id)
-    await db.commit()
-
-    return report
+    while True:
+        rows = (await db.execute(query)).all()
+        for job, owner_inactive in rows:
+            report.looked_at += 1
+            job.last_polled_at = now
+            try:
+                if owner_inactive:
+                    raise LaunchAccessError(REASON_OWNER_INACTIVE, INACTIVE_DETAIL)
+                # The stored deadline selects due rows. A fixed clock for all
+                # batches keeps normal ticks intact and coalesces missed ticks.
+                tick = due_tick(job.cron, job.timezone, now, last_triggered=job.last_triggered_at, created=job.created_at)
+                try:
+                    following = next_tick(job.cron, job.timezone, now)
+                except ScheduleExhausted:
+                    following = None
+                if tick is not None:
+                    await _require_project_write(db, job, lock=False)
+                    await _record_tick(db, job, tick, now, report)
+                job.next_run_at = following
+                if following is None:
+                    await disable(db, job, REASON_EXHAUSTED, "The schedule has ended.", source="system", now=now)
+                    report.disabled.append(job.id)
+            except InvalidScheduleError as error:
+                await disable(db, job, REASON_INVALID, str(error), source="system", now=now)
+                report.disabled.append(job.id)
+            except LaunchAccessError as error:
+                await disable(db, job, error.reason, str(error), source="system", now=now)
+                report.disabled.append(job.id)
+        await db.commit()
+        if len(rows) < BATCH:
+            return report
 
 
 async def _recent_failures_only(db: AsyncSession, job: ScheduleJob) -> bool:
@@ -206,8 +265,9 @@ async def _fail(db: AsyncSession, execution: ScheduleExecution, error: str, now:
     execution.status = ExecutionStatus.FAILED.value
     execution.error = error[:ERROR_MAX]
     execution.finished_at = now
+    execution.dispatch_prompt = None
     await db.flush()
-    job = await db.get(ScheduleJob, execution.job_id)
+    job = await db.get(ScheduleJob, execution.job_id, with_for_update=True, populate_existing=True)
     if job is not None and job.enabled and await _recent_failures_only(db, job):
         await disable(
             db,
@@ -220,6 +280,32 @@ async def _fail(db: AsyncSession, execution: ScheduleExecution, error: str, now:
         )
 
 
+async def launch_allowed(db: AsyncSession, job: ScheduleJob, execution: ScheduleExecution) -> bool:
+    if job.is_deleted:
+        return False
+    if execution.tick.startswith(MANUAL_TICK_PREFIX):
+        return True
+    if not job.enabled and job.disabled_reason != REASON_EXHAUSTED:
+        return False
+    paused = (
+        select(ScheduleDisableEvent.id)
+        .where(
+            ScheduleDisableEvent.job_id == job.id,
+            ScheduleDisableEvent.created_at >= execution.created_at,
+            ScheduleDisableEvent.reason != REASON_EXHAUSTED,
+        )
+        .exists()
+    )
+    return not bool(await db.scalar(select(paused)))
+
+
+def _cancel(execution: ScheduleExecution, now: datetime, detail: str) -> None:
+    execution.status = ExecutionStatus.CANCELLED.value
+    execution.finished_at = now
+    execution.error = detail
+    execution.dispatch_prompt = None
+
+
 async def _run_one(db: AsyncSession, execution_id: int, launch: Launcher, now: datetime) -> int:
     """Launch one handed-out execution; answers 1 when its conversation started."""
     execution = await db.scalar(
@@ -227,7 +313,7 @@ async def _run_one(db: AsyncSession, execution_id: int, launch: Launcher, now: d
         .where(
             ScheduleExecution.id == execution_id,
             ScheduleExecution.status == ExecutionStatus.RUNNING.value,
-            ScheduleExecution.conversation_id.is_(None),
+            or_(ScheduleExecution.conversation_id.is_(None), ScheduleExecution.dispatch_prompt.is_not(None)),
         )
         .with_for_update()
         .execution_options(populate_existing=True)
@@ -236,26 +322,29 @@ async def _run_one(db: AsyncSession, execution_id: int, launch: Launcher, now: d
         await db.commit()
         return 0
 
-    job = await db.get(ScheduleJob, execution.job_id)
-    if job is None or job.is_deleted:
-        execution.status = ExecutionStatus.CANCELLED.value
-        execution.finished_at = now
+    job = await db.get(ScheduleJob, execution.job_id, populate_existing=True)
+    if job is None or (execution.conversation_id is None and not await launch_allowed(db, job, execution)):
+        _cancel(execution, now, DISABLED_DETAIL)
         await db.commit()
         return 0
 
     try:
-        await require_launch_access(db, job, lock_project=False)
-        conversation_id = await launch(db, job)
+        if execution.conversation_id is None:
+            await require_launch_access(db, job, lock_project=False)
+        conversation_id = await launch(db, job, execution)
     except Exception as error:
         await db.rollback()
         await db.refresh(execution)
         if isinstance(error, LaunchAccessError):
-            execution.status = ExecutionStatus.CANCELLED.value
-            execution.finished_at = now
-            execution.error = str(error)
+            _cancel(execution, now, str(error))
             current = await db.get(ScheduleJob, execution.job_id, with_for_update=True, populate_existing=True)
             if current is not None and current.enabled:
                 await disable(db, current, error.reason, str(error), source="system", now=now)
+        elif isinstance(error, LaunchCancelledError):
+            _cancel(execution, now, str(error))
+        elif isinstance(error, DispatchUnconfirmedError):
+            # Keep the original start time and message for a safe retry on another tick.
+            execution.error = str(error)[:ERROR_MAX]
         elif isinstance(error, TransientLaunchError):
             execution.status = ExecutionStatus.SKIPPED.value
             execution.error = str(error)[:ERROR_MAX]
@@ -263,17 +352,51 @@ async def _run_one(db: AsyncSession, execution_id: int, launch: Launcher, now: d
         else:
             logger.warning("scheduled run of job %s failed to start: %s", execution.job_id, type(error).__name__)
             await _fail(db, execution, str(error) or type(error).__name__, now)
-    else:
-        execution.conversation_id = conversation_id
-    started = execution.conversation_id is not None
+        await db.commit()
+        return 0
+
+    execution.conversation_id = conversation_id
+    execution.dispatch_prompt = None
+    execution.error = None
     await db.commit()
 
-    return int(started)
+    return 1
 
 
-async def start_queued(db: AsyncSession, *, launch: Launcher, now: datetime | None = None, limit: int = BATCH) -> int:
-    """Launch the queued executions; answers how many started."""
+async def start_queued(
+    db: AsyncSession,
+    *,
+    launch: Launcher,
+    now: datetime | None = None,
+    limit: int = BATCH,
+) -> int:
+    """Recover prepared messages and launch queued executions, with one claim per execution."""
     started = 0
+    recovering = await db.scalars(
+        select(ScheduleExecution.id)
+        .where(
+            ScheduleExecution.status == ExecutionStatus.RUNNING.value,
+            ScheduleExecution.dispatch_prompt.is_not(None),
+        )
+        .order_by(ScheduleExecution.id)
+        .limit(limit)
+    )
+    pending = recovering.all()
+    engine = (await db.connection()).engine
+    await db.commit()
+    # A session-level lock spans the commits in provisioning and dispatch. Another worker
+    # may see a prepared execution while this one is sending it, so recovery never waits.
+    for execution_id in pending:
+        async with engine.connect() as connection, AsyncSession(connection, expire_on_commit=False) as worker:
+            try:
+                locked = await worker.scalar(select(func.pg_try_advisory_lock(LAUNCH_LOCK, execution_id)))
+                if locked:
+                    started += await _run_one(worker, execution_id, launch, now or datetime.now(UTC))
+                    await worker.execute(select(func.pg_advisory_unlock(LAUNCH_LOCK, execution_id)))
+            except BaseException:
+                await connection.invalidate()
+                raise
+
     next_queued = (
         select(ScheduleExecution)
         .where(ScheduleExecution.status == ExecutionStatus.QUEUED.value)
@@ -291,7 +414,6 @@ async def start_queued(db: AsyncSession, *, launch: Launcher, now: datetime | No
         execution_id = execution.id
         execution.status = ExecutionStatus.RUNNING.value
         execution.started_at = claimed_at
-        engine = (await db.connection()).engine
         await db.commit()
         # Pin one connection across the launcher's commits. A dead worker releases its
         # session lock on disconnect. Never return a possibly locked connection to the pool.
@@ -311,15 +433,14 @@ async def settle(db: AsyncSession, *, now: datetime) -> int:
     """Close the executions whose conversation has ended; answers how many were closed."""
     # A scheduled run gets a fresh conversation. A removed instance means its original
     # sandbox ended, even if reconciliation already reset the conversation to idle.
-    sandbox_removed = (
-        select(SandboxInstance.id)
-        .where(SandboxInstance.conversation_id == Conversation.id, SandboxInstance.state == InstanceState.REMOVED.value)
-        .exists()
-    )
     found = await db.execute(
-        select(ScheduleExecution, Conversation.execution_status, Conversation.is_deleted, sandbox_removed)
+        select(ScheduleExecution, Conversation.execution_status, Conversation.is_deleted, _sandbox_removed())
         .join(Conversation, Conversation.id == ScheduleExecution.conversation_id)
-        .where(ScheduleExecution.status == ExecutionStatus.RUNNING.value)
+        .where(
+            ScheduleExecution.status == ExecutionStatus.RUNNING.value,
+            ScheduleExecution.dispatch_prompt.is_(None),
+            or_(Conversation.is_deleted.is_(True), Conversation.execution_status.in_(TERMINAL), _sandbox_removed()),
+        )
         .with_for_update(of=ScheduleExecution, skip_locked=True)
     )
     closed = 0
@@ -332,6 +453,8 @@ async def settle(db: AsyncSession, *, now: datetime) -> int:
             execution.finished_at = now
         elif status == ConversationStatus.ERROR.value:
             await _fail(db, execution, "The conversation ended in an error.", now)
+        elif status == ConversationStatus.STUCK.value:
+            await _fail(db, execution, "The conversation got stuck and could not continue.", now)
         elif removed:
             await _fail(db, execution, "The conversation's sandbox ended before the run finished.", now)
         else:
@@ -342,21 +465,26 @@ async def settle(db: AsyncSession, *, now: datetime) -> int:
     return closed
 
 
-async def give_up_on_lost_runs(db: AsyncSession, *, now: datetime, after: timedelta) -> int:
-    """Fail the executions handed out long ago that never got a conversation: the process that took them died."""
+async def give_up_on_lost_runs(db: AsyncSession, *, now: datetime, after: timedelta, include_dispatches: bool = True) -> int:
+    """Close expired claims whose worker no longer owns them."""
+    pending: SQLColumnExpression[bool] = ScheduleExecution.conversation_id.is_(None)
+    if include_dispatches:
+        pending = or_(pending, ScheduleExecution.dispatch_prompt.is_not(None))
     found = await db.execute(
         select(ScheduleExecution)
-        .where(
-            ScheduleExecution.status == ExecutionStatus.RUNNING.value,
-            ScheduleExecution.conversation_id.is_(None),
-            ScheduleExecution.started_at < now - after,
-        )
+        .where(ScheduleExecution.status == ExecutionStatus.RUNNING.value, pending, ScheduleExecution.started_at < now - after)
         .with_for_update(skip_locked=True)
+        .execution_options(populate_existing=True)
     )
     lost = 0
     for execution in found.scalars().all():
         if await db.scalar(select(func.pg_try_advisory_xact_lock(LAUNCH_LOCK, execution.id))):
-            await _fail(db, execution, "The run was lost before its conversation was made.", now)
+            detail = (
+                "The sandbox did not confirm the scheduled message before the recovery deadline."
+                if execution.dispatch_prompt is not None
+                else "The run was lost before its conversation was made."
+            )
+            await _fail(db, execution, detail, now)
             lost += 1
     await db.commit()
 

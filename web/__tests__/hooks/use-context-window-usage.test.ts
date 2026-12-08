@@ -57,13 +57,17 @@ describe("useContextWindowUsage", () => {
       cost: null,
       max_budget_per_task: null,
       usage: null,
+      sourceConversationId: null,
     });
     useActiveConversationMock.mockReturnValue({ data: CONVERSATION });
     useConversationMetricsMock.mockReturnValue({ data: undefined });
   });
 
   it("prefers the live WS store when it reports a usable context window", () => {
-    useMetricsStore.setState({ usage: storeUsage(200_000, 1234) });
+    useMetricsStore.setState({
+      usage: storeUsage(200_000, 1234),
+      sourceConversationId: CONVERSATION.id,
+    });
     useConversationMetricsMock.mockReturnValue({
       data: { accumulated_token_usage: restUsage(128_000, 500) },
     });
@@ -73,6 +77,8 @@ describe("useContextWindowUsage", () => {
     expect(result.current).toEqual({
       perTurnToken: 1234,
       contextWindow: 200_000,
+      inputTokens: 10,
+      outputTokens: 20,
     });
   });
 
@@ -86,11 +92,16 @@ describe("useContextWindowUsage", () => {
     expect(result.current).toEqual({
       perTurnToken: 500,
       contextWindow: 128_000,
+      inputTokens: 10,
+      outputTokens: 20,
     });
   });
 
   it("falls through to REST when the store reports a zero context window", () => {
-    useMetricsStore.setState({ usage: storeUsage(0, 999) });
+    useMetricsStore.setState({
+      usage: storeUsage(0, 999),
+      sourceConversationId: CONVERSATION.id,
+    });
     useConversationMetricsMock.mockReturnValue({
       data: { accumulated_token_usage: restUsage(128_000, 500) },
     });
@@ -100,6 +111,8 @@ describe("useContextWindowUsage", () => {
     expect(result.current).toEqual({
       perTurnToken: 500,
       contextWindow: 128_000,
+      inputTokens: 10,
+      outputTokens: 20,
     });
   });
 
@@ -125,7 +138,20 @@ describe("useContextWindowUsage", () => {
     expect(result.current).toEqual({
       perTurnToken: 0,
       contextWindow: 128_000,
+      inputTokens: 10,
+      outputTokens: 20,
     });
+  });
+
+  it("ignores token counts from a different conversation", () => {
+    useMetricsStore.setState({
+      usage: storeUsage(200_000, 1234),
+      sourceConversationId: "previous-chat",
+    });
+
+    const { result } = renderHook(() => useContextWindowUsage());
+
+    expect(result.current).toBeNull();
   });
 
   it("polls the REST snapshot only while a conversation is active", () => {

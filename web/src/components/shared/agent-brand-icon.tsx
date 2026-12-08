@@ -24,11 +24,6 @@ import { cn } from "#/utils/utils";
  */
 export type AgentBrandIconKind = "nexus" | ACPProviderIcon;
 
-// The Nexus wordmark renders at a 3:2 (width:height) ratio. Kept as a
-// named constant so the conversation chip and the onboarding tile (24×16)
-// stay visually identical — see ``AgentOptionIcon`` in choose-agent-step.tsx.
-const NEXUS_LOGO_ASPECT_RATIO = 3 / 2;
-
 interface AgentBrandIconProps {
   kind: AgentBrandIconKind;
   size?: number;
@@ -43,19 +38,11 @@ export function AgentBrandIcon({
   "data-testid": testId,
 }: AgentBrandIconProps) {
   if (kind === "nexus") {
-    // The shipped SVG draws the wordmark with ``fill="white"`` paths but
-    // leaves the two hand shapes as ``fill="transparent"`` (negative space).
-    // Recolor only the non-transparent paths to ``currentColor`` so the logo
-    // inherits the chip's text color *without* filling in the hands — a
-    // blanket ``[&_path]`` selector turns the whole mark into a solid blob.
     return (
       <NexusLogo
-        width={Math.round(size * NEXUS_LOGO_ASPECT_RATIO)}
+        width={size}
         height={size}
-        className={cn(
-          "shrink-0 [&_path:not([fill=transparent])]:fill-current",
-          className,
-        )}
+        className={cn("shrink-0", className)}
         data-testid={testId ?? "agent-brand-icon-nexus"}
         aria-hidden
       />

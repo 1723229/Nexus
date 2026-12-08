@@ -311,7 +311,7 @@ test("revoking one browser device denies its pending write; a new login cannot s
     const title = "Private " + randomUUID();
     const r = await page.request.post("/api/v1/projects", {
       headers: await csrf(page),
-      data: { name: title, visibility: "private" },
+      data: { name: title },
     });
     expect(r.status()).toBe(201);
     pid = (await r.json()).id;

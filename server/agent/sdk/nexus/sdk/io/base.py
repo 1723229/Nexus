@@ -15,12 +15,11 @@ class FileStore(ABC):
 
     @abstractmethod
     def write(self, path: str, contents: str | bytes) -> None:
-        """Write contents to a file at the specified path.
+        """Write contents to a file at the specified path."""
 
-        Args:
-            path: The file path where contents should be written.
-            contents: The data to write, either as string or bytes.
-        """
+    def write_with_mode(self, path: str, contents: str, mode: int) -> None:
+        """Write text with permissions when supported; other stores keep their policy."""
+        self.write(path, contents)
 
     @abstractmethod
     def read(self, path: str) -> str:

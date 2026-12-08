@@ -1,9 +1,8 @@
 import copy
 from collections.abc import Sequence
-from typing import Annotated, Any, cast
+from typing import TYPE_CHECKING, Annotated, Any, cast
 
 import httpx
-from litellm import ChatCompletionToolParam
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -17,6 +16,10 @@ from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponen
 from nexus.sdk.utils.pydantic_secrets import SecretField, is_redacted_secret
 
 from .chat_template import ChatTemplateRenderer
+
+
+if TYPE_CHECKING:
+    from litellm import ChatCompletionToolParam
 
 
 # ============================================================
@@ -207,7 +210,7 @@ class CriticClient(BaseModel):
     def apply_chat_template(
         self,
         messages: Sequence[dict],
-        tools: Sequence[ChatCompletionToolParam] | None = None,
+        tools: Sequence["ChatCompletionToolParam"] | None = None,
     ) -> str:
         renderer = self._get_template_renderer()
         msgs = self.normalize_messages(copy.deepcopy(messages))
@@ -240,7 +243,7 @@ class CriticClient(BaseModel):
     def classify_trace(
         self,
         messages: Sequence[dict],
-        tools: Sequence[ChatCompletionToolParam] | None = None,
+        tools: Sequence["ChatCompletionToolParam"] | None = None,
     ) -> ClassificationResponse:
         """POST /classify and parse response into ClassificationResponse."""
         formatted = self.apply_chat_template(messages, tools)

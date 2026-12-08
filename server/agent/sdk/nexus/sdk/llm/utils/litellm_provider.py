@@ -1,14 +1,9 @@
 from __future__ import annotations
 
 import logging
-import warnings
 from dataclasses import dataclass
-from typing import Any, cast
 
-
-with warnings.catch_warnings():
-    warnings.simplefilter("ignore")
-    import litellm
+from nexus.sdk.llm._litellm import litellm
 
 
 logger = logging.getLogger(__name__)
@@ -35,9 +30,8 @@ class LLMProvider:
     def from_model(cls, *, model: str, api_base: str | None) -> LLMProvider:
         """Parse a model string using LiteLLM's provider inference logic."""
         try:
-            get_llm_provider = cast(Any, litellm).get_llm_provider
             parsed_model, provider_name, _dynamic_key, _resolved_api_base = (
-                get_llm_provider(
+                litellm().get_llm_provider(
                     model=model,
                     custom_llm_provider=None,
                     api_base=api_base,

@@ -119,6 +119,87 @@ test("05 first-token wait uses generating with no reasoning disclosure", async (
   await expect(actions(page)).toHaveCount(0);
 });
 
+test("a new send shows one generating indicator through the server echo and first output", async ({
+  page,
+}) => {
+  const replay = await openReplyFixture(page, {
+    records: [prompt(), finish(ready)],
+  });
+  let releaseRequest!: () => void;
+  const held = new Promise<void>((resolve) => {
+    releaseRequest = resolve;
+  });
+  await page.route("**/api/conversations/*/events", async (route) => {
+    await held;
+    await route.fulfill({ status: 204 });
+  });
+
+  const text = "请继续核对。";
+  const input = page.getByTestId("chat-input");
+  await input.fill(text);
+  const request = page.waitForRequest(
+    (r) =>
+      new URL(r.url()).pathname.endsWith("/events") && r.method() === "POST",
+  );
+  await page.getByTestId("submit-button").click();
+  const sent = (await request).postDataJSON();
+  await expect(waits(page)).toHaveText("正在生成", { timeout: 500 });
+
+  replay.durable(2, { ...prompt(text), id: sent.client_message_id });
+  await expect(
+    page.getByTestId("user-message").filter({ hasText: text }),
+  ).not.toHaveAttribute("data-pending-status");
+  await expect(waits(page)).toHaveText("正在生成");
+  await expect(waits(page)).toHaveCount(1);
+
+  releaseRequest();
+  replay.status("running");
+  await expect(waits(page)).toHaveText("正在生成", { timeout: 500 });
+  await capturePlatformEvidence(page, "instant-generating", {
+    evidence: "controlled browser replay",
+  });
+
+  const item = { item_id: "follow-up", attempt: 1 };
+  replay.send({ type: "item_started", anchor_seq: 2, ...item });
+  await expect(waits(page)).toHaveText("正在生成");
+  replay.send({
+    type: "delta",
+    kind: "text",
+    content: "正在核对。",
+    order: 0,
+    ...item,
+  });
+  await expect(bubble(page).last()).toContainText("正在核对。");
+  await expect(waits(page)).toHaveCount(0);
+  replay.durable(3, finish("核对完成。", undefined, "follow-up"));
+  replay.status("finished");
+  await expect(bubble(page).last()).toContainText("核对完成。");
+  await expect(waits(page)).toHaveCount(0);
+});
+
+test("a failed send clears its generating indicator", async ({ page }) => {
+  await openReplyFixture(page);
+  let releaseRequest!: () => void;
+  const held = new Promise<void>((resolve) => {
+    releaseRequest = resolve;
+  });
+  await page.route("**/api/conversations/*/events", async (route) => {
+    await held;
+    await route.fulfill({
+      status: 503,
+      json: { detail: "QA send failed" },
+    });
+  });
+  await page.getByTestId("chat-input").fill("测试发送失败");
+  await page.getByTestId("submit-button").click();
+  await expect(waits(page)).toHaveText("正在生成", { timeout: 500 });
+  releaseRequest();
+  await expect(
+    page.getByTestId("user-message").filter({ hasText: "测试发送失败" }),
+  ).toHaveAttribute("data-pending-status", "error");
+  await expect(waits(page)).toHaveCount(0);
+});
+
 test("06 reasoning delta and two text deltas become one finished answer", async ({
   page,
 }) => {
@@ -181,6 +262,7 @@ test("07 reading older text during streaming does not lose the scroll position",
   });
   await expect(bubble(page)).toContainText("第 65 项");
   const scroller = page.getByTestId("chat-scroll-container");
+  await expect(scroller).toHaveCSS("scrollbar-width", "none");
   const gap = () =>
     scroller.evaluate(
       (node) => node.scrollHeight - node.clientHeight - node.scrollTop,

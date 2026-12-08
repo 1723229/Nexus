@@ -363,40 +363,41 @@ test("sidebar project picker, rename, pin, archive, mentions, bulk cancellation 
     ).toBeOK();
     const project = await api.post("/api/v1/projects", {
       headers,
-      data: { name: prefix, visibility: "private" },
+      data: { name: prefix },
     });
     expect(project.status()).toBe(201);
     projectId = (await project.json()).id;
 
     await page.goto(`/conversations/${personal}`);
-    const pick = page.getByTestId("conversation-panel-new-thread-picker");
+    const newChat = page.getByTestId("sidebar-conversations-link");
     const draft = page.getByTestId("chat-input");
     await draft.fill("unfinished message");
-    await page
-      .getByTestId("conversation-project-filter")
-      .selectOption(String(projectId));
-    await expect(page).toHaveURL(new RegExp(`/conversations/${personal}$`));
-    await expect(draft).toHaveText("unfinished message");
+    const pickProject = async (id: number | "none") => {
+      await page.getByTestId("sidebar-project-switcher").click();
+      await page.getByTestId(`project-switcher-option-${id}`).click();
+      await expect(page).toHaveURL(/\/conversations$/);
+    };
+    await pickProject(projectId!);
     await expect(sidebarRow(page, personal)).toHaveCount(0);
     expect(await chatIds(api)).toEqual([personal]);
-    const [start] = await Promise.all([
-      page.waitForResponse(
-        (r) =>
-          new URL(r.url()).pathname === "/api/conversations" &&
-          r.request().method() === "POST",
-        { timeout: 120_000 },
-      ),
-      pick.click(),
-    ]);
+    await newChat.click();
+    await expect(page.getByTestId("new-chat")).toBeVisible();
+    expect(await chatIds(api)).toEqual([personal]);
+    const start = await api.post("/api/conversations", {
+      headers,
+      data: { project_id: projectId },
+      timeout: 120_000,
+    });
     expect(start.status()).toBe(201);
     const projectChat = await start.json();
     owned.push(projectChat.id);
     expect(projectChat.project_id).toBe(projectId);
-    await page.waitForURL(
-      (u) => u.pathname === `/conversations/${projectChat.id}`,
-    );
+    await newChat.click();
+    await expect(page).toHaveURL(new RegExp(`/conversations/${projectChat.id}$`));
 
-    await page.getByTestId("conversation-project-filter").selectOption("");
+    await pickProject("none");
+    await sidebarRow(page, personal).click();
+    await expect(draft).toHaveText("unfinished message");
 
     await test.step("persist the title, pin and archive states through the row actions", async () => {
       await rowMenu(page, personal);
@@ -450,8 +451,8 @@ test("sidebar project picker, rename, pin, archive, mentions, bulk cancellation 
       await input.fill("");
     });
 
-    async function bulkConfirmation() {
-      expect(await chatIds(api)).toEqual([...owned].sort());
+    async function bulkConfirmation(id: string) {
+      await expect(sidebarRow(page, id)).toBeVisible();
       const visible = await page
         .locator('a[href^="/conversations/"]')
         .evaluateAll((links) =>
@@ -465,14 +466,14 @@ test("sidebar project picker, rename, pin, archive, mentions, bulk cancellation 
             ),
           ].sort(),
         );
-      expect(visible).toEqual([...owned].sort());
+      expect(visible).toEqual([id]);
       await page.getByTestId("conversation-layouts-toggle").click();
       await page.getByTestId("delete-all-conversations").click();
       const confirm = page.getByTestId("confirm-button");
       await expect(confirm).toBeEnabled();
       await expect(
         confirm.locator("xpath=ancestor::*[@role='dialog'][1]"),
-      ).toContainText(/\b2\b/);
+      ).toContainText(/\b1\b/);
       return confirm;
     }
 
@@ -490,11 +491,14 @@ test("sidebar project picker, rename, pin, archive, mentions, bulk cancellation 
       deleted.push(id);
       return r.continue();
     });
-    await bulkConfirmation();
+    await bulkConfirmation(personal);
     await page.getByTestId("cancel-button").click();
     expect(await chatIds(api)).toEqual([...owned].sort());
     expect(deleted).toEqual([]);
-    await (await bulkConfirmation()).click();
+    await (await bulkConfirmation(personal)).click();
+    await expect.poll(() => chatIds(api)).toEqual([projectChat.id]);
+    await pickProject(projectId!);
+    await (await bulkConfirmation(projectChat.id)).click();
     await expect.poll(() => chatIds(api)).toEqual([]);
     expect(deleted.sort()).toEqual([...owned].sort());
     expect(await chatIds(other)).toEqual([foreignId]);

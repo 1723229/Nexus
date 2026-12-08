@@ -1,0 +1,130 @@
+/* OpenDesign's file strip and preview canvas, sized to the conversation drawer. */
+.workspace {
+  container: file-workspace / inline-size;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  background: var(--nx-color-base);
+}
+
+.path {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 12px;
+  color: var(--nx-text-secondary);
+  font-size: 12px;
+}
+
+.strip {
+  display: flex;
+  min-height: 42px;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  border-bottom: 1px solid var(--nx-border);
+  padding: 4px 8px;
+}
+
+.tab {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-height: 30px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: var(--nx-text-secondary);
+}
+
+.tab:hover {
+  background: var(--nx-surface);
+  color: var(--nx-foreground);
+}
+
+.tab:has([aria-selected="true"]) {
+  border-color: var(--nx-border);
+  background: var(--nx-surface-raised);
+  color: var(--nx-foreground);
+}
+
+.tool {
+  display: inline-flex;
+  min-width: 30px;
+  min-height: 30px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  color: var(--nx-text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.tool:hover:not(:disabled),
+.tool[aria-pressed="true"] {
+  background: var(--nx-interactive-hover);
+  color: var(--nx-foreground);
+}
+
+.tool:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.tree {
+  max-width: 36%;
+  background: var(--nx-surface);
+}
+
+.toolbar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  padding: 5px 8px;
+  background: var(--nx-color-base);
+}
+
+.mode {
+  border: 1px solid var(--nx-border);
+  background: var(--nx-surface);
+}
+
+.mode [aria-checked="true"] {
+  background: var(--nx-color-base);
+  box-shadow: 0 1px 2px
+    color-mix(in srgb, var(--nx-foreground) 14%, transparent);
+}
+
+.preview {
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+  margin: 0 8px 8px;
+  border: 1px solid var(--nx-border);
+  border-radius: 9px;
+  background: var(--nx-color-base);
+}
+
+@container file-workspace (max-width: 440px) {
+  .body {
+    flex-direction: column;
+  }
+
+  .tree {
+    width: 100%;
+    max-width: none;
+    max-height: min(28%, 9rem);
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--nx-border);
+  }
+
+  .body > :global([data-testid="files-tab-tree-resize-handle"]) {
+    display: none;
+  }
+}

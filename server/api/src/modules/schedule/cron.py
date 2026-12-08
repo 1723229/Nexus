@@ -22,6 +22,10 @@ class InvalidScheduleError(ValueError):
     """The cron expression or the time zone is not usable; the message names which, never echoes it."""
 
 
+class ScheduleExhausted(InvalidScheduleError):
+    """A valid schedule has no further occurrence."""
+
+
 def check_timezone(name: str) -> str:
     """The zone name, when it is one."""
     try:
@@ -41,11 +45,14 @@ def check_cron(expression: str) -> str:
     if not croniter.is_valid(expression):
         raise InvalidScheduleError("The cron expression is not valid.")
 
+    fires = []
     try:
         walker = croniter(expression, PROBE_START)
-        fires = [walker.get_next(datetime) for _ in range(SAMPLE)]
+        for _ in range(SAMPLE):
+            fires.append(walker.get_next(datetime))
     except CroniterBadDateError as error:
-        raise InvalidScheduleError("The cron expression never fires.") from error
+        if not fires:
+            raise InvalidScheduleError("The cron expression never fires.") from error
     except (CroniterError, CroniterBadTypeRangeError) as error:
         raise InvalidScheduleError("The cron expression is not valid.") from error
 
@@ -85,14 +92,9 @@ def next_tick(expression: str, timezone: str, now: datetime) -> datetime:
     try:
         zone = ZoneInfo(timezone)
         fired: datetime = croniter(expression, now.astimezone(zone)).get_next(datetime)
-    except (
-        ZoneInfoNotFoundError,
-        ValueError,
-        OSError,
-        CroniterError,
-        CroniterBadDateError,
-        CroniterBadTypeRangeError,
-    ) as error:
+    except CroniterBadDateError as error:
+        raise ScheduleExhausted("The schedule has no further occurrence.") from error
+    except (ZoneInfoNotFoundError, ValueError, OSError, CroniterError, CroniterBadTypeRangeError) as error:
         raise InvalidScheduleError("The schedule cannot be read.") from error
 
     return fired.astimezone(UTC)

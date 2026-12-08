@@ -55,13 +55,12 @@ export const useUnifiedPauseConversation = () => {
       }
       toast.success(t(I18nKey.TOAST$CONVERSATION_STOPPED), TOAST_OPTIONS);
 
-      // Drop the runtime URL immediately so this mounted route cannot reconnect
-      // to the sandbox being paused. Leave sandbox_status server-authored: the
-      // conversation route uses PAUSED as the signal to auto-resume when a user
-      // later reopens an already-paused cloud conversation.
+      // Close the socket while keeping the address for the next message.
       patchConversationInCache(queryClient, variables.conversationId, {
         execution_status: ExecutionStatus.PAUSED,
-        conversation_url: null,
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["user", "conversation", variables.conversationId],
       });
 
       if (currentConversationId === variables.conversationId) {

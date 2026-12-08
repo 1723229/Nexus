@@ -1,8 +1,7 @@
 import type { RefObject } from "react";
-import { useState, useCallback, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { useAutoResize } from "#/hooks/use-auto-resize";
 import { isBottomAnchored } from "#/hooks/use-drag-resize";
-import { CHAT_INPUT } from "#/utils/constants";
 import {
   IMessageToSend,
   useConversationStore,
@@ -20,8 +19,9 @@ export const useGripResize = (
   // the top grip would grow the box downward, so we disable the grip.
   const [canResize, setCanResize] = useState(true);
 
-  const { setShouldHideSuggestions, clearMessageToSend } =
-    useConversationStore();
+  const clearMessageToSend = useConversationStore(
+    (state) => state.clearMessageToSend,
+  );
 
   useEffect(() => {
     const check = () => setCanResize(isBottomAnchored());
@@ -30,17 +30,6 @@ export const useGripResize = (
     return () => window.removeEventListener("resize", check);
   }, []);
 
-  // Callback to handle height changes and manage suggestions visibility
-  const handleHeightChange = useCallback(
-    (height: number) => {
-      // Hide suggestions when input height exceeds the threshold
-      const shouldHideChatSuggestions = height > CHAT_INPUT.HEIGHT_THRESHOLD;
-      setShouldHideSuggestions(shouldHideChatSuggestions);
-    },
-    [setShouldHideSuggestions],
-  );
-
-  // Use the auto-resize hook with height change callback
   const {
     smartResize,
     handleGripMouseDown,
@@ -50,7 +39,6 @@ export const useGripResize = (
   } = useAutoResize(chatInputRef as React.RefObject<HTMLElement | null>, {
     minHeight: 20,
     maxHeight: 400,
-    onHeightChange: handleHeightChange,
     value: messageToSend ?? undefined,
     onValueApplied: clearMessageToSend, // one-shot consume (see store action)
     enableManualResize: true,

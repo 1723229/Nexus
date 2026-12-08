@@ -122,7 +122,9 @@ async def test_a_candidate_is_refused_when_the_key_does_not_match_the_engine(
         identifier = await create(db_session, test_user["id"], _request(), driver=driver, config=config, client=client)
     instance = await _instance(db_session, identifier)
     assert instance.endpoint is not None
-    wrong_generation = Candidate(identifier, instance.lease_generation, instance.key_generation + 5, instance.endpoint)
+    wrong_generation = Candidate(
+        identifier, instance.lease_generation, instance.key_generation + 5, instance.endpoint, test_user["id"]
+    )
 
     assert await reclaim(db_session, wrong_generation, driver=driver, check=check) is False
 

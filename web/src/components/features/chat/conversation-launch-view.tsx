@@ -12,7 +12,10 @@ import {
 } from "./chat-layout";
 import { useConversationLaunchStore } from "#/stores/conversation-launch-store";
 import { useConversationStore } from "#/stores/conversation-store";
+import { useConversationProjectFilter } from "#/stores/conversation-project-filter-store";
+import { useResourceChoices } from "#/stores/resource-choices";
 import { useNavigation } from "#/context/navigation-context";
+import { useConversationWebSocket } from "#/contexts/conversation-websocket-context";
 
 /** What a new conversation shows while its sandbox starts: the first message, then the progress. */
 export function ConversationLaunchView({ launchId }: { launchId: string }) {
@@ -21,6 +24,14 @@ export function ConversationLaunchView({ launchId }: { launchId: string }) {
     (state) => state.launches[launchId],
   );
   const editing = useRef(false);
+  const socket = useConversationWebSocket();
+  const socketReady =
+    socket?.isHistoryReady && socket.mainConnectionState === "OPEN";
+
+  useEffect(() => {
+    if (socketReady)
+      useConversationLaunchStore.getState().update(launchId, { socketReady });
+  }, [launchId, socketReady]);
 
   useEffect(
     () => () => {
@@ -38,10 +49,11 @@ export function ConversationLaunchView({ launchId }: { launchId: string }) {
     navigate(`/conversations/${launch.targetId}`, { replace: true });
   }, [launch?.targetId, launchId, navigate, currentPath]);
 
-  // A reload loses the in-memory launch; there is nothing to show then.
+  // A reload loses the in-memory launch; only the temporary route is then empty.
   useEffect(() => {
-    if (!launch) navigate("/conversations");
-  }, [launch, navigate]);
+    if (!launch && currentPath === `/conversations/${launchId}`)
+      navigate("/conversations");
+  }, [launch, launchId, currentPath, navigate]);
 
   if (!launch) return null;
 
@@ -78,10 +90,14 @@ export function ConversationLaunchView({ launchId }: { launchId: string }) {
                 error={launch.error}
                 retryable={launch.retryable}
                 onEdit={() => {
-                  if (launch.retry)
+                  if (launch.retry) {
+                    const projectId = launch.retry.projectId ?? null;
+                    useConversationProjectFilter.getState().select(projectId);
+                    useResourceChoices.setState({ choices: launch.retry.choices ?? [] });
                     useConversationLaunchStore
                       .getState()
-                      .setHomeDraft(launch.retry);
+                      .setHomeDraft(projectId, launch.retry);
+                  }
                   useConversationStore
                     .getState()
                     .setMessageToSend(launch.message, "home");

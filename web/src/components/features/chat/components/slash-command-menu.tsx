@@ -1,13 +1,9 @@
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { FileText } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { cn } from "#/utils/utils";
-import {
-  dropdownInstantColorClassName,
-  dropdownMenuListClassName,
-} from "#/utils/dropdown-classes";
-import { Text } from "#/ui/typography";
 import { SlashCommandItem } from "#/hooks/chat/use-slash-command";
 import { I18nKey } from "#/i18n/declaration";
+import styles from "../composer.module.css";
 
 /**
  * Strip common inline Markdown syntax so descriptions render as plain text.
@@ -80,6 +76,7 @@ interface SlashCommandMenuItemProps {
   item: SlashCommandItem;
   isSelected: boolean;
   onSelect: (item: SlashCommandItem) => void;
+  onHover?: () => void;
   ref?: React.Ref<HTMLButtonElement>;
 }
 
@@ -87,8 +84,10 @@ function SlashCommandMenuItem({
   item,
   isSelected,
   onSelect,
+  onHover,
   ref,
 }: SlashCommandMenuItemProps) {
+  const { t } = useTranslation("nexus");
   const description = useMemo(() => {
     if ("description" in item.skill && item.skill.description) {
       return stripMarkdown(item.skill.description);
@@ -105,22 +104,26 @@ function SlashCommandMenuItem({
       aria-selected={isSelected}
       ref={ref}
       type="button"
-      className={cn(
-        "w-full px-3 py-2.5 text-left",
-        dropdownInstantColorClassName,
-        isSelected ? "bg-tertiary" : "hover:bg-surface-raised",
-      )}
-      onMouseDown={(e) => {
-        // Use mouseDown instead of click to fire before input blur
-        e.preventDefault();
-        onSelect(item);
-      }}
+      className={styles.slashItem}
+      tabIndex={-1}
+      onMouseDown={(e) => e.preventDefault()}
+      onMouseEnter={onHover}
+      onClick={() => onSelect(item)}
+      title={description ?? item.command}
     >
-      <Text className="font-normal">{item.command}</Text>
-      {description && (
-        <Text className="text-xs text-muted mt-0.5 truncate block">
-          {description}
-        </Text>
+      <FileText className={styles.slashIcon} size={15} aria-hidden />
+      <span className={styles.slashItemBody}>
+        <strong>{item.command}</strong>
+        {description && <span>{description}</span>}
+      </span>
+      {item.skill.origin && (
+        <span className={styles.slashScope}>
+          {t(
+            item.skill.origin === "user"
+              ? I18nKey.MCP$SCOPE_BADGE_USER
+              : I18nKey.MCP$SCOPE_BADGE_GLOBAL,
+          )}
+        </span>
       )}
     </button>
   );
@@ -130,15 +133,47 @@ interface SlashCommandMenuProps {
   items: SlashCommandItem[];
   selectedIndex: number;
   onSelect: (item: SlashCommandItem) => void;
+  onHover?: (index: number) => void;
 }
 
 export function SlashCommandMenu({
   items,
   selectedIndex,
   onSelect,
+  onHover,
 }: SlashCommandMenuProps) {
   const { t } = useTranslation("nexus");
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  // OpenDesign keeps the floating list within the visible space on either
+  // side of the composer. The list scrolls independently of its header.
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    const anchor = menu?.parentElement;
+    if (!menu || !anchor) return;
+    const position = () => {
+      const rect = anchor.getBoundingClientRect();
+      const composer = anchor.closest('[data-testid="composer-surface"]');
+      const bounds = composer?.getBoundingClientRect() ?? rect;
+      const above = bounds.top - 16;
+      const below = window.innerHeight - bounds.bottom - 16;
+      const openAbove = below < 320 && above >= below;
+      menu.dataset.side = openAbove ? "above" : "below";
+      menu.style.setProperty(
+        "--slash-gap",
+        `${8 + (openAbove ? rect.top - bounds.top : bounds.bottom - rect.bottom)}px`,
+      );
+      menu.style.maxHeight = `${Math.max(0, Math.min(320, openAbove ? above : below))}px`;
+    };
+    position();
+    window.addEventListener("resize", position);
+    window.addEventListener("scroll", position, true);
+    return () => {
+      window.removeEventListener("resize", position);
+      window.removeEventListener("scroll", position, true);
+    };
+  }, [items.length]);
 
   // Keep refs array in sync with items length
   useEffect(() => {
@@ -157,21 +192,31 @@ export function SlashCommandMenu({
 
   return (
     <div
-      role="listbox"
-      aria-label={t(I18nKey.CHAT_INTERFACE$COMMANDS)}
-      className="absolute bottom-full left-0 w-full mb-1 bg-surface border border-border-subtle rounded-lg shadow-lg max-h-75 overflow-y-auto custom-scrollbar z-50"
+      ref={menuRef}
+      className={styles.slashPopover}
       data-testid="slash-command-menu"
     >
-      <div className="px-3 py-2 text-xs text-muted border-b border-border-subtle">
-        {t(I18nKey.CHAT_INTERFACE$COMMANDS)}
+      <div className={styles.slashHeader}>
+        <span>
+          {t(I18nKey.SKILLREG$TITLE)}{" "}
+          <span className={styles.slashCount}>{items.length}</span>
+        </span>
+        <span className={styles.slashHint} aria-hidden>
+          ↑ ↓ <kbd>Enter</kbd>
+        </span>
       </div>
-      <div className={dropdownMenuListClassName}>
+      <div
+        className={styles.slashList}
+        role="listbox"
+        aria-label={t(I18nKey.CHAT_INTERFACE$COMMANDS)}
+      >
         {items.map((item, index) => (
           <SlashCommandMenuItem
             key={item.command}
             item={item}
             isSelected={index === selectedIndex}
             onSelect={onSelect}
+            onHover={() => onHover?.(index)}
             ref={(el) => {
               itemRefs.current[index] = el;
             }}

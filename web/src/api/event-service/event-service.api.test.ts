@@ -7,6 +7,7 @@ const {
   getAgentServerClientOptionsMock,
   getAgentServerHttpClientOptionsMock,
   getEventCountMock,
+  agentServerGetMock,
   remoteEventsListConstructorMock,
   remoteSearchMock,
   respondToConfirmationMock,
@@ -17,12 +18,16 @@ const {
   getAgentServerClientOptionsMock: vi.fn(),
   getAgentServerHttpClientOptionsMock: vi.fn(),
   getEventCountMock: vi.fn(),
+  agentServerGetMock: vi.fn(),
   remoteEventsListConstructorMock: vi.fn(),
   remoteSearchMock: vi.fn(),
   respondToConfirmationMock: vi.fn(),
 }));
 
 vi.mock("@nexus/client/clients", () => ({
+  AgentServerClient: class {
+    get = agentServerGetMock;
+  },
   ConversationClient: class {
     constructor(options: unknown) {
       conversationClientConstructorMock(options);
@@ -203,6 +208,88 @@ describe("EventService", () => {
         sessionApiKey: undefined,
       });
       expect(remoteSearchMock).toHaveBeenCalledWith({ limit: 100 });
+    });
+  });
+
+  describe("readHistory", () => {
+    it("asks the platform for the page with the default limit", async () => {
+      agentServerGetMock.mockResolvedValue({
+        items: [{ id: "a" }, { id: "b" }],
+        next_page_id: "c",
+        tail_seq: 7,
+      });
+
+      await expect(EventService.readHistory("conversation-1")).resolves.toEqual(
+        {
+          items: [{ id: "a" }, { id: "b" }],
+          next_page_id: "c",
+          tail_seq: 7,
+        },
+      );
+
+      expect(agentServerGetMock).toHaveBeenCalledWith(
+        "/api/conversations/conversation-1/history",
+        { params: { limit: 100 } },
+      );
+    });
+
+    it("passes the page id, the order and the limit it was given", async () => {
+      agentServerGetMock.mockResolvedValue({ items: [] });
+
+      await EventService.readHistory("conversation-1", {
+        limit: 25,
+        pageId: "page-9",
+        sortOrder: "TIMESTAMP_DESC",
+      });
+
+      expect(agentServerGetMock).toHaveBeenCalledWith(
+        "/api/conversations/conversation-1/history",
+        {
+          params: {
+            limit: 25,
+            page_id: "page-9",
+            sort_order: "TIMESTAMP_DESC",
+          },
+        },
+      );
+    });
+
+    it("leaves out a page id and an order it was not given", async () => {
+      agentServerGetMock.mockResolvedValue({ items: [] });
+
+      await EventService.readHistory("conversation-1", { limit: 5 });
+
+      const [, options] = agentServerGetMock.mock.calls[0];
+      expect(Object.keys(options.params).sort()).toEqual(["limit"]);
+    });
+
+    it("answers an empty page with no next page for an empty response", async () => {
+      agentServerGetMock.mockResolvedValue(undefined);
+
+      await expect(EventService.readHistory("conversation-1")).resolves.toEqual(
+        {
+          items: [],
+          next_page_id: null,
+          tail_seq: undefined,
+        },
+      );
+    });
+
+    it("keeps a missing next page id as null so the caller can tell the end", async () => {
+      agentServerGetMock.mockResolvedValue({ items: [{ id: "a" }] });
+
+      const page = await EventService.readHistory("conversation-1");
+
+      expect(page.next_page_id).toBeNull();
+      expect(page.items).toHaveLength(1);
+    });
+
+    it("lets a failed request reach the caller", async () => {
+      agentServerGetMock.mockRejectedValue(new Error("404"));
+
+      await expect(EventService.readHistory("conversation-1")).rejects.toThrow(
+        "404",
+      );
     });
   });
 });

@@ -619,6 +619,21 @@ class AgentServerConversationService {
     };
   }
 
+  static async switchAcpEffort(
+    conversationId: string,
+    effort: string,
+    conversationUrl?: string | null,
+    sessionApiKey?: string | null,
+  ): Promise<void> {
+    await new ConversationClient(
+      getAgentServerClientOptions({
+        conversationId,
+        conversationUrl,
+        sessionApiKey,
+      }),
+    ).switchAcpEffort(conversationId, effort);
+  }
+
   /**
    * Force condensation ("compact") of the conversation history via
    * `POST /api/conversations/{id}/condense`. Calls the conversation's own
@@ -642,7 +657,11 @@ class AgentServerConversationService {
   ): Promise<AppConversationPage> {
     const client = new AgentServerClient(getAgentServerClientOptions());
     const data = await client.get("/api/conversations", {
-      params: { limit, page_id: pageId, project_id: projectId ?? undefined },
+      params: {
+        limit,
+        page_id: pageId,
+        project_id: projectId === null ? "none" : projectId,
+      },
     });
 
     return readConversationSearchPage(data);

@@ -51,10 +51,6 @@ vi.mock("#/hooks/use-agent-state", () => ({
   })),
 }));
 
-vi.mock("#/components/features/chat/chat-suggestions", () => ({
-  ChatSuggestions: () => <div data-testid="chat-suggestions" />,
-}));
-
 vi.mock("#/components/features/chat/interactive-chat-box", () => ({
   InteractiveChatBox: () => <div data-testid="interactive-chat-box" />,
 }));

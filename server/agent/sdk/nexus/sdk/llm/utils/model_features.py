@@ -6,15 +6,7 @@ from fnmatch import fnmatchcase
 from functools import cache
 from typing import Any, Literal, cast
 
-from litellm import (
-    OpenAIGPT5Config,
-    get_llm_provider,
-    get_supported_openai_params,
-)
-from litellm.exceptions import BadRequestError
-from litellm.llms.openai.chat.gpt_transformation import OpenAIGPTConfig
-from litellm.utils import supports_vision as litellm_supports_vision
-
+from nexus.sdk.llm._litellm import litellm, submodule
 from nexus.sdk.llm.utils.nexus_provider import NEXUS_PROVIDER_PREFIX
 
 
@@ -151,23 +143,25 @@ def _normalized_supported_openai_params(
     if not normalized:
         return frozenset()
 
+    lite = litellm()
+
     # Split the provider prefix ourselves: LiteLLM >=1.105 checks the unsplit
     # name against the OpenAI catalog, so `openai/gpt-4o` looks unknown and is
     # reported as accepting `reasoning_effort`.
     try:
-        bare_model, provider, _, _ = get_llm_provider(model=normalized)
-    except BadRequestError:
+        bare_model, provider, _, _ = lite.get_llm_provider(model=normalized)
+    except submodule("exceptions").BadRequestError:
         params = None
     else:
         if provider == "openai":
             params = _openai_supported_params(bare_model)
         else:
-            params = get_supported_openai_params(
+            params = lite.get_supported_openai_params(
                 model=bare_model,
                 custom_llm_provider=provider,
             )
     if not params and provider_hint:
-        params = get_supported_openai_params(
+        params = lite.get_supported_openai_params(
             model=normalized,
             custom_llm_provider=provider_hint,
         )
@@ -184,10 +178,12 @@ def _openai_supported_params(model: str) -> list[str]:
     """
     if model.startswith("ft:"):
         model = model.split(":")[1]  # ft:<base>:<org>:<suffix>:<id>
-    params = get_supported_openai_params(model=model, custom_llm_provider="openai")
-    if OpenAIGPTConfig.is_openai_catalog_model(
+    lite = litellm()
+    params = lite.get_supported_openai_params(model=model, custom_llm_provider="openai")
+    gpt_config = submodule("llms.openai.chat.gpt_transformation").OpenAIGPTConfig
+    if gpt_config.is_openai_catalog_model(model) or lite.OpenAIGPT5Config.is_model_gpt_5_model(
         model
-    ) or OpenAIGPT5Config.is_model_gpt_5_model(model):
+    ):
         return params or []
     return [p for p in params or () if p != "reasoning_effort"]
 
@@ -309,7 +305,7 @@ def _model_supports_vision(model: str | None) -> bool:
     normalized = _normalize_model_for_litellm(model)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return bool(normalized and litellm_supports_vision(normalized))
+        return bool(normalized and submodule("utils").supports_vision(normalized))
 
 
 def _optional_bool(source: Mapping[str, Any] | None, key: str) -> bool | None:

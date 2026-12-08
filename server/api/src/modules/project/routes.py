@@ -1,31 +1,24 @@
-"""Projects, their members and their join requests.
-
-A project is reachable by its members, and by everyone when it is ``listed``; a private
-one answers 404 to anyone else, so a name does not reveal that somebody else's project is
-there. What a member may do is decided by their role: a maintainer manages the project and
-its members, a member works in it, a viewer only reads.
-"""
+"""Project management, membership and memory routes."""
 
 from typing import Annotated
 
-from fastapi import APIRouter, Path, Response, status
+from fastapi import APIRouter, Path, Query, Response, status
 from fastcrud import PaginatedListResponse, compute_offset, paginated_response
 
-from ...infrastructure.auth.deps import CurrentPrincipalDep
+from ...infrastructure.auth.deps import CurrentPrincipalDep, SessionPrincipalDep
 from ...infrastructure.config.settings import settings
 from ...infrastructure.dependencies import AsyncSessionDep
 from ..common.pagination import MAX_INTEGER_ID, ItemsPerPageDep, PageDep
 from .dependencies import ProjectServiceDep
 from .memory import project_memory_dir, visible_file, visible_files
 from .schemas import (
-    JoinRequestCreate,
-    JoinRequestDecision,
-    JoinRequestRead,
     MemoryFileContent,
     MemoryFileRead,
+    ProjectCandidate,
     ProjectCreate,
     ProjectMemberAdd,
     ProjectMemberRead,
+    ProjectMembersUpdate,
     ProjectMemberUpdate,
     ProjectRead,
     ProjectUpdate,
@@ -33,7 +26,6 @@ from .schemas import (
 
 ProjectIdDep = Annotated[int, Path(ge=1, le=MAX_INTEGER_ID, description="Project ID")]
 UserIdDep = Annotated[int, Path(ge=1, le=MAX_INTEGER_ID, description="User ID")]
-JoinRequestIdDep = Annotated[int, Path(ge=1, le=MAX_INTEGER_ID, description="Join request ID")]
 
 router = APIRouter(tags=["Projects"])
 
@@ -51,7 +43,7 @@ async def list_projects(
     page: PageDep = 1,
     items_per_page: ItemsPerPageDep = 10,
 ) -> dict:
-    """Every listed project, plus the private ones the caller is a member of."""
+    """The projects the caller belongs to."""
     found, total = await projects.list_visible(
         principal.user_id, db, offset=compute_offset(page, items_per_page), limit=items_per_page
     )
@@ -85,7 +77,7 @@ async def create_project(
     summary="Read a project",
     responses={
         401: {"description": "Not authenticated"},
-        404: {"description": "No such project, or it is private and you are not in it"},
+        404: {"description": "No such project, or you are not a member"},
     },
 )
 async def read_project(
@@ -104,7 +96,7 @@ async def read_project(
     responses={
         401: {"description": "Not authenticated"},
         403: {"description": "Only a maintainer may"},
-        404: {"description": "No such project, or it is private and you are not in it"},
+        404: {"description": "No such project, or you are not a member"},
         409: {"description": "Another project holds that name"},
     },
 )
@@ -125,7 +117,7 @@ async def update_project(
     responses={
         401: {"description": "Not authenticated"},
         403: {"description": "Only a maintainer may"},
-        404: {"description": "No such project, or it is private and you are not in it"},
+        404: {"description": "No such project, or you are not a member"},
         409: {"description": "Move or delete the project's conversations first"},
     },
 )
@@ -147,7 +139,7 @@ async def delete_project(
     summary="List a project's members",
     responses={
         401: {"description": "Not authenticated"},
-        404: {"description": "No such project, or it is private and you are not in it"},
+        404: {"description": "No such project, or you are not a member"},
     },
 )
 async def list_members(
@@ -166,8 +158,8 @@ async def list_members(
     summary="Add a member",
     responses={
         401: {"description": "Not authenticated"},
-        403: {"description": "Only a maintainer may"},
-        404: {"description": "No such project, or it is private and you are not in it"},
+        403: {"description": "Only the project owner may"},
+        404: {"description": "No such project, or you are not a member"},
         409: {"description": "Already a member"},
     },
 )
@@ -175,10 +167,10 @@ async def add_member(
     project_id: ProjectIdDep,
     payload: ProjectMemberAdd,
     db: AsyncSessionDep,
-    principal: CurrentPrincipalDep,
+    principal: SessionPrincipalDep,
     projects: ProjectServiceDep,
 ) -> ProjectMemberRead:
-    """Add an account, and answer any pending request of theirs with approval."""
+    """Add an active system account at the requested role."""
     return await projects.add_member(project_id, principal.user_id, payload, db)
 
 
@@ -188,9 +180,9 @@ async def add_member(
     summary="Change a member's role",
     responses={
         401: {"description": "Not authenticated"},
-        403: {"description": "Only a maintainer may"},
+        403: {"description": "Only the project owner may"},
         404: {"description": "No such project or member"},
-        409: {"description": "That would leave the project with no maintainer"},
+        409: {"description": "The project owner must stay a maintainer"},
     },
 )
 async def set_member_role(
@@ -198,7 +190,7 @@ async def set_member_role(
     user_id: UserIdDep,
     payload: ProjectMemberUpdate,
     db: AsyncSessionDep,
-    principal: CurrentPrincipalDep,
+    principal: SessionPrincipalDep,
     projects: ProjectServiceDep,
 ) -> ProjectMemberRead:
     return await projects.set_member_role(project_id, principal.user_id, user_id, payload.role, db)
@@ -210,16 +202,16 @@ async def set_member_role(
     summary="Remove a member",
     responses={
         401: {"description": "Not authenticated"},
-        403: {"description": "Only a maintainer may"},
+        403: {"description": "Only the project owner may"},
         404: {"description": "No such project or member"},
-        409: {"description": "That would leave the project with no maintainer"},
+        409: {"description": "The project owner must stay a maintainer"},
     },
 )
 async def remove_member(
     project_id: ProjectIdDep,
     user_id: UserIdDep,
     db: AsyncSessionDep,
-    principal: CurrentPrincipalDep,
+    principal: SessionPrincipalDep,
     projects: ProjectServiceDep,
 ) -> Response:
     await projects.remove_member(project_id, principal.user_id, user_id, db)
@@ -227,90 +219,35 @@ async def remove_member(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.post(
-    "/{project_id}/join-requests",
-    response_model=JoinRequestRead,
-    status_code=status.HTTP_201_CREATED,
-    summary="Ask to join a listed project",
-    responses={
-        401: {"description": "Not authenticated"},
-        403: {"description": "The project is private"},
-        404: {"description": "No such project"},
-        409: {"description": "Already a member, or a request is already pending"},
-    },
-)
-async def request_to_join(
-    project_id: ProjectIdDep,
-    payload: JoinRequestCreate,
-    db: AsyncSessionDep,
-    principal: CurrentPrincipalDep,
-    projects: ProjectServiceDep,
-) -> JoinRequestRead:
-    return await projects.request_to_join(project_id, principal.user_id, payload, db)
-
-
 @router.get(
-    "/{project_id}/join-requests",
-    response_model=list[JoinRequestRead],
-    summary="List the requests waiting for an answer",
-    responses={
-        401: {"description": "Not authenticated"},
-        403: {"description": "Only a maintainer may"},
-        404: {"description": "No such project, or it is private and you are not in it"},
-    },
+    "/{project_id}/candidates",
+    response_model=PaginatedListResponse[ProjectCandidate],
+    summary="Find active accounts for a project's member picker",
 )
-async def list_join_requests(
+async def list_project_candidates(
     project_id: ProjectIdDep,
     db: AsyncSessionDep,
-    principal: CurrentPrincipalDep,
+    principal: SessionPrincipalDep,
     projects: ProjectServiceDep,
-) -> list[JoinRequestRead]:
-    return await projects.requests(project_id, principal.user_id, db)
+    page: PageDep = 1,
+    items_per_page: ItemsPerPageDep = 20,
+    q: Annotated[str, Query(max_length=100, pattern=r"^[^\x00]*$")] = "",
+) -> dict:
+    found, total = await projects.candidates(
+        project_id, principal.user_id, db, search=q.strip(), offset=compute_offset(page, items_per_page), limit=items_per_page
+    )
+    return paginated_response(crud_data={"data": found, "total_count": total}, page=page, items_per_page=items_per_page)
 
 
-@router.post(
-    "/{project_id}/join-requests/{request_id}/decision",
-    response_model=JoinRequestRead,
-    summary="Approve or reject a request",
-    responses={
-        401: {"description": "Not authenticated"},
-        403: {"description": "Only a maintainer may"},
-        404: {"description": "No such project or request"},
-        409: {"description": "That request was answered already"},
-    },
-)
-async def decide_join_request(
+@router.put("/{project_id}/members", response_model=list[ProjectMemberRead], summary="Save a project's membership")
+async def replace_project_members(
     project_id: ProjectIdDep,
-    request_id: JoinRequestIdDep,
-    payload: JoinRequestDecision,
+    payload: ProjectMembersUpdate,
     db: AsyncSessionDep,
-    principal: CurrentPrincipalDep,
+    principal: SessionPrincipalDep,
     projects: ProjectServiceDep,
-) -> JoinRequestRead:
-    """Approving makes the account a member, at the ``member`` role."""
-    return await projects.decide(project_id, principal.user_id, request_id, payload.status, db)
-
-
-@router.delete(
-    "/{project_id}/join-requests/{request_id}",
-    status_code=status.HTTP_204_NO_CONTENT,
-    summary="Withdraw your own request",
-    responses={
-        401: {"description": "Not authenticated"},
-        404: {"description": "No such project or request of yours"},
-        409: {"description": "That request was answered already"},
-    },
-)
-async def cancel_join_request(
-    project_id: ProjectIdDep,
-    request_id: JoinRequestIdDep,
-    db: AsyncSessionDep,
-    principal: CurrentPrincipalDep,
-    projects: ProjectServiceDep,
-) -> Response:
-    await projects.cancel_request(project_id, principal.user_id, request_id, db)
-
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+) -> list[ProjectMemberRead]:
+    return await projects.replace_members(project_id, principal.user_id, payload, db)
 
 
 @router.get(
@@ -319,8 +256,7 @@ async def cancel_join_request(
     summary="List the files of a project's memory",
     responses={
         401: {"description": "Not authenticated"},
-        403: {"description": "You can see the project but are not a member"},
-        404: {"description": "No such project, or it is private and you are not in it"},
+        404: {"description": "No such project, or you are not a member"},
     },
 )
 async def list_project_memory(
@@ -340,7 +276,6 @@ async def list_project_memory(
     summary="Read one file of a project's memory",
     responses={
         401: {"description": "Not authenticated"},
-        403: {"description": "You can see the project but are not a member"},
         404: {"description": "No such project, or no such memory file"},
     },
 )

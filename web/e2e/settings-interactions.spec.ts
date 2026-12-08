@@ -485,6 +485,15 @@ test("desktop sign-in, password visibility, invalid credentials, registration an
   const form = page.getByTestId("login-form");
   await expect(form).toBeVisible();
   await expect(page.locator(".login-art")).toBeVisible();
+  const artwork = page.locator(".login-art img");
+  await expect(artwork).toHaveCSS("object-fit", "cover");
+  await expect(artwork).toHaveCSS("mask-image", "none");
+  expect(
+    await artwork.evaluate(async (img: HTMLImageElement) => {
+      await img.decode();
+      return [img.naturalWidth, img.naturalHeight];
+    }),
+  ).toEqual([1254, 1254]);
   await page.evaluate(() => document.fonts.ready);
   expect(
     await page.evaluate(() => document.fonts.check('16px "Albert Sans"')),

@@ -25,6 +25,9 @@ import {
 import { NEW_PROJECT_PATH, PROJECTS_PATH } from "#/utils/project-paths";
 import { useNavigation } from "#/context/navigation-context";
 import { EXTENSIONS_PATH, MCP_PATH } from "#/utils/extension-paths";
+import { useOpenNewChat } from "#/hooks/use-open-new-chat";
+import { ProjectSwitcher } from "#/components/features/project-registry/project-switcher";
+import { useConversationProjectFilter } from "#/stores/conversation-project-filter-store";
 
 const ICON_SIZE = 18;
 const SIDEBAR_LOGO_SIZE = 26;
@@ -52,6 +55,7 @@ export function SidebarRailBody({
 }: SidebarRailBodyProps) {
   const { t } = useTranslation("nexus");
   const { navigate } = useNavigation();
+  const { open: openNewChat, pending: checkingDraft } = useOpenNewChat();
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -131,6 +135,15 @@ export function SidebarRailBody({
         ) : null}
       </div>
 
+      <ProjectSwitcher
+        collapsed={collapsed}
+        onSelect={(projectId) => {
+          useConversationProjectFilter.getState().select(projectId);
+          navigate("/conversations");
+          onCloseMobile?.();
+        }}
+      />
+
       <nav className={sidebarNavListClassName}>
         <CommandMenuTrigger collapsed={collapsed} />
         <SidebarNavLink
@@ -139,6 +152,8 @@ export function SidebarRailBody({
           label={t(I18nKey.SIDEBAR$NEW_CHAT)}
           testId="sidebar-conversations-link"
           collapsed={collapsed}
+          disabled={checkingDraft}
+          onActivate={() => void openNewChat()}
           icon={<Plus width={ICON_SIZE} height={ICON_SIZE} />}
         />
         <SidebarNavLink
@@ -158,7 +173,7 @@ export function SidebarRailBody({
         />
         <SidebarNavLink
           to={PROJECTS_PATH}
-          label={t(I18nKey.PROJ$TITLE)}
+          label={t(I18nKey.PROJ$MANAGEMENT)}
           testId="sidebar-projects-link"
           collapsed={collapsed}
           icon={<FolderKanban width={ICON_SIZE} height={ICON_SIZE} />}

@@ -1,5 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
-import { expect, login, test } from "./fixtures";
+import {
+  capturePlatformEvidence,
+  expect,
+  label,
+  login,
+  test,
+} from "./fixtures";
 
 test("publish, replace Skill files and roll back their version from the detail page", async ({
   page,
@@ -44,6 +50,10 @@ test("publish, replace Skill files and roll back their version from the detail p
     await page.getByTestId("skill-file-path-0").fill("references/note.md");
     await page.getByTestId("skill-file-executable-0").check();
     await page.getByTestId("skill-publish-now").uncheck();
+    await capturePlatformEvidence(page, "skill-draft-with-attachment", {
+      name: key,
+      attachment: "references/note.md",
+    });
     const [created] = await Promise.all([
       page.waitForResponse(
         (r) =>
@@ -109,6 +119,7 @@ test("publish, replace Skill files and roll back their version from the detail p
     expect((await version(2)).files).toEqual([
       expectedFile("references/latest.md", 0o644, replacement),
     ]);
+    await capturePlatformEvidence(page, "skill-published-v2", { id: sid });
     await page.getByTestId("skill-rollback-1").click();
     await expect.poll(async () => (await version(1)).status).toBe("published");
     expect((await version(2)).status).toBe("archived");
@@ -120,6 +131,7 @@ test("publish, replace Skill files and roll back their version from the detail p
     expect((await version(1)).files).toEqual([
       expectedFile("references/note.md", 0o755, content),
     ]);
+    await capturePlatformEvidence(page, "skill-rolled-back-to-v1", { id: sid });
   } finally {
     if (sid)
       await expect(
@@ -220,8 +232,10 @@ test("probe a remote HTTP MCP from its editor and display both success and conne
   const url =
     process.env.NEXUS_E2E_PUBLIC_MCP_URL || "https://mcp.deepwiki.com/mcp";
   let serverId: number | undefined;
+  let conversationId: string | undefined;
   try {
-    await page.goto("/mcp");
+    await page.getByTestId("sidebar-extensions-link").click();
+    await page.getByTestId("extensions-tab-mcp").click();
     await page.getByTestId("mcp-add-custom-server").click();
     await test.info().attach("mcp-template-editor", {
       body: await page.screenshot(),
@@ -234,6 +248,10 @@ test("probe a remote HTTP MCP from its editor and display both success and conne
     await page
       .getByTestId("mcp-headers")
       .fill("X-QA-Scenario=public-documentation");
+    await capturePlatformEvidence(page, "mcp-http-filled", {
+      name,
+      endpoint: url,
+    });
     const [r] = await Promise.all([
       page.waitForResponse(
         (r) =>
@@ -248,6 +266,8 @@ test("probe a remote HTTP MCP from its editor and display both success and conne
     expect(server.timeout).toBe(15);
     expect(server.secrets.headers["X-QA-Scenario"]).toBe("**********");
     const item = page.locator(`[data-server-id="${serverId}"]`);
+    await page.reload();
+    await expect(item).toBeVisible();
     const probe = async () => {
       await item.click();
       const [response] = await Promise.all([
@@ -258,11 +278,18 @@ test("probe a remote HTTP MCP from its editor and display both success and conne
         page.getByTestId("mcp-test").click(),
       ]);
       expect(response.status()).toBe(200);
-      await expect(page.getByTestId("mcp-test-result")).toBeVisible();
+      const result = page.getByTestId("mcp-test-result");
+      await expect(result).toBeVisible();
+      await result.scrollIntoViewIfNeeded();
       return response.json();
     };
     const success = await probe();
     expect(success.ok, success.error_kind).toBe(true);
+    await capturePlatformEvidence(page, "mcp-http-discovered", {
+      name,
+      endpoint: url,
+      tools: success.tools,
+    });
     await test.info().attach("mcp-tools-discovered", {
       body: await page.screenshot(),
       contentType: "image/png",
@@ -271,6 +298,75 @@ test("probe a remote HTTP MCP from its editor and display both success and conne
     await expect(page.getByTestId("mcp-test-result")).toContainText(
       String(success.tools.length),
     );
+    if (url === "https://mcp.deepwiki.com/mcp") {
+      expect(success.tools).toContain("read_wiki_structure");
+      await page.getByTestId("sidebar-conversations-link").click();
+      await page
+        .getByTestId("chat-input")
+        .fill(
+          `Use the installed ${name} MCP's read_wiki_structure tool to inspect the public repository pallets/flask. Use the tool once and reply with three section names from its result.`,
+        );
+      const [created] = await Promise.all([
+        page.waitForResponse(
+          (r) =>
+            new URL(r.url()).pathname === "/api/conversations" &&
+            r.request().method() === "POST",
+          { timeout: 120_000 },
+        ),
+        page.getByTestId("submit-button").click(),
+      ]);
+      expect(created.status()).toBe(201);
+      conversationId = (await created.json()).id;
+      const reply = page.getByTestId("agent-message").last();
+      await expect(reply.getByTestId("read-aloud")).toBeVisible({
+        timeout: 140_000,
+      });
+      const events = await page.request.get(
+        `/api/conversations/${conversationId}/events/search?limit=100`,
+      );
+      await expect(events).toBeOK();
+      const { items } = await events.json();
+      const call = items.find(
+        (event: {
+          kind: string;
+          status?: string;
+          is_error?: boolean;
+          title?: string;
+        }) =>
+          event.kind === "ACPToolCallEvent" &&
+          event.status === "completed" &&
+          !event.is_error &&
+          event.title?.includes(name) &&
+          /read[_-]wiki[_-]structure/i.test(event.title),
+      );
+      expect(call).toBeDefined();
+      const output = JSON.stringify(call.raw_output ?? call.content ?? "");
+      expect(output).toMatch(/flask/i);
+      expect(output).toMatch(/routing|application|request/i);
+      const tools = page.locator(
+        '[data-testid="event-group"][data-has-tools="true"]',
+      );
+      for (const toggle of await tools
+        .getByTestId("event-group-toggle")
+        .all()) {
+        if ((await toggle.getAttribute("aria-expanded")) === "false")
+          await toggle.click();
+      }
+      const tool = tools.getByText(/read[ _-]wiki[ _-]structure/i).last();
+      await expect(tool).toBeVisible();
+      await tool.scrollIntoViewIfNeeded();
+      await capturePlatformEvidence(page, "mcp-http-called-in-chat", {
+        conversationId,
+        endpoint: url,
+        tool: call.title,
+        repository: "pallets/flask",
+      });
+      await reply.scrollIntoViewIfNeeded();
+      await capturePlatformEvidence(page, "mcp-http-reply", { conversationId });
+      await page.getByTestId("sidebar-extensions-link").click();
+      await page.getByTestId("extensions-tab-mcp").click();
+      await item.click();
+    }
     await page
       .getByTestId("mcp-url")
       .fill(new URL("/nexus-e2e-not-an-mcp-endpoint", url).href);
@@ -281,7 +377,17 @@ test("probe a remote HTTP MCP from its editor and display both success and conne
     await expect(page.getByTestId("mcp-test-result")).toHaveClass(
       /text-feedback-error/,
     );
+    await capturePlatformEvidence(page, "mcp-http-connection-error", {
+      name,
+      errorKind: unavailable.error_kind,
+    });
   } finally {
+    if (conversationId)
+      await expect(
+        await page.request.delete(`/api/conversations/${conversationId}`, {
+          headers,
+        }),
+      ).toBeOK();
     if (serverId)
       await expect(
         await page.request.delete(`/api/mcp/servers/${serverId}`, { headers }),
@@ -329,15 +435,22 @@ test("preview a skill directory, preserve attachments and try its published vers
     expect(saved.status()).toBe(201);
     const skill = await saved.json();
     sid = skill.id;
-    const published = await page.request.post(`/api/skills/${sid}/publish`, {
-      headers,
-    });
-    await expect(published).toBeOK();
-    await page.request.patch(`/api/skills/bindings/${skill.bindings[0].id}`, {
-      headers,
-      data: { enabled: false },
-    });
+    await page.getByTestId(`skill-open-${sid}`).click();
+    const [published] = await Promise.all([
+      page.waitForResponse(
+        (r) => new URL(r.url()).pathname === `/api/skills/${sid}/publish`,
+      ),
+      page.getByTestId("skill-publish").click(),
+    ]);
+    expect(published.ok()).toBe(true);
+    const pin = { resource_id: sid, version_id: (await published.json()).id };
     await page.reload();
+    await page.getByTestId(`skill-more-${sid}`).click();
+    const toggle = page.getByTestId(`skill-toggle-${sid}`);
+    await expect(toggle).toBeChecked();
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    await page.keyboard.press("Escape");
     await page.getByTestId(`skill-card-try-${sid}`).click();
     await expect(page.getByTestId("skill-detail")).toHaveCount(0);
     await expect(page.getByTestId("new-chat")).toContainText(name);
@@ -363,7 +476,6 @@ test("preview a skill directory, preserve attachments and try its published vers
     ]);
     expect(creation.status()).toBe(201);
     conversationId = (await creation.json()).id;
-    const pin = { resource_id: sid, version_id: (await published.json()).id };
     expect(creation.request().postDataJSON().skill_selections).toContainEqual(
       pin,
     );
@@ -374,13 +486,19 @@ test("preview a skill directory, preserve attachments and try its published vers
     expect((await snapshot.json()).skills).toContainEqual(
       expect.objectContaining({ name, version_id: pin.version_id }),
     );
-    await expect(
-      page
-        .getByTestId("agent-message")
-        .filter({ hasText: marker })
-        .last()
-        .getByTestId("read-aloud"),
-    ).toBeVisible({ timeout: 140000 });
+    const reply = page
+      .getByTestId("agent-message")
+      .filter({ hasText: marker })
+      .last();
+    await expect(reply.getByTestId("read-aloud")).toBeVisible({
+      timeout: 140000,
+    });
+    await reply.scrollIntoViewIfNeeded();
+    await capturePlatformEvidence(page, "skill-directory-attachment-in-reply", {
+      name,
+      attachment: "refs/note.txt",
+      marker,
+    });
     const read = await page.request.get(`/api/skills/${sid}`);
     expect((await read.json()).bindings[0].enabled).toBe(false);
   } finally {
@@ -430,6 +548,7 @@ test("preview MCP JSON, complete sandbox tool discovery, stage and revoke person
     );
     await page.getByTestId("mcp-json-preview").click();
     await expect(page.getByTestId("mcp-name")).toHaveValue(name);
+    await capturePlatformEvidence(page, "mcp-stdio-json-preview", { name });
     const [saved] = await Promise.all([
       page.waitForResponse(
         (r) =>
@@ -441,6 +560,7 @@ test("preview MCP JSON, complete sandbox tool discovery, stage and revoke person
     expect(saved.status()).toBe(201);
     const server = await saved.json();
     sid = server.id;
+    await page.reload();
     await page.locator(`[data-server-id="${sid}"]`).click();
     await page.getByTestId("mcp-test").click();
     await expect(page.getByTestId("mcp-test-result")).toContainText(
@@ -452,6 +572,10 @@ test("preview MCP JSON, complete sandbox tool discovery, stage and revoke person
     await expect(page.getByTestId("mcp-discovery-evidence")).toContainText(
       "ms",
     );
+    await capturePlatformEvidence(page, "mcp-stdio-discovery", {
+      name,
+      tool: "invoice_total",
+    });
     await info.attach("mcp-stdio-discovery", {
       body: await page.screenshot(),
       contentType: "image/png",
@@ -465,11 +589,30 @@ test("preview MCP JSON, complete sandbox tool discovery, stage and revoke person
     await expect
       .poll(async () => (await (await page.request.get(path)).json()).state)
       .toBe("configured");
-    const disconnected = await page.request.delete(path, { headers });
+    const [disconnected] = await Promise.all([
+      page.waitForResponse(
+        (r) =>
+          new URL(r.url()).pathname === path &&
+          r.request().method() === "DELETE",
+      ),
+      panel
+        .getByRole("button", {
+          name: label("RESOURCE$DISCONNECT_FOR_MY_ACCOUNT"),
+        })
+        .click(),
+    ]);
     expect(disconnected.status()).toBe(204);
     const final = await page.request.get(path);
     expect((await final.json()).state).toBe("revoked");
     expect(await final.text()).not.toContain(secret);
+    await expect(
+      panel.getByRole("button", {
+        name: label("RESOURCE$DISCONNECT_FOR_MY_ACCOUNT"),
+      }),
+    ).toHaveCount(0);
+    await capturePlatformEvidence(page, "mcp-stdio-credential-revoked", {
+      name,
+    });
   } finally {
     if (sid)
       await expect(

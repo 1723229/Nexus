@@ -7,6 +7,7 @@ import { ModalCloseButton } from "#/components/shared/modals/modal-close-button"
 import { BrandButton } from "#/components/features/settings/brand-button";
 import { SettingsInput } from "#/components/features/settings/settings-input";
 import { SettingsDropdownInput } from "#/components/features/settings/settings-dropdown-input";
+import formStyles from "#/components/features/skills/resource-form.module.css";
 import { displayErrorToast } from "#/utils/custom-toast-handlers";
 import { cn } from "#/utils/utils";
 import { formControlMultilineFieldClassName } from "#/utils/form-control-classes";
@@ -97,15 +98,20 @@ export function ScheduleEditor({ schedule, onClose }: ScheduleEditorProps) {
     >
       <div
         data-testid="schedule-editor"
-        className="relative max-h-[90vh] w-130 max-w-[90vw] overflow-y-auto rounded-xl border border-border bg-base-secondary p-6 custom-scrollbar"
+        className="relative dialog-viewport-height dialog-viewport-width w-130 overflow-y-auto rounded-xl border border-border bg-canvas-base p-6 custom-scrollbar"
       >
         <ModalCloseButton
           onClose={onClose}
           testId="schedule-editor-close"
           disabled={busy}
         />
-        <h2 className={cn("mb-4 pr-6", modalTitleLgClassName)}>{title}</h2>
-        <form onSubmit={submit} className="flex flex-col gap-4">
+        <h2 className={cn("mb-4 pr-6", modalTitleLgClassName, "font-semibold")}>
+          {title}
+        </h2>
+        <form
+          onSubmit={submit}
+          className={`${formStyles.fields} flex flex-col gap-4`}
+        >
           <SettingsInput
             testId="schedule-name"
             label={t(I18nKey.SCHED$FIELD_NAME)}
@@ -115,27 +121,28 @@ export function ScheduleEditor({ schedule, onClose }: ScheduleEditorProps) {
             onChange={(value) => set("name", value)}
             error={invalid === "name" ? t(ERROR_TEXT.name) : undefined}
           />
-          <SettingsInput
-            testId="schedule-cron"
-            label={t(I18nKey.SCHED$FIELD_CRON)}
-            type="text"
-            className="w-full font-mono"
-            value={values.cron}
-            hint={undefined}
-            onChange={(value) => set("cron", value)}
-            error={invalid === "cron" ? t(ERROR_TEXT.cron) : undefined}
-          />
-          <p className="-mt-2 text-xs text-tertiary-light">
+          <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+            <SettingsInput
+              testId="schedule-cron"
+              label={t(I18nKey.SCHED$FIELD_CRON)}
+              type="text"
+              className="w-full font-mono"
+              value={values.cron}
+              onChange={(value) => set("cron", value)}
+              error={invalid === "cron" ? t(ERROR_TEXT.cron) : undefined}
+            />
+            <SettingsInput
+              testId="schedule-timezone"
+              label={t(I18nKey.SCHED$FIELD_TIMEZONE)}
+              type="text"
+              className="w-full"
+              value={values.timezone}
+              onChange={(value) => set("timezone", value)}
+            />
+          </div>
+          <p className="-mt-2 text-xs text-muted">
             {t(I18nKey.SCHED$FIELD_CRON_HINT)}
           </p>
-          <SettingsInput
-            testId="schedule-timezone"
-            label={t(I18nKey.SCHED$FIELD_TIMEZONE)}
-            type="text"
-            className="w-full"
-            value={values.timezone}
-            onChange={(value) => set("timezone", value)}
-          />
           <label className="flex w-full min-w-0 flex-col gap-2.5">
             <span className="text-sm">{t(I18nKey.SCHED$FIELD_PROMPT)}</span>
             <textarea
@@ -157,11 +164,12 @@ export function ScheduleEditor({ schedule, onClose }: ScheduleEditorProps) {
             label={t(I18nKey.SCHED$FIELD_OVERLAP)}
             items={overlaps}
             selectedKey={values.overlap_policy}
+            isClearable={false}
             onSelectionChange={(key) =>
               key && set("overlap_policy", key as ScheduleOverlap)
             }
           />
-          <div className="flex justify-end gap-3">
+          <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-3">
             <BrandButton
               type="button"
               variant="secondary"

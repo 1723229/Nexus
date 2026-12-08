@@ -1,4 +1,5 @@
 import {
+  Boxes,
   Brain,
   KeyRound,
   Users,
@@ -59,6 +60,13 @@ export const OSS_NAV_ITEMS: SettingsNavItem[] = [
     to: "/manage/users",
     text: "ACCOUNT$USERS",
     subtitle: "",
+    adminOnly: true,
+  },
+  {
+    icon: <Boxes className="size-4" strokeWidth={2} aria-hidden />,
+    to: "/manage/sandbox",
+    text: "SBOXADM$NAV",
+    subtitle: "SBOXADM$SUBLINE",
     adminOnly: true,
   },
   {

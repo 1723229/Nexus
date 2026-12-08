@@ -117,6 +117,55 @@ for (const entry of ["homepage", "open chat"] as const) {
   });
 }
 
+test("home sends and displays the saved first message when the session socket never syncs", async ({
+  page,
+}) => {
+  const { csrfToken } = await login(page, "chatuser");
+  const headers = { "X-CSRF-Token": csrfToken };
+  const prompt = `Reply in one word to this delivery test ${randomUUID()}.`;
+  let cid: string | undefined;
+  let socketOpened = false;
+  // No handshake frames reach the page. HTTP traffic is not intercepted.
+  await page.routeWebSocket("**/sockets/session/**", () => {
+    socketOpened = true;
+  });
+  try {
+    await page.goto("/conversations");
+    await page.getByTestId("chat-input").fill(prompt);
+    const [accepted] = await Promise.all([
+      page.waitForResponse(
+        (r) =>
+          r.request().method() === "POST" &&
+          /^\/api\/conversations\/[^/]+\/events$/.test(
+            new URL(r.url()).pathname,
+          ),
+        { timeout: 120_000 },
+      ),
+      page.getByTestId("submit-button").click(),
+    ]);
+    cid = new URL(accepted.url()).pathname.split("/")[3];
+    expect(accepted.status()).toBe(200);
+    expect(socketOpened).toBe(true);
+    await expect(page.getByTestId("conversation-launch-view")).toHaveCount(0);
+    await expect(
+      page.getByTestId("user-message").filter({ hasText: prompt }),
+    ).toBeVisible();
+    const history = await page.request.get(
+      `/api/conversations/${cid}/history`,
+      {
+        params: { kind: "MessageEvent", source: "user" },
+      },
+    );
+    await expect(history).toBeOK();
+    expect((await history.json()).items).toHaveLength(1);
+  } finally {
+    if (cid)
+      await expect(
+        await page.request.delete(`/api/conversations/${cid}`, { headers }),
+      ).toBeOK();
+  }
+});
+
 test("the runtime error card expands, copies, dismisses and opens model credentials", async ({
   page,
   context,

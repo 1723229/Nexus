@@ -167,6 +167,7 @@ export async function login(
 export async function selectPlatformExecutor(
   page: Page,
   executor: "claude-code" | "codex",
+  routeId?: number,
 ) {
   const { request } = await import("@playwright/test");
   const management = await request.newContext({
@@ -183,8 +184,10 @@ export async function selectPlatformExecutor(
       await management.get("/api/model-routes?scope=global")
     ).json();
     const candidate = routes.items.find(
-      (r: { verified: boolean; tested_executor?: string }) =>
-        r.verified && r.tested_executor === executor,
+      (r: { id: number; verified: boolean; tested_executor?: string }) =>
+        r.verified &&
+        r.tested_executor === executor &&
+        (routeId === undefined || r.id === routeId),
     );
     expect(
       candidate,
@@ -219,11 +222,15 @@ export async function selectPlatformExecutor(
           `/api/model-routes/${candidate.id}/probe`,
           {
             headers,
-            data: { expected_revision: candidate.revision },
+            data: {
+              expected_revision: candidate.revision,
+              executor_id: executor,
+            },
             timeout: 200_000,
           },
         );
         await expect(proof).toBeOK();
+        expect((await proof.json()).tested_executor).toBe(executor);
         res = await select();
       }
       await expect(res).toBeOK();

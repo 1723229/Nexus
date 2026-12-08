@@ -36,13 +36,11 @@ it("discards unattributed legacy text, restores exact pins on reload, and clears
   useConversationStore.getState().addFiles([file]);
   useConversationStore.getState().setMessageToSend("private retry", "home");
   const launch = useConversationLaunchStore.getState().begin("private run");
-  useConversationLaunchStore
-    .getState()
-    .setHomeDraft({
-      files: [file],
-      images: [],
-      choices: [pin],
-    });
+  useConversationLaunchStore.getState().setHomeDraft(null, {
+    files: [file],
+    images: [],
+    choices: [pin],
+  });
   useConversationProjectFilter.getState().select(8);
   bindHomeComposerAccount(13);
   expect(sessionStorage.getItem(homePromptDraftKey(12))).toBeNull();
@@ -50,9 +48,37 @@ it("discards unattributed legacy text, restores exact pins on reload, and clears
   expect(useConversationStore.getState().messageToSend).toBeNull();
   expect(useResourceChoices.getState().choices).toEqual([]);
   expect(useConversationProjectFilter.getState().projectId).toBeNull();
-  expect(useConversationLaunchStore.getState().homeDraft).toBeUndefined();
+  expect(useConversationLaunchStore.getState().homeDrafts).toEqual({});
   useConversationLaunchStore
     .getState()
     .update(launch, { targetId: "late-result" });
   expect(useConversationLaunchStore.getState().launches).toEqual({});
+});
+
+it("keeps the selected project and its resource choices isolated across project switches and reload", () => {
+  bindHomeComposerAccount(12);
+  const personal = {
+    kind: "skill" as const,
+    resource_id: 1,
+    version_id: 2,
+    name: "personal",
+  };
+  const project = {
+    kind: "skill" as const,
+    resource_id: 3,
+    version_id: 4,
+    name: "project",
+  };
+  useResourceChoices.getState().add(personal);
+  useConversationProjectFilter.getState().select(42);
+  expect(useResourceChoices.getState().choices).toEqual([]);
+  useResourceChoices.getState().add(project);
+  useConversationProjectFilter.getState().select(null);
+  expect(useResourceChoices.getState().choices).toEqual([personal]);
+  useConversationProjectFilter.getState().select(42);
+  expect(useResourceChoices.getState().choices).toEqual([project]);
+  useResourceChoices.setState(useResourceChoices.getInitialState());
+  bindHomeComposerAccount(12);
+  expect(useConversationProjectFilter.getState().projectId).toBe(42);
+  expect(useResourceChoices.getState().choices).toEqual([project]);
 });

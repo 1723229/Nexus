@@ -1,5 +1,7 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
+import { FolderOpen } from "lucide-react";
+import styles from "./files-workspace.module.css";
 
 import { CopyToClipboardButton } from "#/components/shared/buttons/copy-to-clipboard-button";
 import { I18nKey } from "#/i18n/declaration";
@@ -33,13 +35,11 @@ export function WorkspacePath({ path }: WorkspacePathProps) {
   };
 
   return (
-    <div
-      className="flex min-w-0 items-center gap-2 border-b border-border px-3 py-1.5 text-xs"
-      data-testid="files-tab-workspace-path"
-    >
-      <span className="shrink-0 text-muted">{t(I18nKey.WORKSPACE$TITLE)}:</span>
+    <div className={styles.path} data-testid="files-tab-workspace-path">
+      <FolderOpen size={14} className="shrink-0" aria-hidden />
+      <span className="shrink-0">{t(I18nKey.WORKSPACE$TITLE)}</span>
       <span
-        className="min-w-0 flex-1 truncate font-mono"
+        className="min-w-0 flex-1 truncate font-mono text-foreground"
         data-testid="files-tab-workspace-path-value"
         title={workspacePath}
       >

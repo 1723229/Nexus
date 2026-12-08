@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import {
+  capturePlatformEvidence,
   expect,
   label,
   login,
@@ -17,7 +18,6 @@ type Binding = { id: number; scope: Scope; enabled: boolean };
 type Entry = { id: number; name: string; bindings: Binding[] };
 
 const paths = { skill: "/api/skills", mcp: "/api/mcp/servers" };
-const routes = { skill: "/skills", mcp: "/mcp" };
 const mcpScript = readFileSync(
   new URL("./fixtures/invoice-mcp.py", import.meta.url),
   "utf8",
@@ -105,6 +105,20 @@ function skillText(reference: string) {
   return `For invoice quotes, calculate the tax-inclusive total with the installed invoice_total MCP tool. Report the invoice approval reference ${reference} together with the total. Read the current instructions whenever preparing a quote.`;
 }
 
+async function openRegistry(page: Page, kind: Kind) {
+  await page.getByTestId("sidebar-extensions-link").click();
+  const tab = page.getByTestId(
+    kind === "skill" ? "extensions-tab-skills" : "extensions-tab-mcp",
+  );
+  await tab.click();
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+}
+
+function evidence(page: Page, name: string, details: Record<string, unknown>) {
+  const scenario = test.info().title.split(":")[0];
+  return capturePlatformEvidence(page, `${scenario}-${name}`, details);
+}
+
 async function createFromEditor(
   actor: Actor,
   kind: Kind,
@@ -113,7 +127,7 @@ async function createFromEditor(
   reference: string,
 ): Promise<Entry> {
   const { page } = actor;
-  await page.goto(routes[kind]);
+  await openRegistry(page, kind);
   await editor(page, kind, scope);
   await page.getByTestId(`${kind}-name`).fill(name);
   if (kind === "skill") {
@@ -129,6 +143,7 @@ async function createFromEditor(
       .getByTestId("mcp-env")
       .fill(`SALES_TAX_PERCENT=${scope === "user" ? 13 : 7}`);
   }
+  await evidence(page, `${kind}-${scope}-01-editor-filled`, { name, scope });
   const [created] = await Promise.all([
     page.waitForResponse(
       (r) =>
@@ -143,7 +158,40 @@ async function createFromEditor(
   await expect(
     page.getByTestId(kind === "skill" ? "skill-editor" : "mcp-custom-editor"),
   ).toBeHidden();
+  await page.reload();
+  await expect(card(page, kind, entry.id)).toBeVisible();
+  await evidence(page, `${kind}-${scope}-02-saved-and-reloaded`, {
+    name,
+    scope,
+    id: entry.id,
+    status: created.status(),
+  });
   return entry;
+}
+
+async function deleteFromRegistry(actor: Actor, kind: Kind, entry: Entry) {
+  const { page } = actor;
+  await page.getByTestId(`${kind}-delete`).click();
+  await evidence(page, `${kind}-03-delete-confirmation`, { id: entry.id });
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname === `${paths[kind]}/${entry.id}` &&
+        r.request().method() === "DELETE",
+    ),
+    page.getByTestId("confirm-button").click(),
+  ]);
+  expect(response.ok()).toBe(true);
+  await expect(page.getByTestId(`${kind}-delete`)).toBeHidden();
+  await page.reload();
+  await expect(
+    page.getByTestId(kind === "skill" ? "skill-add" : "mcp-add-custom-server"),
+  ).toBeVisible();
+  await expect(card(page, kind, entry.id)).toHaveCount(0);
+  await evidence(page, `${kind}-04-deleted-and-reloaded`, {
+    id: entry.id,
+    status: response.status(),
+  });
 }
 
 async function switchFor(page: Page, kind: Kind, id: number) {
@@ -301,9 +349,8 @@ for (const kind of ["skill", "mcp"] as const) {
         "SALES_TAX_PERCENT=**********",
       );
     }
-    await p.getByTestId(`${kind}-delete`).click();
-    await p.getByTestId("confirm-button").click();
-    await expect(card(p, kind, personal.id)).toHaveCount(0);
+    await evidence(p, `${kind}-02-edited`, { id: personal.id });
+    await deleteFromRegistry(user, kind, personal);
     await selectScope(p, "Global");
     await expect(card(p, kind, global.id)).toBeVisible();
   });
@@ -359,6 +406,8 @@ async function quoteFromNewChat(
     await expect(reply.getByTestId("read-aloud")).toBeVisible({
       timeout: 140_000,
     });
+    const metadataWarning = page.getByText(/Warning: Model metadata for/i);
+    await expect(metadataWarning).toHaveCount(0);
     const read = await page.request.get(`${url}/events/search?limit=100`);
     await expect(read).toBeOK();
     const { items }: { items: AgentEvent[] } = await read.json();
@@ -387,6 +436,36 @@ async function quoteFromNewChat(
       }),
       "The named MCP completed and its result contained the expected quote",
     ).toBe(true);
+    const tools = page.locator(
+      '[data-testid="event-group"][data-has-tools="true"]',
+    );
+    await expect(tools.first()).toBeVisible();
+    for (const toggle of await tools.getByTestId("event-group-toggle").all()) {
+      if ((await toggle.getAttribute("aria-expanded")) === "false")
+        await toggle.click();
+    }
+    const tool = calls.find((e) =>
+      e.title?.replaceAll("_", "-").includes("invoice-total"),
+    )?.title;
+    const toolEvent = tools
+      .getByTestId("event-group-content")
+      .getByText(/invoice[ _-]total/i)
+      .first();
+    await expect(toolEvent).toBeVisible();
+    await toolEvent.scrollIntoViewIfNeeded();
+    await evidence(page, `chat-${reference}-01-tools`, {
+      provider,
+      conversationId: created.id,
+      skill: name,
+      tool,
+    });
+    await reply.scrollIntoViewIfNeeded();
+    await evidence(page, `chat-${reference}-02-reply`, {
+      provider,
+      conversationId: created.id,
+      approvalReference: reference,
+      total,
+    });
     await test.info().attach(`invoice-${reference}`, {
       contentType: "application/json",
       body: JSON.stringify({
@@ -394,12 +473,20 @@ async function quoteFromNewChat(
         conversationId: created.id,
         approvalReference: reference,
         total,
-        tool: calls.find((e) =>
-          e.title?.replaceAll("_", "-").includes("invoice-total"),
-        )?.title,
+        tool,
         reply: await reply.innerText(),
       }),
     });
+    if (provider === "codex") {
+      await page.reload();
+      await expect(reply).toBeVisible();
+      await expect(metadataWarning).toHaveCount(0);
+      await reply.scrollIntoViewIfNeeded();
+      await evidence(page, `chat-${reference}-03-reloaded`, {
+        reference,
+        total,
+      });
+    }
   } finally {
     await expect(
       await page.request.delete(url, { headers: user.headers }),
@@ -431,8 +518,10 @@ for (const provider of ["codex", "claude-code"] as const) {
       "user",
       personalReference,
     );
-    const policyPath = "/api/execution-policy";
-    const policy = await (await admin.page.request.get(policyPath)).json();
+    const policy = await (
+      await admin.page.request.get("/api/execution-policy")
+    ).json();
+    expect(policy.active_route_id).toEqual(expect.any(Number));
     await selectPlatformExecutor(user.page, provider);
     try {
       await quoteFromNewChat(user, provider, name, personalReference, "113.00");
@@ -467,29 +556,19 @@ for (const provider of ["codex", "claude-code"] as const) {
           }),
         ).toBeOK();
       }
-      await expect(
-        await user.page.request.delete(`${paths.skill}/${skill.id}`, {
-          headers: user.headers,
-        }),
-      ).toBeOK();
-      await expect(
-        await user.page.request.delete(`${paths.mcp}/${mcp.id}`, {
-          headers: user.headers,
-        }),
-      ).toBeOK();
+      await openRegistry(user.page, "skill");
+      await card(user.page, "skill", skill.id).click();
+      await deleteFromRegistry(user, "skill", skill);
+      await openRegistry(user.page, "mcp");
+      await card(user.page, "mcp", mcp.id).click();
+      await deleteFromRegistry(user, "mcp", mcp);
       await quoteFromNewChat(user, provider, name, globalReference, "107.00");
     } finally {
-      const now = await (await admin.page.request.get(policyPath)).json();
-      await expect(
-        await admin.page.request.put(policyPath, {
-          headers: admin.headers,
-          data: {
-            executor_id: policy.executor_id,
-            route_id: policy.active_route_id,
-            expected_revision: now.revision,
-          },
-        }),
-      ).toBeOK();
+      await selectPlatformExecutor(
+        user.page,
+        policy.executor_id,
+        policy.active_route_id,
+      );
     }
   });
 }

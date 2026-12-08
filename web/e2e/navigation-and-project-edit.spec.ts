@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { expect, login, test } from "./fixtures";
+import { capturePlatformEvidence, expect, login, test } from "./fixtures";
 
 test("the global missing-page link returns to the default homepage", async ({
   page,
@@ -66,7 +66,7 @@ test("on mobile the workspace has its own route and returns to the same conversa
   }
 });
 
-test("a maintainer's edits persist and changing project visibility takes effect for a nonmember", async ({
+test("the owner can cancel and save project edits while outsiders stay excluded", async ({
   page,
   browser,
   baseURL,
@@ -74,20 +74,21 @@ test("a maintainer's edits persist and changing project visibility takes effect 
   const { csrfToken } = await login(page, "chatuser");
   const strangerContext = await browser.newContext({ baseURL });
   const stranger = await strangerContext.newPage();
-  const headers = { "X-CSRF-Token": csrfToken },
-    name = "Visibility " + randomUUID().slice(0, 8),
-    renamed = name + " listed";
+  const headers = { "X-CSRF-Token": csrfToken };
+  const name = "QA edit " + randomUUID().slice(0, 8);
+  const renamed = name + " renamed";
+  const description = "Current release scope and owners";
   let id: number | undefined;
   try {
     await login(stranger, "user");
     const created = await page.request.post("/api/v1/projects", {
       headers,
-      data: { name, visibility: "private" },
+      data: { name },
     });
     expect(created.status()).toBe(201);
-    id = (await created.json()).id;
-    const view = "/projects/" + id,
-      api = "/api/v1" + view;
+    id = (await created.json()).id as number;
+    const view = `/projects/${id}`,
+      api = `/api/v1${view}`;
     await stranger.goto(view);
     await expect(stranger.getByTestId("project-missing")).toBeVisible();
     await page.goto(view);
@@ -95,49 +96,35 @@ test("a maintainer's edits persist and changing project visibility takes effect 
     await page.getByTestId("project-name").fill("Discard this edit");
     await page.getByTestId("project-cancel").click();
     await expect(page.getByTestId("project-title")).toHaveText(name);
-    for (const scope of ["listed", "private"]) {
-      await test.step(
-        "save " + scope + " visibility and check both sessions",
-        async () => {
-          await page.getByTestId("project-edit").click();
-          await page.getByTestId("project-name").fill(renamed);
-          await page
-            .getByTestId("project-description")
-            .fill("Description " + scope);
-          await page.getByTestId("project-visibility").click();
-          await page.locator(`[role="option"][data-key="${scope}"]`).click();
-          const [saved] = await Promise.all([
-            page.waitForResponse(
-              (r) =>
-                new URL(r.url()).pathname === api &&
-                r.request().method() === "PATCH",
-            ),
-            page.getByTestId("project-save").click(),
-          ]);
-          expect(saved.status()).toBe(200);
-          await page.reload();
-          await expect(page.getByTestId("project-title")).toHaveText(renamed);
-          await expect(
-            page.getByText("Description " + scope, { exact: true }),
-          ).toBeVisible();
-          await stranger.reload();
-          if (scope === "listed") {
-            await expect(stranger.getByTestId("project-title")).toHaveText(
-              renamed,
-            );
-            await expect(stranger.getByTestId("project-edit")).toHaveCount(0);
-          } else {
-            await expect(stranger.getByTestId("project-missing")).toBeVisible();
-            expect((await stranger.request.get(api)).status()).toBe(404);
-          }
-        },
-      );
-    }
+    await page.getByTestId("project-edit").click();
+    await page.getByTestId("project-name").fill(renamed);
+    await page.getByTestId("project-description").fill(description);
+    await expect(page.getByTestId("project-visibility")).toHaveCount(0);
+    await capturePlatformEvidence(page, "08-project-edit", { projectId: id });
+    const [saved] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === api &&
+          response.request().method() === "PATCH",
+      ),
+      page.getByTestId("project-save").click(),
+    ]);
+    expect(saved.status()).toBe(200);
+    expect(saved.request().postDataJSON()).toEqual({
+      name: renamed,
+      description,
+    });
+    await page.reload();
+    await expect(page.getByTestId("project-title")).toHaveText(renamed);
+    await expect(page.getByText(description, { exact: true })).toBeVisible();
+    await stranger.reload();
+    await expect(stranger.getByTestId("project-missing")).toBeVisible();
+    expect((await stranger.request.get(api)).status()).toBe(404);
   } finally {
     await strangerContext.close();
     if (id)
       await expect(
-        await page.request.delete("/api/v1/projects/" + id, { headers }),
+        await page.request.delete(`/api/v1/projects/${id}`, { headers }),
       ).toBeOK();
   }
 });

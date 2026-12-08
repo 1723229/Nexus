@@ -4,11 +4,12 @@ import {
   capturePlatformEvidence,
   expect,
   login,
+  label,
   sandboxContainerId,
   test,
 } from "./fixtures";
 
-test("project filtering and reassignment keep chats private, including after the owner leaves", async ({
+test("project switching, drafts, and membership changes preserve private history", async ({
   page,
   browser,
   baseURL,
@@ -32,44 +33,51 @@ test("project filtering and reassignment keep chats private, including after the
   let cid: string | undefined;
   let viewerCid: string | undefined;
   let projectId: number | undefined;
-  let cleanupPage = page;
-  let cleanupHeaders = headers;
   try {
-    const project = await page.request.post("/api/v1/projects", {
-      headers,
-      data: { name: title, visibility: "private" },
+    const project = await colleague.request.post("/api/v1/projects", {
+      headers: memberHeaders,
+      data: { name: title },
     });
     expect(project.status()).toBe(201);
     projectId = (await project.json()).id;
     const projectPath = `/api/v1/projects/${projectId}`;
     await expect(
-      await page.request.post(`${projectPath}/members`, {
-        headers,
-        data: { user_id: member.id, role: "maintainer" },
+      await colleague.request.post(`${projectPath}/members`, {
+        headers: memberHeaders,
+        data: { user_id: owner.id, role: "viewer" },
       }),
     ).toBeOK();
     await page.goto("/projects");
     await expect(page.getByTestId("projects-page")).toBeVisible();
     expect(profileRequests).toEqual([]);
     await page.goto("/");
-    const filter = page.getByTestId("conversation-project-filter");
-    await filter.selectOption(String(projectId));
-    const [started] = await Promise.all([
-      page.waitForResponse(
-        (r) =>
-          new URL(r.url()).pathname === "/api/conversations" &&
-          r.request().method() === "POST",
-        { timeout: 120_000 },
-      ),
-      page.getByTestId("conversation-panel-new-thread-picker").click(),
-    ]);
+    const switcher = page.getByTestId("sidebar-project-switcher");
+    const choose = async (id: number | "none") => {
+      await switcher.click();
+      await page.getByTestId(`project-switcher-option-${id}`).click();
+      await expect(page).toHaveURL(/\/conversations$/);
+    };
+    await choose(projectId!);
+    await switcher.click();
+    const projectMenu = page.getByTestId("project-switcher-menu");
+    await expect(projectMenu.getByTestId(`project-switcher-option-${projectId}`)).toHaveAttribute("aria-selected", "true");
+    await projectMenu.getByRole("textbox", { name: label("PROJ$SEARCH_PROJECTS") }).fill(title);
+    await expect(projectMenu.getByRole("option")).toHaveCount(2);
+    await capturePlatformEvidence(page, "sidebar-project-switcher", { projectId });
+    await page.keyboard.press("Escape");
+    await expect(projectMenu).toHaveCount(0);
+    const started = await page.request.post("/api/conversations", {
+      headers,
+      data: { project_id: projectId },
+      timeout: 120_000,
+    });
     expect(started.status()).toBe(201);
     const row = await started.json();
     expect(row.project_id).toBe(projectId);
     cid = row.id;
     const api = `/api/conversations/${cid}`;
     const chat = `/conversations/${cid}`;
-    await expect(page).toHaveURL(new RegExp(`${chat}$`));
+    await page.goto(chat);
     await expect(
       await page.request.patch(api, { headers, data: { title } }),
     ).toBeOK();
@@ -100,10 +108,22 @@ test("project filtering and reassignment keep chats private, including after the
     ).toBeOK();
     const draft = page.getByTestId("chat-input");
     await draft.fill("unsent draft");
-    await filter.selectOption("");
-    await expect(page).toHaveURL(new RegExp(`${chat}$`));
-    await expect(draft).toHaveText("unsent draft");
-    await filter.selectOption(String(projectId));
+    await choose("none");
+    await expect(page.locator(`a[href^="${chat}"]`)).toHaveCount(0);
+    await draft.fill("personal home draft");
+    await page.getByTestId("upload-image-input").setInputFiles({ name: "personal-draft.txt", mimeType: "text/plain", buffer: Buffer.from("Draft attachment") });
+    await expect(page.getByText("personal-draft.txt", { exact: true })).toBeVisible();
+    await choose(projectId!);
+    await expect(draft).toHaveText("");
+    await expect(page.getByText("personal-draft.txt", { exact: true })).toHaveCount(0);
+    await choose("none");
+    await expect(draft).toHaveText("personal home draft");
+    await expect(page.getByText("personal-draft.txt", { exact: true })).toBeVisible();
+    await capturePlatformEvidence(page, "personal-project-draft-restored", {});
+    await choose(projectId!);
+    await page.reload();
+    await expect(switcher).toContainText(title);
+    await page.locator(`a[href^="${chat}"]`).first().click();
     await expect(draft).toHaveText("unsent draft");
     await capturePlatformEvidence(page, "owner-project-draft", {
       conversationId: cid,
@@ -194,28 +214,24 @@ test("project filtering and reassignment keep chats private, including after the
         socketOpened,
       });
     };
-    await checkForeign(colleague, member.csrfToken, "maintainer", member.id);
+    await checkForeign(colleague, member.csrfToken, "project-owner", member.id);
     await checkForeign(
       admin,
       adminIdentity.csrfToken,
       "admin",
       adminIdentity.id,
     );
-    await expect(
-      await colleague.request.patch(`${projectPath}/members/${owner.id}`, {
-        headers: memberHeaders,
-        data: { role: "viewer" },
-      }),
-    ).toBeOK();
-    cleanupPage = colleague;
-    cleanupHeaders = memberHeaders;
     await page.goto(`/projects/${projectId}`);
     await expect(page.getByTestId("project-edit")).toHaveCount(0);
     await expect(page.getByTestId("project-new-chat")).toBeVisible();
-    await filter.selectOption(String(projectId));
     await expect(
       page.locator(`a[href^="/conversations/${cid}"]`).first(),
     ).toBeVisible();
+    await page.getByTestId("project-new-chat").click();
+    await expect(page.getByTestId("new-chat")).toBeVisible();
+    const prompt =
+      "帮我把这条私人项目笔记整理成一句话：周四核对清单，周五完成验收。";
+    await page.getByTestId("chat-input").fill(prompt);
     const [viewerStart] = await Promise.all([
       page.waitForResponse(
         (r) =>
@@ -223,7 +239,7 @@ test("project filtering and reassignment keep chats private, including after the
           r.request().method() === "POST",
         { timeout: 120_000 },
       ),
-      page.getByTestId("conversation-panel-new-thread-picker").click(),
+      page.getByTestId("submit-button").click(),
     ]);
     expect(viewerStart.status()).toBe(201);
     const viewerChat = await viewerStart.json();
@@ -235,12 +251,6 @@ test("project filtering and reassignment keep chats private, including after the
     });
     expect(await hidden.json()).toEqual([null, null]);
     await expect(page).toHaveURL(new RegExp(`/conversations/${viewerCid}$`));
-    const viewerInput = page.getByTestId("chat-input");
-    await expect(viewerInput).toBeEditable();
-    const prompt =
-      "帮我把这条私人项目笔记整理成一句话：周四核对清单，周五完成验收。";
-    await viewerInput.fill(prompt);
-    await page.getByTestId("submit-button").click();
     await expect(
       page.getByTestId("user-message").filter({ hasText: prompt }),
     ).toBeVisible();
@@ -285,20 +295,15 @@ test("project filtering and reassignment keep chats private, including after the
         headers: memberHeaders,
       }),
     ).toBeOK();
-    cleanupPage = colleague;
-    cleanupHeaders = memberHeaders;
     const afterLeaving = await page.request.get(
       `/api/conversations?project_id=${projectId}`,
     );
     expect(
       (await afterLeaving.json()).items.map((item: { id: string }) => item.id),
-    ).toContain(cid);
-    const detached = await page.request.patch(api, {
-      headers,
-      data: { project_id: null },
-    });
+    ).not.toContain(cid);
+    const detached = await page.request.get(`/api/conversations?project_id=none`);
     await expect(detached).toBeOK();
-    expect((await detached.json()).project_id).toBeNull();
+    expect((await detached.json()).items).toContainEqual(expect.objectContaining({ id: cid, project_id: null }));
     expect(sandboxContainerId(cid!)).toBe(container);
     const workspaceFile = await page.request.get(`${api}/workspace/check.txt`);
     expect(await workspaceFile.text()).toBe(marker);
@@ -306,7 +311,8 @@ test("project filtering and reassignment keep chats private, including after the
     await expect(
       page.getByTestId("user-message").filter({ hasText: marker }),
     ).toBeVisible();
-    await capturePlatformEvidence(page, "owner-after-leaving-project", {
+    await expect(switcher).not.toContainText(title);
+    await capturePlatformEvidence(page, "history-after-member-removal", {
       conversationId: cid,
       previousProjectId: projectId,
       projectId: null,
@@ -315,6 +321,13 @@ test("project filtering and reassignment keep chats private, including after the
       workspaceMarker: marker,
     });
     expect(profileRequests).toEqual([]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByTestId("sidebar-mobile-menu-toggle").click();
+    const drawer = page.getByTestId("sidebar-mobile-drawer");
+    await drawer.getByTestId("sidebar-project-switcher").click();
+    await expect(projectMenu.getByTestId("project-switcher-option-none")).toHaveAttribute("aria-selected", "true");
+    await expect(projectMenu.getByTestId(`project-switcher-option-${projectId}`)).toHaveCount(0);
+    await capturePlatformEvidence(page, "sidebar-project-switcher-mobile", {});
   } finally {
     if (viewerCid)
       await expect(
@@ -328,8 +341,8 @@ test("project filtering and reassignment keep chats private, including after the
       ).toBeOK();
     if (projectId)
       await expect(
-        await cleanupPage.request.delete(`/api/v1/projects/${projectId}`, {
-          headers: cleanupHeaders,
+        await colleague.request.delete(`/api/v1/projects/${projectId}`, {
+          headers: memberHeaders,
         }),
       ).toBeOK();
     await colleagueContext.close();

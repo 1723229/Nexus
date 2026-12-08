@@ -13,6 +13,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 from ...infrastructure.database.models import SoftDeleteMixin, TimestampMixin
 from ...infrastructure.database.session import Base
 
+MANUAL_TICK_PREFIX = "manual:"
+
 
 class OverlapPolicy(StrEnum):
     """What a due job does while its previous run is still going."""
@@ -53,12 +55,19 @@ class ScheduleJob(Base, TimestampMixin, SoftDeleteMixin):
 
     last_triggered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     last_polled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     disabled_reason: Mapped[str | None] = mapped_column(String(100), default=None)
     disabled_detail: Mapped[str | None] = mapped_column(Text, default=None)
     disabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
 
     __table_args__ = (
         Index("uq_schedule_job_owner_name", "owner_id", "name", unique=True, postgresql_where=text("is_deleted = false")),
+        Index(
+            "ix_schedule_job_due",
+            "next_run_at",
+            "id",
+            postgresql_where=text("enabled AND NOT is_deleted AND trigger_type = 'cron'"),
+        ),
         CheckConstraint("trigger_type IN ('cron')", name="trigger_type"),
         CheckConstraint("overlap_policy IN ('skip', 'allow')", name="overlap_policy"),
     )
@@ -78,6 +87,8 @@ class ScheduleExecution(Base, TimestampMixin):
     tick: Mapped[str] = mapped_column(String(100))
 
     conversation_id: Mapped[str | None] = mapped_column(ForeignKey("conversation.id", ondelete="SET NULL"), default=None)
+    # Snapshot kept until the sandbox acknowledges the first message.
+    dispatch_prompt: Mapped[str | None] = mapped_column(Text, default=None)
     status: Mapped[str] = mapped_column(String(20), default=ExecutionStatus.QUEUED.value)
     error: Mapped[str | None] = mapped_column(Text, default=None)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)

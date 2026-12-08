@@ -3,22 +3,14 @@ from __future__ import annotations
 from collections.abc import Callable, Generator
 from functools import cached_property
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any
 
-from litellm.exceptions import (
-    APIConnectionError,
-    BadGatewayError,
-    InternalServerError,
-    RateLimitError,
-    ServiceUnavailableError,
-    Timeout as LiteLLMTimeout,
-)
 from pydantic import BaseModel, Field, PrivateAttr
 
-from nexus.sdk.llm.exceptions import LLMNoResponseError
 from nexus.sdk.llm.exceptions.classifier import (
     is_budget_exceeded_error,
     is_transient_http_error,
+    provider_retryable_errors,
 )
 from nexus.sdk.llm.llm_profile_store import LLMProfileStore
 from nexus.sdk.logger import get_logger
@@ -30,17 +22,6 @@ if TYPE_CHECKING:
     from nexus.sdk.llm.utils.metrics import Metrics
 
 logger = get_logger(__name__)
-
-# Exceptions that trigger fallback to alternate LLMs (after retries exhausted).
-_LLM_FALLBACK_EXCEPTIONS: Final[tuple[type[Exception], ...]] = (
-    APIConnectionError,
-    BadGatewayError,
-    RateLimitError,
-    ServiceUnavailableError,
-    LiteLLMTimeout,
-    InternalServerError,
-    LLMNoResponseError,
-)
 
 
 class FallbackStrategy(BaseModel):
@@ -66,7 +47,7 @@ class FallbackStrategy(BaseModel):
     def should_fallback(self, error: Exception) -> bool:
         """Whether this error type is eligible for fallback."""
         return (
-            isinstance(error, _LLM_FALLBACK_EXCEPTIONS)
+            isinstance(error, provider_retryable_errors())
             or is_transient_http_error(error)
         ) and not is_budget_exceeded_error(error)
 

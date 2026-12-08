@@ -3,23 +3,14 @@ from __future__ import annotations
 from collections.abc import Collection
 from typing import Final
 
-from litellm.exceptions import (
-    APIConnectionError,
-    APIError,
-    AuthenticationError,
-    BadRequestError,
-    BudgetExceededError,
-    ContentPolicyViolationError,
-    ContextWindowExceededError,
-    InternalServerError,
-    OpenAIError,
-    PermissionDeniedError,
-)
 from openai import APIError as OpenAIAPIError, RateLimitError as OpenAIRateLimitError
+
+from nexus.sdk.llm._litellm import submodule
 
 from .types import (
     LLMContextWindowExceedError,
     LLMMalformedConversationHistoryError,
+    LLMNoResponseError,
     LLMRateLimitError,
 )
 
@@ -103,7 +94,9 @@ CONTENT_POLICY_PATTERNS: Final[list[str]] = [
 
 
 def is_context_window_exceeded(exception: Exception) -> bool:
-    if isinstance(exception, (ContextWindowExceededError, LLMContextWindowExceedError)):
+    errors = submodule("exceptions")
+
+    if isinstance(exception, (errors.ContextWindowExceededError, LLMContextWindowExceedError)):
         return True
 
     # Check for litellm/openai exception types that may contain context window errors.
@@ -111,7 +104,7 @@ def is_context_window_exceeded(exception: Exception) -> bool:
     # context window messages in their error text.
     if not isinstance(
         exception,
-        (BadRequestError, OpenAIError, APIConnectionError, InternalServerError),
+        (errors.BadRequestError, errors.OpenAIError, errors.APIConnectionError, errors.InternalServerError),
     ):
         return False
 
@@ -120,12 +113,14 @@ def is_context_window_exceeded(exception: Exception) -> bool:
 
 
 def looks_like_malformed_conversation_history_error(exception: Exception) -> bool:
+    errors = submodule("exceptions")
+
     if isinstance(exception, LLMMalformedConversationHistoryError):
         return True
 
     if not isinstance(
         exception,
-        (BadRequestError, OpenAIError, APIConnectionError, InternalServerError),
+        (errors.BadRequestError, errors.OpenAIError, errors.APIConnectionError, errors.InternalServerError),
     ):
         return False
 
@@ -141,7 +136,9 @@ def is_prompt_cache_too_small(exception: Exception) -> bool:
     the API returns a 400 error. The SDK should detect this and retry without
     prompt caching markers.
     """
-    if not isinstance(exception, (BadRequestError, OpenAIError)):
+    errors = submodule("exceptions")
+
+    if not isinstance(exception, (errors.BadRequestError, errors.OpenAIError)):
         return False
     s = str(exception).lower()
     return any(p in s for p in PROMPT_CACHE_TOO_SMALL_PATTERNS)
@@ -168,7 +165,9 @@ def _has_rate_limit_code(exception: BaseException, codes: Collection[str]) -> bo
 
 def is_budget_exceeded_error(exception: BaseException) -> bool:
     """Recognize explicit budget denials before or after SDK error mapping."""
-    if isinstance(exception, BudgetExceededError):
+    errors = submodule("exceptions")
+
+    if isinstance(exception, errors.BudgetExceededError):
         return True
     if not isinstance(exception, (OpenAIRateLimitError, LLMRateLimitError)):
         return False
@@ -191,11 +190,13 @@ def is_quota_exhaustion_error(exception: BaseException) -> bool:
 
 
 def looks_like_auth_error(exception: Exception) -> bool:
+    errors = submodule("exceptions")
+
     # Trust the typed exception when the provider/LiteLLM raised an explicit
     # 401/403 — its message text may not contain the heuristic patterns below.
-    if isinstance(exception, (AuthenticationError, PermissionDeniedError)):
+    if isinstance(exception, (errors.AuthenticationError, errors.PermissionDeniedError)):
         return True
-    if not isinstance(exception, (BadRequestError, OpenAIError)):
+    if not isinstance(exception, (errors.BadRequestError, errors.OpenAIError)):
         return False
     s = str(exception).lower()
     if any(p in s for p in AUTH_PATTERNS):
@@ -208,9 +209,11 @@ def looks_like_auth_error(exception: Exception) -> bool:
 
 
 def is_content_policy_violation(exception: Exception) -> bool:
-    if isinstance(exception, ContentPolicyViolationError):
+    errors = submodule("exceptions")
+
+    if isinstance(exception, errors.ContentPolicyViolationError):
         return True
-    if not isinstance(exception, (BadRequestError, OpenAIError)):
+    if not isinstance(exception, (errors.BadRequestError, errors.OpenAIError)):
         return False
     s = str(exception).lower()
     return any(p in s for p in CONTENT_POLICY_PATTERNS)
@@ -218,7 +221,9 @@ def is_content_policy_violation(exception: Exception) -> bool:
 
 def is_transient_http_error(exception: BaseException) -> bool:
     """Match provider HTTP failures eligible for retry and model fallback."""
-    if not isinstance(exception, APIError):
+    errors = submodule("exceptions")
+
+    if not isinstance(exception, errors.APIError):
         return False
     status = exception.status_code
     if status in (408, 409, 429) or (isinstance(status, int) and 500 <= status < 600):
@@ -230,4 +235,19 @@ def is_transient_http_error(exception: BaseException) -> bool:
         and 200 <= status < 300
         and "Unable to get json response - " in message
         and "Original Response:" in message
+    )
+
+
+def provider_retryable_errors() -> tuple[type[Exception], ...]:
+    """The provider errors worth retrying, and falling back to another model once retries are spent."""
+    errors = submodule("exceptions")
+
+    return (
+        errors.APIConnectionError,
+        errors.BadGatewayError,
+        errors.RateLimitError,
+        errors.ServiceUnavailableError,
+        errors.Timeout,
+        errors.InternalServerError,
+        LLMNoResponseError,
     )

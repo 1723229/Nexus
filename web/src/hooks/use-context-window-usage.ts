@@ -6,6 +6,8 @@ import { useConversationMetrics } from "#/hooks/query/use-conversation-metrics";
 export interface ContextWindowUsage {
   perTurnToken: number;
   contextWindow: number;
+  inputTokens: number | null;
+  outputTokens: number | null;
 }
 
 function toContextWindowUsage(
@@ -13,6 +15,8 @@ function toContextWindowUsage(
     | {
         per_turn_token?: number | null;
         context_window?: number | null;
+        prompt_tokens?: number | null;
+        completion_tokens?: number | null;
       }
     | null
     | undefined,
@@ -25,11 +29,14 @@ function toContextWindowUsage(
   return {
     perTurnToken: usage?.per_turn_token ?? 0,
     contextWindow,
+    inputTokens: usage?.prompt_tokens ?? null,
+    outputTokens: usage?.completion_tokens ?? null,
   };
 }
 
 export function useContextWindowUsage(): ContextWindowUsage | null {
   const storeUsage = useMetricsStore((state) => state.usage);
+  const sourceId = useMetricsStore((state) => state.sourceConversationId);
   const { data: conversation } = useActiveConversation();
 
   const { data: conversationMetrics } = useConversationMetrics(
@@ -40,7 +47,10 @@ export function useContextWindowUsage(): ContextWindowUsage | null {
   );
 
   return useMemo(() => {
-    const fromStore = toContextWindowUsage(storeUsage);
+    const fromStore =
+      sourceId !== null && sourceId === conversation?.id
+        ? toContextWindowUsage(storeUsage)
+        : null;
     if (fromStore) {
       return fromStore;
     }
@@ -48,5 +58,5 @@ export function useContextWindowUsage(): ContextWindowUsage | null {
     return toContextWindowUsage(
       conversationMetrics?.accumulated_token_usage ?? null,
     );
-  }, [storeUsage, conversationMetrics]);
+  }, [sourceId, conversation?.id, storeUsage, conversationMetrics]);
 }

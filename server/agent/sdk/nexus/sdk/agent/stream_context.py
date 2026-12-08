@@ -18,12 +18,12 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
 from nexus.sdk.conversation.secret_registry import StreamOutputMask
-from nexus.sdk.llm.streaming import LLMStreamChunk
 from nexus.sdk.logger import get_logger
 
 
 if TYPE_CHECKING:
     from nexus.sdk.conversation.impl.local_conversation import LocalConversation
+    from nexus.sdk.llm.streaming import LLMStreamChunk
 
 
 logger = get_logger(__name__)

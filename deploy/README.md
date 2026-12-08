@@ -1,7 +1,13 @@
 # Nexus deployment
 
 Compose stack for one host: Postgres, Redis, the schema migration, the API, a taskiq worker and the scheduler.
-Sandboxes are started by the API, one container per conversation, on the `nexus-sandbox` network.
+The API and worker start one sandbox per conversation. The sandbox network and ownership label default to the Compose
+project name. Run each stack from a separate data root and assign distinct host ports when running several on one host.
+The deployment scripts check Docker for overlapping data mounts, sandbox networks and ownership labels before startup.
+Retain an existing stack's data path and sandbox identity during an upgrade. For an older stack that used the previous
+implicit defaults, record its live values as `SANDBOX_NETWORK` and `SANDBOX_DEPLOYMENT` in `.env` before upgrading.
+
+`script/init.sh` gives each stack two /24 subnets (`NEXUS_INTERNAL_SUBNET`, `NEXUS_SANDBOX_SUBNET`) from `172.31.240.0` up that no Docker network on the host uses. This matters once machines other than the API host take part (runners, a registry): Docker sends every container's traffic for a subnet it owns to its own bridge, so a bridge that happens to cover such a machine, for example a default `172.27.0.0/16` over a LAN host at `172.27.1.18`, makes it unreachable from every container with `No route to host`. If the LAN uses `172.31.0.0/16`, set both variables by hand to a range it does not use.
 
 ## Layout
 
@@ -39,11 +45,19 @@ Run the upgrade from `deploy/` during a maintenance window. The migration retire
 1. Put the external proxy in maintenance mode for both HTTP and WebSockets, drain in-flight requests, and close existing client connections. Pause any direct API clients on the host.
 2. With the existing `.env`, Compose project name, deployment label and network, run the updated `./script/stop.sh`. It stops the web service, scheduler, worker and API, then stops this deployment's running sandboxes before taking the stack down. Drain any additional API, worker or scheduler replicas using the same database. Keep ingress closed throughout the upgrade.
 3. Confirm no old application process or sandbox is still running. Use `docker compose ps --status running` and `docker ps --filter 'label=nexus.deployment=<existing SANDBOX_DEPLOYMENT>' --filter 'network=<existing SANDBOX_NETWORK>'` with the values from the stopped deployment. Back up `.env`, `data/` and any separately configured `NEXUS_DATA_DIR` while the stack is stopped. Retain these paths and the secret key for the new release.
-4. Start the updated checkout with `./script/start.sh --rebuild`. Compose runs the migration before starting the API, worker and scheduler. Check `docker compose ps -a` for a successful `migrate` exit, a healthy API, and running worker, scheduler and web services. `docker compose logs migrate` records the applied revision.
+4. Start the updated checkout with `bash script/upgrade.sh --no-backup` after completing the backup in step 3. The upgrade grants the platform group read access to saved conversation events and runs the database migration before starting the API, worker and scheduler. Check `docker compose ps -a` for a successful `migrate` exit, a healthy API, and running worker, scheduler and web services. `docker compose logs migrate` records the applied revision.
 5. Sign in as an administrator, open Platform management from the avatar, validate a platform model and activate its route. Historical conversations created before routes were recorded retain their history. Start a new conversation to use the verified model. To roll back to the old model configuration, restore the pre-upgrade database and volume backup together.
+
+   The upgrade shares existing event files. A conversation still resumes on its pinned image. If an old image writes new `0600` events, history falls back to a running engine. When the sandbox is stopped, the rebuilt default image runs a network-isolated permission helper that sees only that conversation's directory and repairs only event files. It does not start the conversation or grant access to metadata.
 6. With two accounts in the same project, check that each sees only its own conversations. Open a new project-classified chat and inspect its sandbox mounts. If account memory is enabled, it uses `users/<owner_id>/memory`. Project selection only classifies the owner's chat. Restore external traffic after these checks pass.
 
 ## Manage Automations in chat
+
+Taskiq checks Cron schedules every minute. PostgreSQL keeps the next deadline and the execution history. If more
+than one batch is due, the worker records all due jobs in that pass. A missed interval is coalesced after a long
+outage. Pausing a schedule cancels automatic runs still waiting to start. An explicit **Run now** is still available.
+Each execution records its conversation and first message before sending it to the sandbox. When dispatch is interrupted,
+the worker checks that conversation for the original message and can safely repeat the send.
 
 New private, interactive chats can manage the signed-in user's Automations using the platform schedule MCP.
 Compose sets `SANDBOX_PLATFORM_API_URL=http://api:8000` on the sandbox network. For a custom deployment, set
@@ -71,12 +85,11 @@ conversation is on screen).
 
 ## Going back
 
-`./script/upgrade.sh` backs up before it touches anything and stops short of rolling anything back: a migration that
-ran cannot be assumed reversible. If the new revision does not become ready, read the logs it prints, then either fix
-forward or restore the backup it made:
+`bash script/upgrade.sh` takes a backup before rebuilding the images. A migration may be irreversible. If the
+upgraded API stays unavailable, read the logs and either fix forward or restore the backup.
 
 ```bash
-sudo ./script/restore.sh backups/nexus-<time>.tar.gz
+sudo bash script/restore.sh backups/nexus-<time>.tar.gz
 ```
 
 It must run as root, because it gives files back to the users that owned them. It moves the current `.env` and `data/`

@@ -27,10 +27,6 @@ vi.mock("#/hooks/use-conversation-name-context-menu", () => ({
   }),
 }));
 
-vi.mock("#/hooks/use-user-providers", () => ({
-  useUserProviders: () => ({ providers: [] }),
-}));
-
 // Stands in for a layer opened over the tools menu without an outside click,
 // such as the command menu opened with Ctrl+K.
 function LayerOverMenu({
@@ -73,7 +69,7 @@ describe("ChatAddFileButton", () => {
     expect(handleFileIconClick).toHaveBeenCalledTimes(1);
   });
 
-  it.each(["chat-plus-button", "macros-button"])(
+  it.each(["chat-plus-button", "add-files-and-images-button"])(
     "closes the tools menu with Escape from %s and returns focus to the + button",
     async (focusedTestId) => {
       const user = userEvent.setup();

@@ -1,7 +1,13 @@
 import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import type { Locator } from "@playwright/test";
-import { test, expect, login } from "./fixtures";
+import {
+  capturePlatformEvidence,
+  test,
+  expect,
+  label,
+  login,
+} from "./fixtures";
 
 async function markerPixels(view: Locator) {
   const png = await view.screenshot({ timeout: 8000 });
@@ -130,6 +136,10 @@ test("render PNG, SVG and PDF pixels; download Office and binary fallbacks and r
             .getByTestId("files-tab-tree")
             .getByText(file.name, { exact: true })
             .click();
+          const tabs = page.getByTestId("file-quick-row").getByRole("tablist");
+          const active = tabs.getByRole("tab", { selected: true });
+          await expect(active).toHaveText(file.name);
+          await expect(active).toBeInViewport({ ratio: 1 });
           if (file.mode === "image") {
             const img = page
               .getByTestId("file-content-viewer-image")
@@ -159,9 +169,11 @@ test("render PNG, SVG and PDF pixels; download Office and binary fallbacks and r
               page.getByTestId("file-content-viewer-binary-fallback"),
             ).toBeVisible();
           else if (file.mode === "empty") {
-            const body = page.getByTestId("files-tab-content");
-            await expect(body.locator("pre")).toBeVisible();
-            expect((await body.locator("pre").innerText()).trim()).toBe("");
+            await expect(
+              page
+                .getByTestId("files-tab-content")
+                .getByText(label("FILES$EMPTY_FILE")),
+            ).toBeVisible();
           } else
             await expect(
               page.getByTestId("file-content-viewer-unsupported-document"),
@@ -175,6 +187,10 @@ test("render PNG, SVG and PDF pixels; download Office and binary fallbacks and r
           expect(bytes.equals(file.bytes), "byte-for-byte " + file.name).toBe(
             true,
           );
+          await capturePlatformEvidence(page, `workspace-file-${file.name}`, {
+            mode: file.mode,
+            byteExactDownload: true,
+          });
         },
       );
     }

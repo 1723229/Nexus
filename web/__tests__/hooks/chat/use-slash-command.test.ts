@@ -9,6 +9,17 @@ import {
 const mockRegistry = vi.hoisted(() => ({
   data: undefined as unknown[] | undefined,
 }));
+const mockSession = vi.hoisted(() => ({
+  id: null as string | null,
+  resources: undefined as unknown,
+}));
+
+vi.mock("#/hooks/use-conversation-id", () => ({
+  useOptionalConversationId: () => ({ conversationId: mockSession.id }),
+}));
+vi.mock("@tanstack/react-query", () => ({
+  useQuery: () => ({ data: mockSession.resources }),
+}));
 
 vi.mock("#/hooks/query/use-skill-registry", () => ({
   useRegistrySkills: () => mockRegistry,
@@ -99,6 +110,8 @@ describe("useSlashCommand", () => {
   afterEach(() => {
     vi.clearAllMocks();
     mockRegistry.data = undefined;
+    mockSession.id = null;
+    mockSession.resources = undefined;
     document.body.innerHTML = "";
   });
 
@@ -111,6 +124,16 @@ describe("useSlashCommand", () => {
     expect(result.current.filteredItems[0].skill.content).toBe(
       "Work with PDF files",
     );
+  });
+
+  it("only offers injected skills when continuing an existing conversation", () => {
+    seedRegistry();
+    mockSession.id = "existing";
+    mockSession.resources = {
+      skills: [{ name: "older-skill", scope: "global", version_id: 42 }],
+    };
+    const { result } = renderHook(() => useSlashCommand(makeChatInputRef()));
+    expect(commandsOf(result.current.filteredItems)).toEqual(["/older-skill"]);
   });
 
   it("offers nothing and stays closed when the account has no skill", () => {
@@ -145,6 +168,43 @@ describe("useSlashCommand", () => {
     act(() => result.current.updateSlashMenu());
 
     expect(commandsOf(result.current.filteredItems)).toEqual(["/docx"]);
+  });
+
+  it("inserts an atomic skill tag while retaining the original prompt text", () => {
+    seedRegistry();
+    const ref = makeChatInputRef();
+    setInputText(ref.current, "Review /pd");
+    const { result } = renderHook(() => useSlashCommand(ref));
+    act(() => result.current.updateSlashMenu());
+    act(() => result.current.selectItem(result.current.filteredItems[0]));
+
+    const tag = ref.current.querySelector('[data-testid="inline-skill-tag"]');
+    expect(tag).toHaveAttribute("contenteditable", "false");
+    expect(tag).toHaveTextContent("/pdf");
+    expect(ref.current.textContent).toBe("Review /pdf ");
+    expect(getSelectedCharacterOffset(ref.current)).toBe("Review /pdf ".length);
+  });
+
+  it("offers the enabled personal definition instead of a duplicate global one", () => {
+    const global = makeSkill("pdf", "Global description");
+    global.bindings[0].scope = "global";
+    mockRegistry.data = [global, makeSkill("pdf", "Personal description")];
+    const { result } = renderHook(() => useSlashCommand(makeChatInputRef()));
+    expect(commandsOf(result.current.filteredItems)).toEqual(["/pdf"]);
+    expect(result.current.filteredItems[0].skill.content).toBe(
+      "Personal description",
+    );
+  });
+
+  it("does not offer a global skill masked by an disabled personal binding", () => {
+    const global = makeSkill("pdf", "Global description");
+    global.bindings[0].scope = "global";
+    mockRegistry.data = [
+      global,
+      makeSkill("pdf", "Personal description", { enabled: false }),
+    ];
+    const { result } = renderHook(() => useSlashCommand(makeChatInputRef()));
+    expect(result.current.filteredItems).toEqual([]);
   });
 
   it("recognizes a slash command after an internal newline", () => {

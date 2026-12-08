@@ -10,13 +10,15 @@ period before a worker removes them.
 import logging
 from datetime import UTC, datetime
 
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..gateway.access import authorize
 from ..sandbox.driver import SandboxDriver
-from ..sandbox.models import InstanceState, SandboxInstance
+from ..sandbox.events import record
+from ..sandbox.models import EventKind, InstanceState, SandboxInstance
 from .exceptions import ConversationNotFoundError
+from .lifecycle import finish_stop
 from .models import Conversation
 
 logger = logging.getLogger(__name__)
@@ -32,15 +34,26 @@ async def remove(db: AsyncSession, conversation_id: str, user_id: int, *, driver
     if access is None:
         raise ConversationNotFoundError()
 
-    await retire(db, conversation_id, driver=driver)
+    await retire(db, conversation_id, driver=driver, actor_id=user_id)
 
 
-async def retire(db: AsyncSession, conversation_id: str, *, driver: SandboxDriver) -> None:
+async def retire(db: AsyncSession, conversation_id: str, *, driver: SandboxDriver, actor_id: int | None = None) -> None:
     """Retire an authorized deletion or discard a conversation that provisioning must abort."""
     now = datetime.now(UTC)
-    await db.execute(
-        update(Conversation).where(Conversation.id == conversation_id).values(is_deleted=True, deleted_at=now, updated_at=now)
+    deleted = await db.scalar(
+        update(Conversation)
+        .where(Conversation.id == conversation_id, Conversation.is_deleted.is_(False))
+        .values(is_deleted=True, deleted_at=now, updated_at=now)
+        .returning(Conversation.id)
     )
+    if deleted is not None:
+        record(
+            db,
+            EventKind.DELETED,
+            actor_type="system" if actor_id is None else "user",
+            actor_id=actor_id,
+            conversation_id=conversation_id,
+        )
     await db.execute(
         update(SandboxInstance)
         .where(
@@ -51,15 +64,16 @@ async def retire(db: AsyncSession, conversation_id: str, *, driver: SandboxDrive
     )
     await db.commit()
 
-    try:
-        await driver.stop(conversation_id)
-    except Exception:
-        logger.exception("could not stop the container of the deleted conversation %s", conversation_id)
+    generation = await db.scalar(
+        select(SandboxInstance.key_generation).where(
+            SandboxInstance.conversation_id == conversation_id, SandboxInstance.state == InstanceState.STOPPING.value
+        )
+    )
+    if generation is None:
         return
 
-    await db.execute(
-        update(SandboxInstance)
-        .where(SandboxInstance.conversation_id == conversation_id, SandboxInstance.state == InstanceState.STOPPING.value)
-        .values(state=InstanceState.REMOVED.value, removed_at=datetime.now(UTC))
-    )
-    await db.commit()
+    try:
+        await finish_stop(db, conversation_id, generation, driver)
+    except Exception:
+        await db.rollback()
+        logger.exception("could not stop the container of the deleted conversation %s", conversation_id)

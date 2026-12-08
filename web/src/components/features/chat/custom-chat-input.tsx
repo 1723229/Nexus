@@ -13,6 +13,7 @@ import { HiddenFileInput } from "./components/hidden-file-input";
 import { useConversationStore } from "#/stores/conversation-store";
 import { cn } from "#/utils/utils";
 import { ChatResources } from "#/components/features/skills/chat-resources";
+import type { EffortPickerProps } from "./components/effort-picker";
 
 export interface CustomChatInputProps {
   home?: boolean;
@@ -27,6 +28,7 @@ export interface CustomChatInputProps {
    * it off for composers that must not share the Home draft.
    */
   persistDraft?: boolean;
+  effort?: EffortPickerProps;
   onSubmit: (message: string) => void;
   onFocus?: () => void;
   onBlur?: () => void;
@@ -46,6 +48,7 @@ export function CustomChatInput({
   showButton = true,
   placeholder,
   persistDraft = true,
+  effort,
   onSubmit,
   onFocus,
   onBlur,
@@ -57,7 +60,6 @@ export function CustomChatInput({
   const {
     submittedMessage,
     clearAllFiles,
-    setShouldHideSuggestions,
     setSubmittedMessage,
     images,
     files,
@@ -70,6 +72,7 @@ export function CustomChatInput({
   // message to recover the conversation; the message will be delivered
   // immediately via the WebSocket if connected, or queued via REST otherwise.
   const isDisabled = disabled;
+  const submitBlocked = isDisabled || effort?.isSaving === true;
 
   // Always call the latest `onSubmit` without making the effect re-run when
   // its identity changes. `onSubmit` (typically `handleSendMessage`) is a
@@ -86,12 +89,12 @@ export function CustomChatInput({
 
   // Listen to submittedMessage state changes
   useEffect(() => {
-    if (!submittedMessage || disabled) {
+    if (!submittedMessage || submitBlocked) {
       return;
     }
     onSubmitRef.current(submittedMessage);
     setSubmittedMessage(null);
-  }, [submittedMessage, disabled, setSubmittedMessage]);
+  }, [submittedMessage, submitBlocked, setSubmittedMessage]);
 
   // Custom hooks
   const { chatInputRef, messageToSend, checkIsContentEmpty, saveDraft } =
@@ -138,9 +141,10 @@ export function CustomChatInput({
     resetManualResize,
   );
   const handleSubmitAndSync = React.useCallback(() => {
+    if (submitBlocked) return;
     handleSubmit();
     syncCanSubmit();
-  }, [handleSubmit, syncCanSubmit]);
+  }, [handleSubmit, submitBlocked, syncCanSubmit]);
 
   const { handleInput, handlePaste, handleKeyDown, handleBlur, handleFocus } =
     useChatInputEvents(
@@ -160,6 +164,8 @@ export function CustomChatInput({
     selectItem: selectSlashItem,
     handleSlashKeyDown,
     closeMenu: closeSlashMenu,
+    restoreTags: restoreSkillTags,
+    setSelectedIndex: setSlashSelectedIndex,
   } = useSlashCommand(chatInputRef as React.RefObject<HTMLDivElement | null>);
 
   const {
@@ -174,17 +180,12 @@ export function CustomChatInput({
     chatInputRef as React.RefObject<HTMLDivElement | null>,
   );
 
-  // Cleanup: reset suggestions visibility when component unmounts
-  useEffect(
-    () => () => {
-      setShouldHideSuggestions(false);
-      clearAllFiles();
-    },
-    [setShouldHideSuggestions, clearAllFiles],
-  );
+  useEffect(() => clearAllFiles, [clearAllFiles]);
   useEffect(() => {
+    restoreSkillTags();
+    smartResize();
     syncCanSubmit();
-  }, [syncCanSubmit, messageToSend]);
+  }, [restoreSkillTags, messageToSend, smartResize, syncCanSubmit]);
   useEffect(() => {
     if (messageToSend?.target === "home") saveDraft();
   }, [messageToSend, saveDraft]);
@@ -210,6 +211,7 @@ export function CustomChatInput({
           chatContainerRef={chatContainerRef}
           isDragOver={isDragOver}
           disabled={isDisabled}
+          effort={effort}
           canSubmit={canSubmit}
           isNewConversationPending={isNewConversationPending}
           showButton={showButton}
@@ -234,7 +236,7 @@ export function CustomChatInput({
               return;
             if (handleSlashKeyDown(e)) return;
             if (handleMentionKeyDown(e)) return;
-            handleKeyDown(e, isDisabled, handleSubmitAndSync);
+            handleKeyDown(e, submitBlocked, handleSubmitAndSync);
           }}
           onFocus={handleFocus}
           onBlur={() => {
@@ -246,6 +248,7 @@ export function CustomChatInput({
           isSlashMenuOpen={isSlashMenuOpen}
           slashItems={slashItems}
           slashSelectedIndex={slashSelectedIndex}
+          onSlashHover={setSlashSelectedIndex}
           onSlashSelect={selectSlashItem}
           isMentionMenuOpen={isMentionMenuOpen}
           mentionItems={mentionItems}

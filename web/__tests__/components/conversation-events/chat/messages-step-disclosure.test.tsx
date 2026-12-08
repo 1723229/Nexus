@@ -395,14 +395,13 @@ describe("Messages: live status at the end of the chat", () => {
     agent.state = AgentState.RUNNING;
   });
 
-  it("only shows Generating after an actual wait with no stage", async () => {
+  it("shows Generating immediately while waiting for a stage", () => {
     const message = createUserMessageEvent("m1");
     renderChat([message], [message]);
 
-    expect(screen.queryByTestId("live-thinking")).not.toBeInTheDocument();
-    expect(
-      await screen.findByTestId("live-thinking", {}, { timeout: 2400 }),
-    ).toHaveTextContent("REPLY$GENERATING");
+    expect(screen.getByTestId("live-thinking")).toHaveTextContent(
+      "REPLY$GENERATING",
+    );
   });
 
   it("makes the stage the agent is on a group from its first step", () => {

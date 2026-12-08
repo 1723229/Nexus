@@ -65,6 +65,8 @@ export function conversationHistoryQueryOptions(
       // re-provisioned cloud sandbox with a new URL) re-fetches.
       conversation?.conversation_url ?? null,
       conversation?.session_api_key ?? null,
+      // The platform serves a managed conversation's history, the sandbox any other's.
+      conversation?.runtime_managed === true,
       scope,
     ],
     enabled: !!conversationId && !!conversation,
@@ -101,17 +103,22 @@ export function conversationHistoryQueryOptions(
           ?.legacyCountFirst === true;
       let count = countFirst ? await readCount(conversationUrl) : null;
       const readPage = async () => {
-        const page = await EventService.searchEvents(
-          conversationId,
-          conversationUrl,
-          conversation?.session_api_key ?? null,
-          {
-            limit: INITIAL_HISTORY_PAGE_SIZE,
-            sortOrder: "TIMESTAMP_DESC",
-            strictPagination: true,
-            excludeFullState: true,
-          },
-        );
+        const page = await (conversation?.runtime_managed
+          ? EventService.readHistory(conversationId, {
+              limit: INITIAL_HISTORY_PAGE_SIZE,
+              sortOrder: "TIMESTAMP_DESC",
+            })
+          : EventService.searchEvents(
+              conversationId,
+              conversationUrl,
+              conversation?.session_api_key ?? null,
+              {
+                limit: INITIAL_HISTORY_PAGE_SIZE,
+                sortOrder: "TIMESTAMP_DESC",
+                strictPagination: true,
+                excludeFullState: true,
+              },
+            ));
         checkScope();
         if (!Array.isArray(page.items)) {
           throw new Error(

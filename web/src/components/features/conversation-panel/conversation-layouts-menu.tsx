@@ -2,7 +2,6 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import {
   Clock3,
-  Folder,
   ListFilter,
   Shrink,
   SlidersHorizontal,
@@ -31,8 +30,7 @@ import { AdvancedConversationOptionsModal } from "./advanced-conversation-option
 interface LayoutPreset {
   id: string;
   icon: React.ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
-  /** Omitted for the backend-dependent first preset (workspace vs repo). */
-  labelKey?: I18nKey;
+  labelKey: I18nKey;
   settings: LayoutSettingsSlice;
 }
 
@@ -44,14 +42,6 @@ interface LayoutPreset {
  * as "Custom".
  */
 const LAYOUT_PRESETS: LayoutPreset[] = [
-  {
-    id: "by-workspace",
-    icon: Folder,
-    settings: {
-      ...DEFAULT_LAYOUT_SETTINGS,
-      organizeMode: "grouped",
-    },
-  },
   {
     id: "recent-activity",
     icon: Clock3,
@@ -123,12 +113,29 @@ export function ConversationLayoutsMenu({
   const [tagSectionExpanded, setTagSectionExpanded] = React.useState(false);
   const [advancedOpen, setAdvancedOpen] = React.useState(false);
 
-  const groupedLabel = t(I18nKey.CONVERSATION_PANEL$BY_WORKSPACE);
-
   const activePreset = getActiveLayoutPreset(preferences);
 
   const triggerRef = React.useRef<HTMLButtonElement>(null);
   const menuContentRef = React.useRef<HTMLDivElement>(null);
+  const menuId = React.useId();
+
+  React.useLayoutEffect(() => {
+    const trigger = triggerRef.current;
+    const menu = menuContentRef.current;
+    if (!menuOpen || !trigger || !menu) return undefined;
+    const keepInViewport = () => {
+      const { top, bottom } = trigger.getBoundingClientRect();
+      const spaceBelow = window.innerHeight - bottom - 14;
+      const spaceAbove = top - 14;
+      const showAbove =
+        spaceBelow < menu.scrollHeight && spaceAbove > spaceBelow;
+      menu.toggleAttribute("data-above", showAbove);
+      menu.style.maxHeight = `min(60dvh, ${Math.max(0, showAbove ? spaceAbove : spaceBelow)}px)`;
+    };
+    keepInViewport();
+    window.addEventListener("resize", keepInViewport);
+    return () => window.removeEventListener("resize", keepInViewport);
+  }, [menuOpen, tagSectionExpanded]);
 
   // Mirror the filter menu's focus management: focus into the menu on open,
   // return focus to the trigger on close.
@@ -161,9 +168,7 @@ export function ConversationLayoutsMenu({
       ),
     ).filter((el) => !el.disabled);
     if (items.length === 0) return;
-    const currentIdx = items.indexOf(
-      document.activeElement as HTMLButtonElement,
-    );
+    const currentIdx = items.findIndex((item) => item.matches(":focus"));
     const delta = event.key === "ArrowDown" ? 1 : -1;
     const start = currentIdx === -1 ? 0 : currentIdx;
     const nextIdx = (start + delta + items.length) % items.length;
@@ -172,7 +177,7 @@ export function ConversationLayoutsMenu({
   };
 
   return (
-    <div ref={menuRef} className="relative shrink-0 pr-0.5">
+    <div ref={menuRef} className="shrink-0 pr-0.5">
       <button
         ref={triggerRef}
         type="button"
@@ -180,9 +185,10 @@ export function ConversationLayoutsMenu({
         aria-label={t(I18nKey.CONVERSATION_PANEL$LAYOUTS_HEADING)}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
+        aria-controls={menuOpen ? menuId : undefined}
         onClick={() => setMenuOpen(!menuOpen)}
         className={cn(
-          "relative inline-flex h-7 w-7 items-center justify-center rounded-md text-muted hover:text-contrast hover:bg-surface-raised",
+          "relative inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted hover:bg-interactive-hover hover:text-contrast aria-expanded:bg-interactive-hover aria-expanded:text-contrast",
           dropdownInstantColorClassName,
         )}
       >
@@ -197,6 +203,7 @@ export function ConversationLayoutsMenu({
       {menuOpen ? (
         <div
           ref={menuContentRef}
+          id={menuId}
           role="menu"
           aria-orientation="vertical"
           aria-label={t(I18nKey.CONVERSATION_PANEL$LAYOUTS_HEADING)}
@@ -204,7 +211,7 @@ export function ConversationLayoutsMenu({
           data-testid="conversation-layouts-menu"
           onKeyDown={handleMenuKeyDown}
           className={cn(
-            "absolute right-0 top-full z-50 mt-0 w-64 rounded-md border border-border-subtle bg-tertiary px-1 py-1 text-foreground shadow-lg",
+            "absolute inset-x-1.5 top-full z-50 mt-1 max-w-64 rounded-xl border border-border bg-canvas-base p-1.5 text-foreground shadow-lg data-above:top-auto data-above:bottom-full data-above:mb-1 data-above:mt-0",
             dropdownMenuListClassName,
             dropdownMenuViewportScrollClassName,
           )}
@@ -216,7 +223,7 @@ export function ConversationLayoutsMenu({
             <MenuRow
               key={preset.id}
               icon={preset.icon}
-              label={preset.labelKey ? t(preset.labelKey) : groupedLabel}
+              label={t(preset.labelKey)}
               selected={activePreset?.id === preset.id}
               testId={`layout-preset-${preset.id}`}
               onClick={() => {
@@ -231,6 +238,7 @@ export function ConversationLayoutsMenu({
             icon={Tag}
             label={t(I18nKey.CONVERSATION_PANEL$TAG_FILTERS)}
             testId="tag-filters-section"
+            expanded={tagSectionExpanded}
             onClick={() => setTagSectionExpanded(!tagSectionExpanded)}
           />
           {tagSectionExpanded ? (

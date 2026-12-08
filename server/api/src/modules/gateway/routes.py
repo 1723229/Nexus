@@ -132,7 +132,16 @@ async def gateway_http(
                 return Response(status_code=502, content=b"The conversation's sandbox did not answer.")
             if info is None:
                 return _not_found()
-            fields = ("id", "title", "created_at", "updated_at", "execution_status", "max_budget_per_run")
+            fields = (
+                "id",
+                "title",
+                "created_at",
+                "updated_at",
+                "execution_status",
+                "max_budget_per_run",
+                "current_effort",
+                "available_efforts",
+            )
             return JSONResponse({**{name: info[name] for name in fields if name in info}, "metrics": kept_metrics(info)})
         if "/workspace/" in path:
             # Preserve literal percent signs in filenames across the second HTTP hop.
@@ -165,7 +174,7 @@ async def gateway_http(
             conversation_id,
             principal.user_id,
             driver=get_driver(),
-            config=provisioning(),
+            config=await provisioning(db, principal.user_id),
             client=get_client(),
             disconnected_generation=target.key_generation if target is not None else None,
             scoped=carries_a_scope(principal),

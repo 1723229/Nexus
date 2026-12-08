@@ -1,8 +1,10 @@
 import importlib
+from functools import cache
+from typing import TYPE_CHECKING
 
-import litellm
 from pydantic import SecretStr
 
+from nexus.sdk.llm._litellm import litellm
 from nexus.sdk.llm.utils.verified_models import VERIFIED_MODELS
 from nexus.sdk.logger import get_logger
 
@@ -60,7 +62,7 @@ def _is_litellm_bedrock_model(model: str) -> bool:
     """
     if model.startswith("bedrock"):
         return True
-    provider = litellm.model_cost.get(model, {}).get("litellm_provider")
+    provider = litellm().model_cost.get(model, {}).get("litellm_provider")
     return isinstance(provider, str) and provider.startswith("bedrock")
 
 
@@ -76,9 +78,10 @@ def get_supported_llm_models(
     Returns:
         list[str]: Available model identifiers.
     """
+    lite = litellm()
     litellm_model_list = (
-        litellm.model_list
-        + list(litellm.model_cost.keys())
+        lite.model_list
+        + list(lite.model_cost.keys())
         + [f"openrouter/{model}" for model in VERIFIED_MODELS["openrouter"]]
     )
     litellm_model_list_without_bedrock = [
@@ -104,8 +107,9 @@ def _split_is_actually_version(split: list[str]) -> bool:
     )
 
 
-def _get_litellm_provider_names() -> set[str]:
-    provider_list = litellm.provider_list
+@cache
+def _get_litellm_provider_names() -> frozenset[str]:
+    provider_list = litellm().provider_list
 
     result: set[str] = set()
 
@@ -118,10 +122,7 @@ def _get_litellm_provider_names() -> set[str]:
 
         result.add(p.value)
 
-    return result
-
-
-_LITELLM_PROVIDER_NAMES = _get_litellm_provider_names()
+    return frozenset(result)
 
 
 def _extract_model_and_provider(model: str) -> tuple[str, str, str]:
@@ -160,7 +161,7 @@ def _extract_model_and_provider(model: str) -> tuple[str, str, str]:
     provider = split[0]
     model_id = separator.join(split[1:])
 
-    if provider not in _LITELLM_PROVIDER_NAMES:
+    if provider not in _get_litellm_provider_names():
         return "", model, ""
 
     return provider, model_id, separator
@@ -200,4 +201,13 @@ def get_unverified_models(
     return result_dict
 
 
-UNVERIFIED_MODELS_EXCLUDING_BEDROCK = get_unverified_models()
+if TYPE_CHECKING:
+    UNVERIFIED_MODELS_EXCLUDING_BEDROCK: dict[str, list[str]]
+
+
+def __getattr__(name: str) -> dict[str, list[str]]:
+    if name == "UNVERIFIED_MODELS_EXCLUDING_BEDROCK":
+        models = get_unverified_models()
+        globals()[name] = models
+        return models
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

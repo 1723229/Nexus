@@ -1,12 +1,13 @@
 import React from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, ChevronDown, ShieldKeyhole } from "lucide-react";
 import { McpTemplates } from "./mcp-templates";
 import { McpCredentials } from "./mcp-credentials";
+import formStyles from "#/components/features/skills/resource-form.module.css";
 import { HttpError } from "@nexus/client";
 import { useTranslation } from "react-i18next";
 import { I18nKey } from "#/i18n/declaration";
 import { useCloseOnEscape } from "#/hooks/use-close-on-escape";
-import { ModalCloseButton } from "#/components/shared/modals/modal-close-button";
 import { ConfirmationModal } from "#/components/shared/modals/confirmation-modal";
 import { BrandButton } from "#/components/features/settings/brand-button";
 import { SettingsInput } from "#/components/features/settings/settings-input";
@@ -17,7 +18,6 @@ import {
 } from "#/utils/custom-toast-handlers";
 import { cn } from "#/utils/utils";
 import { formControlMultilineFieldClassName } from "#/utils/form-control-classes";
-import { modalTitleLgClassName } from "#/utils/modal-classes";
 import type {
   OAuthClient,
   McpScope,
@@ -84,17 +84,17 @@ function Lines({
 }) {
   return (
     <label className="flex w-full min-w-0 flex-col gap-2.5">
-      <span className="text-sm">{label}</span>
+      <span className="text-sm font-medium">{label}</span>
       <textarea
         data-testid={testId}
-        rows={4}
+        rows={3}
         value={value}
         disabled={disabled}
         placeholder={placeholder}
         onChange={(event) => onChange(event.target.value)}
         className={cn(
           formControlMultilineFieldClassName,
-          "resize-none placeholder:italic",
+          "resize-y font-mono leading-relaxed",
           "disabled:bg-surface-raised disabled:border-border-subtle",
         )}
       />
@@ -124,6 +124,11 @@ export function McpRegistryEditor({
   const [invalid, setInvalid] = React.useState<McpFormError | null>(null);
   const [discard, setDiscard] = React.useState(false);
   const [confirmDelete, setConfirmDelete] = React.useState(false);
+  const nameInput = React.useRef<HTMLInputElement>(null);
+  const titleRef = React.useRef<HTMLHeadingElement>(null);
+  React.useLayoutEffect(() => {
+    titleRef.current?.focus({ preventScroll: true });
+  }, []);
   const editing = server !== undefined;
   const readOnly = editing && !canChange;
   const globalWriteBlocked =
@@ -229,233 +234,273 @@ export function McpRegistryEditor({
     <>
       <section
         data-testid="mcp-custom-editor"
-        aria-label={title}
-        className="relative mx-auto w-full max-w-4xl rounded-xl bg-base-secondary p-4 md:p-6"
+        aria-labelledby="mcp-editor-title"
+        className={`${formStyles.editor} max-w-4xl`}
       >
-        <ModalCloseButton
-          onClose={closeEditor}
-          testId="mcp-custom-editor-close"
-          disabled={busy}
-        />
-        <h2 className={cn("mb-4 pr-6 wrap-anywhere", modalTitleLgClassName)}>
-          {title}
-        </h2>
+        <header className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <BrandButton
+            type="button"
+            variant="secondary"
+            onClick={closeEditor}
+            testId="mcp-custom-editor-close"
+            isDisabled={busy}
+            className="border-transparent bg-transparent px-2 text-text-secondary"
+            startContent={<ArrowLeft size={16} aria-hidden />}
+          >
+            {t(I18nKey.COMMON$BACK)}
+          </BrandButton>
+          <h2
+            id="mcp-editor-title"
+            tabIndex={-1}
+            ref={titleRef}
+            className="min-w-0 wrap-anywhere text-2xl font-semibold tracking-tight"
+          >
+            {title}
+          </h2>
+        </header>
         {!editing && (
           <McpTemplates
             apply={(form, auth) => {
               setValues(form);
               setOauth(auth);
               setInvalid(null);
+              nameInput.current?.focus();
             }}
           />
         )}
         {server?.version_id && <McpCredentials server={server} />}
-        <form
-          onSubmit={submit}
-          className="mt-4 flex min-w-0 flex-col gap-4 rounded-xl border border-border bg-background p-4 sm:p-5"
-        >
+        <form onSubmit={submit} className="mt-4 flex min-w-0 flex-col gap-4">
           {readOnly ? (
             <p
               data-testid="mcp-readonly-hint"
-              className="text-sm text-tertiary-light"
+              className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text-secondary"
             >
               {t(I18nKey.MCP$SERVER_READONLY)}
             </p>
           ) : null}
-          <SettingsInput
-            testId="mcp-name"
-            label={t(I18nKey.SETTINGS$MCP_SERVER_NAME)}
-            type="text"
-            className="w-full"
-            value={values.name}
-            isDisabled={readOnly}
-            onChange={(value) => set("name", value)}
-            error={invalid === "name" ? t(ERROR_TEXT.name) : undefined}
-          />
-          <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-            <label className="grid gap-2 text-sm">
-              {t(I18nKey.SETTINGS$MCP_SERVER_TYPE)}
-              <select
-                data-testid="mcp-transport"
-                className={resourceField}
-                disabled={editing}
-                value={values.transport}
-                onChange={(e) =>
-                  set("transport", e.target.value as McpTransport)
-                }
-              >
-                {transports.map(({ key, label }) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {!editing && (
-              <label className="grid gap-2 text-sm">
-                {t(I18nKey.MCP$SCOPE_LABEL)}
+          <div
+            className={cn(
+              formStyles.panel,
+              formStyles.fields,
+              "grid min-w-0 gap-4",
+            )}
+          >
+            <div
+              className={cn(
+                "grid min-w-0 gap-4",
+                editing ? "sm:grid-cols-2" : "sm:grid-cols-3",
+              )}
+            >
+              <SettingsInput
+                ref={nameInput}
+                testId="mcp-name"
+                label={t(I18nKey.SETTINGS$MCP_SERVER_NAME)}
+                type="text"
+                className="w-full"
+                value={values.name}
+                isDisabled={readOnly}
+                onChange={(value) => set("name", value)}
+                error={invalid === "name" ? t(ERROR_TEXT.name) : undefined}
+              />
+              <label className="grid content-start gap-2.5 text-sm">
+                {t(I18nKey.SETTINGS$MCP_SERVER_TYPE)}
                 <select
-                  data-testid="mcp-scope"
+                  data-testid="mcp-transport"
                   className={resourceField}
-                  value={values.scope}
-                  onChange={(e) => set("scope", e.target.value as McpScope)}
+                  disabled={editing}
+                  value={values.transport}
+                  onChange={(e) =>
+                    set("transport", e.target.value as McpTransport)
+                  }
                 >
-                  {scopes.map(({ key, label }) => (
+                  {transports.map(({ key, label }) => (
                     <option key={key} value={key}>
                       {label}
                     </option>
                   ))}
                 </select>
               </label>
-            )}
-          </div>
-          {globalWriteBlocked ? (
-            <p role="status" className="text-xs text-feedback-error">
-              {t(I18nKey.COMMON$GLOBAL_SCOPE_ADMIN_ONLY)}
-            </p>
-          ) : null}
-
-          {remote && (
-            <details
-              className="space-y-2 rounded-md border border-border p-3"
-              open={!!oauth}
-            >
-              <summary>{t(I18nKey.RESOURCE$OAUTH_PKCE)}</summary>
-              <label className="flex items-center gap-2">
-                <input
-                  data-testid="mcp-oauth-toggle"
-                  type="checkbox"
-                  disabled={readOnly}
-                  checked={!!oauth}
-                  onChange={(e) =>
-                    setOauth(
-                      e.target.checked
-                        ? {
-                            client_id: "",
-                            authorization_endpoint: "",
-                            token_endpoint: "",
-                          }
-                        : undefined,
-                    )
-                  }
-                />
-                {t(I18nKey.RESOURCE$USE_OAUTH)}
-              </label>
-              {oauth &&
-                oauthFields.map(([key, label]) => (
+              {!editing && (
+                <label className="grid content-start gap-2.5 text-sm">
+                  {t(I18nKey.MCP$SCOPE_LABEL)}
+                  <select
+                    data-testid="mcp-scope"
+                    className={resourceField}
+                    value={values.scope}
+                    onChange={(e) => set("scope", e.target.value as McpScope)}
+                  >
+                    {scopes.map(({ key, label }) => (
+                      <option key={key} value={key}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+            {globalWriteBlocked ? (
+              <p role="status" className="text-xs text-feedback-error">
+                {t(I18nKey.COMMON$GLOBAL_SCOPE_ADMIN_ONLY)}
+              </p>
+            ) : null}
+            {remote ? (
+              <>
+                <div className="grid min-w-0 gap-4 sm:grid-cols-3">
                   <SettingsInput
-                    key={key}
-                    testId={`mcp-oauth-${key}`}
-                    label={t(label)}
-                    type={key.endsWith("endpoint") ? "url" : "text"}
-                    value={oauth[key] ?? ""}
+                    testId="mcp-url"
+                    label={t(I18nKey.SETTINGS$MCP_URL)}
+                    type="url"
+                    className="sm:col-span-2"
+                    value={values.url}
                     isDisabled={readOnly}
-                    onChange={(value) =>
-                      setOauth({
-                        ...oauth,
-                        [key]:
-                          value ||
-                          (key === "revocation_endpoint" ? undefined : ""),
-                      })
+                    onChange={(value) => set("url", value)}
+                    error={invalid === "url" ? t(ERROR_TEXT.url) : undefined}
+                  />
+                  <SettingsInput
+                    testId="mcp-timeout"
+                    label={t(I18nKey.SETTINGS$MCP_TIMEOUT_LABEL)}
+                    type="number"
+                    className="w-full"
+                    value={values.timeout}
+                    showOptionalTag
+                    isDisabled={readOnly}
+                    onChange={(value) => set("timeout", value)}
+                    error={
+                      invalid === "timeout" ? t(ERROR_TEXT.timeout) : undefined
                     }
                   />
-                ))}
+                </div>
+                <Lines
+                  testId="mcp-headers"
+                  label={t(I18nKey.SETTINGS$MCP_HEADERS)}
+                  value={values.headers}
+                  placeholder={t(I18nKey.SETTINGS$MCP_HEADERS_PLACEHOLDER)}
+                  disabled={readOnly}
+                  onChange={(value) => set("headers", value)}
+                />
+              </>
+            ) : (
+              <>
+                <SettingsInput
+                  testId="mcp-command"
+                  label={t(I18nKey.SETTINGS$MCP_COMMAND)}
+                  type="text"
+                  className="w-full"
+                  value={values.command}
+                  isDisabled={readOnly}
+                  onChange={(value) => set("command", value)}
+                  error={
+                    invalid === "command" ? t(ERROR_TEXT.command) : undefined
+                  }
+                />
+                <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+                  <div className="min-w-0">
+                    <Lines
+                      testId="mcp-args"
+                      label={t(I18nKey.SETTINGS$MCP_COMMAND_ARGUMENTS)}
+                      value={values.args}
+                      disabled={readOnly}
+                      onChange={(value) => set("args", value)}
+                    />
+                    <p className="mt-2 text-xs text-tertiary-light">
+                      {t(I18nKey.SETTINGS$MCP_COMMAND_ARGUMENTS_HELP)}
+                    </p>
+                  </div>
+                  <Lines
+                    testId="mcp-env"
+                    label={t(I18nKey.SETTINGS$MCP_ENVIRONMENT_VARIABLES)}
+                    value={values.env}
+                    disabled={readOnly}
+                    onChange={(value) => set("env", value)}
+                  />
+                </div>
+              </>
+            )}
+            {invalid === "env" || invalid === "headers" ? (
+              <p role="alert" className="text-xs text-feedback-error">
+                {t(ERROR_TEXT[invalid])}
+              </p>
+            ) : null}
+            <p className="text-xs text-tertiary-light">
+              {t(I18nKey.MCP$SECRET_HINT)}
+            </p>
+          </div>
+
+          {remote && (
+            <details className={formStyles.disclosure} open={!!oauth}>
+              <summary>
+                <ShieldKeyhole size={15} aria-hidden />
+                {t(I18nKey.RESOURCE$OAUTH_PKCE)}
+                <ChevronDown size={15} aria-hidden />
+              </summary>
+              <div
+                className={`${formStyles.fields} grid gap-3 p-3 sm:grid-cols-2`}
+              >
+                <label className="flex items-center gap-2 text-sm sm:col-span-2">
+                  <input
+                    data-testid="mcp-oauth-toggle"
+                    className={formStyles.check}
+                    type="checkbox"
+                    disabled={readOnly}
+                    checked={!!oauth}
+                    onChange={(e) =>
+                      setOauth(
+                        e.target.checked
+                          ? {
+                              client_id: "",
+                              authorization_endpoint: "",
+                              token_endpoint: "",
+                            }
+                          : undefined,
+                      )
+                    }
+                  />
+                  {t(I18nKey.RESOURCE$USE_OAUTH)}
+                </label>
+                {oauth &&
+                  oauthFields.map(([key, label]) => (
+                    <SettingsInput
+                      key={key}
+                      testId={`mcp-oauth-${key}`}
+                      label={t(label)}
+                      type={key.endsWith("endpoint") ? "url" : "text"}
+                      value={oauth[key] ?? ""}
+                      isDisabled={readOnly}
+                      onChange={(value) =>
+                        setOauth({
+                          ...oauth,
+                          [key]:
+                            value ||
+                            (key === "revocation_endpoint" ? undefined : ""),
+                        })
+                      }
+                    />
+                  ))}
+              </div>
             </details>
           )}
-          {remote ? (
-            <>
-              <SettingsInput
-                testId="mcp-url"
-                label={t(I18nKey.SETTINGS$MCP_URL)}
-                type="url"
-                className="w-full"
-                value={values.url}
-                isDisabled={readOnly}
-                onChange={(value) => set("url", value)}
-                error={invalid === "url" ? t(ERROR_TEXT.url) : undefined}
-              />
-              <SettingsInput
-                testId="mcp-timeout"
-                label={t(I18nKey.SETTINGS$MCP_TIMEOUT_LABEL)}
-                type="number"
-                className="w-full"
-                value={values.timeout}
-                showOptionalTag
-                isDisabled={readOnly}
-                onChange={(value) => set("timeout", value)}
-                error={
-                  invalid === "timeout" ? t(ERROR_TEXT.timeout) : undefined
-                }
-              />
-              <Lines
-                testId="mcp-headers"
-                label={t(I18nKey.SETTINGS$MCP_HEADERS)}
-                value={values.headers}
-                placeholder={t(I18nKey.SETTINGS$MCP_HEADERS_PLACEHOLDER)}
-                disabled={readOnly}
-                onChange={(value) => set("headers", value)}
-              />
-            </>
-          ) : (
-            <>
-              <SettingsInput
-                testId="mcp-command"
-                label={t(I18nKey.SETTINGS$MCP_COMMAND)}
-                type="text"
-                className="w-full"
-                value={values.command}
-                isDisabled={readOnly}
-                onChange={(value) => set("command", value)}
-                error={
-                  invalid === "command" ? t(ERROR_TEXT.command) : undefined
-                }
-              />
-              <Lines
-                testId="mcp-args"
-                label={t(I18nKey.SETTINGS$MCP_COMMAND_ARGUMENTS)}
-                value={values.args}
-                disabled={readOnly}
-                onChange={(value) => set("args", value)}
-              />
-              <p className="-mt-2 text-xs text-tertiary-light">
-                {t(I18nKey.SETTINGS$MCP_COMMAND_ARGUMENTS_HELP)}
-              </p>
-              <Lines
-                testId="mcp-env"
-                label={t(I18nKey.SETTINGS$MCP_ENVIRONMENT_VARIABLES)}
-                value={values.env}
-                disabled={readOnly}
-                onChange={(value) => set("env", value)}
-              />
-            </>
-          )}
-          {invalid === "env" || invalid === "headers" ? (
-            <p className="text-xs text-feedback-error">
-              {t(ERROR_TEXT[invalid])}
-            </p>
-          ) : null}
-          <p className="text-xs text-tertiary-light">
-            {t(I18nKey.MCP$SECRET_HINT)}
-          </p>
 
           {testText ? (
             <p
               data-testid="mcp-test-result"
+              role="status"
               className={cn(
-                "text-sm",
-                outcome?.ok ? "text-feedback-success" : "text-feedback-error",
+                "rounded-lg px-3 py-2 text-sm",
+                outcome?.ok
+                  ? "bg-feedback-success/10 text-feedback-success"
+                  : "bg-feedback-error/10 text-feedback-error",
               )}
             >
               {testText}
               {outcome?.ok && outcome.tools?.length ? (
-                <span className="block font-mono text-xs">
+                <span className="mt-1 block wrap-anywhere font-mono text-xs">
                   {outcome.tools.join(", ")}
                 </span>
               ) : null}
             </p>
           ) : null}
-          <div className="flex flex-wrap justify-between gap-3">
-            <div className="flex gap-3">
+          <div className={formStyles.footer}>
+            <div className="flex flex-wrap gap-2">
               {editing && canChange ? (
                 <BrandButton
                   type="button"
@@ -481,13 +526,13 @@ export function McpRegistryEditor({
                 </BrandButton>
               ) : null}
             </div>
-            <div className="flex gap-3">
+            <div className="ml-auto flex flex-wrap justify-end gap-2">
               <BrandButton
                 type="button"
                 variant="secondary"
                 testId="mcp-cancel"
                 isDisabled={busy}
-                onClick={onClose}
+                onClick={closeEditor}
               >
                 {t(I18nKey.BUTTON$CANCEL)}
               </BrandButton>

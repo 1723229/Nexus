@@ -1,4 +1,4 @@
-"""Reading and writing projects, their members and their join requests.
+"""Reading and writing projects and their members.
 
 Every write that touches more than one row commits once, at the end of the operation.
 Authorization is not decided here: each method asks ``policy`` first, so the rules keep
@@ -17,35 +17,30 @@ from . import policy
 from .exceptions import (
     AccountNotFoundError,
     AlreadyAProjectMemberError,
-    JoinRequestAlreadyAnsweredError,
-    JoinRequestAlreadyPendingError,
-    JoinRequestNotFoundError,
-    LastMaintainerError,
     MemberNotFoundError,
     ProjectHasConversationsError,
+    ProjectMembersChangedError,
     ProjectNameTakenError,
-    ProjectNotFoundError,
-    ProjectNotListedError,
+    ProjectOwnerRequiredError,
 )
-from .models import JoinRequestStatus, Project, ProjectJoinRequest, ProjectMember, ProjectMemberRole, ProjectVisibility
+from .models import Project, ProjectMember, ProjectMemberRole
 from .schemas import (
-    JoinRequestCreate,
-    JoinRequestRead,
+    ProjectCandidate,
     ProjectCreate,
     ProjectMemberAdd,
     ProjectMemberRead,
+    ProjectMembersUpdate,
     ProjectRead,
     ProjectUpdate,
 )
 
 
-def _project_read(project: Project, my_role: str | None = None) -> ProjectRead:
+def _project_read(project: Project, my_role: str) -> ProjectRead:
     return ProjectRead(
-        my_role=ProjectMemberRole(my_role) if my_role else None,
+        my_role=ProjectMemberRole(my_role),
         id=project.id,
         name=project.name,
         description=project.description,
-        visibility=ProjectVisibility(project.visibility),
         created_by=project.created_by,
         created_at=project.created_at,
         updated_at=project.updated_at,
@@ -76,23 +71,6 @@ def _member_read(member: ProjectMember, names: dict[int, tuple[str, str]] | None
     )
 
 
-def _request_read(request: ProjectJoinRequest, names: dict[int, tuple[str, str]] | None = None) -> JoinRequestRead:
-    username, name = (names or {}).get(request.user_id, (None, None))
-
-    return JoinRequestRead(
-        username=username,
-        name=name,
-        id=request.id,
-        project_id=request.project_id,
-        user_id=request.user_id,
-        message=request.message,
-        status=JoinRequestStatus(request.status),
-        decided_by=request.decided_by,
-        decided_at=request.decided_at,
-        created_at=request.created_at,
-    )
-
-
 class ProjectService:
     """Everything a caller can do to a project."""
 
@@ -112,7 +90,6 @@ class ProjectService:
             name=payload.name,
             created_by=owner_id,
             description=payload.description,
-            visibility=payload.visibility.value,
         )
         db.add(project)
         await db.flush()
@@ -133,32 +110,23 @@ class ProjectService:
     async def list_visible(
         self, user_id: int, db: AsyncSession, *, offset: int = 0, limit: int = 10
     ) -> tuple[list[ProjectRead], int]:
-        """The projects the caller may see: every listed one, and the private ones they are in."""
-        member_of = select(ProjectMember.project_id).where(ProjectMember.user_id == user_id)
-        visible = select(Project).where(
-            Project.is_deleted.is_(False),
-            or_(Project.visibility == ProjectVisibility.LISTED.value, Project.id.in_(member_of)),
+        """Projects the caller belongs to, with the role held in each one."""
+        visible = (
+            select(Project, ProjectMember.role)
+            .join(ProjectMember, ProjectMember.project_id == Project.id)
+            .where(Project.is_deleted.is_(False), ProjectMember.user_id == user_id)
         )
-
-        total = (await db.execute(select(func.count()).select_from(visible.subquery()))).scalar_one()
+        total = await db.scalar(select(func.count()).select_from(visible.subquery()))
         found = await db.execute(visible.order_by(Project.id).offset(offset).limit(limit))
-        projects = list(found.scalars().all())
-        roles = await db.execute(
-            select(ProjectMember.project_id, ProjectMember.role).where(
-                ProjectMember.user_id == user_id, ProjectMember.project_id.in_([project.id for project in projects])
-            )
-        )
-        held = {int(row.project_id): str(row.role) for row in roles.all()}
-
-        return [_project_read(project, held.get(project.id)) for project in projects], int(total)
+        return [_project_read(project, role) for project, role in found], int(total or 0)
 
     async def get(self, project_id: int, user_id: int, db: AsyncSession) -> ProjectRead:
-        project = await policy.reachable(db, project_id, user_id)
-
-        return _project_read(project, await policy.role_of(db, project_id, user_id))
+        project, role = await policy.membership(db, project_id, user_id)
+        return _project_read(project, role)
 
     async def update(self, project_id: int, user_id: int, payload: ProjectUpdate, db: AsyncSession) -> ProjectRead:
-        """Change a project's name, description or visibility."""
+        """Change a project's name or description."""
+        await policy.lock_projects(db, {project_id})
         project = await policy.requiring(db, project_id, user_id, ProjectMemberRole.MAINTAINER.value)
 
         changes = payload.model_dump(exclude_unset=True)
@@ -168,9 +136,6 @@ class ProjectService:
             and await self._name_taken(db, changes["name"], besides=project_id)
         ):
             raise ProjectNameTakenError()
-
-        if "visibility" in changes:
-            changes["visibility"] = ProjectVisibility(changes["visibility"]).value
 
         if changes:
             await db.execute(update(Project).where(Project.id == project_id).values(**changes))
@@ -196,9 +161,13 @@ class ProjectService:
 
     async def members(self, project_id: int, user_id: int, db: AsyncSession) -> list[ProjectMemberRead]:
         await policy.reachable(db, project_id, user_id)
+        return await self._read_members(project_id, db)
 
+    async def _read_members(self, project_id: int, db: AsyncSession) -> list[ProjectMemberRead]:
         found = await db.execute(
-            select(ProjectMember).where(ProjectMember.project_id == project_id).order_by(ProjectMember.created_at)
+            select(ProjectMember)
+            .where(ProjectMember.project_id == project_id)
+            .order_by(ProjectMember.created_at, ProjectMember.user_id)
         )
 
         members = list(found.scalars().all())
@@ -211,7 +180,7 @@ class ProjectService:
     ) -> ProjectMemberRead:
         """Put an account in the project, at the role the caller named."""
         await policy.lock_projects(db, {project_id})
-        await policy.requiring(db, project_id, caller_id, ProjectMemberRole.MAINTAINER.value)
+        await policy.requiring_owner(db, project_id, caller_id)
 
         identifier = User.id == payload.user_id if payload.user_id is not None else User.username == payload.username
         account_id = await db.scalar(select(User.id).where(identifier, User.is_deleted.is_(False)).with_for_update(read=True))
@@ -229,52 +198,24 @@ class ProjectService:
         )
         db.add(member)
 
-        await db.execute(
-            update(ProjectJoinRequest)
-            .where(
-                ProjectJoinRequest.project_id == project_id,
-                ProjectJoinRequest.user_id == account_id,
-                ProjectJoinRequest.status == JoinRequestStatus.PENDING.value,
-            )
-            .values(
-                status=JoinRequestStatus.APPROVED.value,
-                decided_by=caller_id,
-                decided_at=datetime.now(UTC),
-            )
-        )
         await db.commit()
         await db.refresh(member)
 
         return _member_read(member, await _names(db, [member.user_id]))
-
-    async def require_another_maintainer(self, db: AsyncSession, project_id: int, besides: int) -> int:
-        """How many maintainers the project keeps without the account named."""
-        found = await db.execute(
-            select(func.count())
-            .select_from(ProjectMember)
-            .where(
-                ProjectMember.project_id == project_id,
-                ProjectMember.role == ProjectMemberRole.MAINTAINER.value,
-                ProjectMember.user_id != besides,
-            )
-        )
-
-        return int(found.scalar_one())
 
     async def set_member_role(
         self, project_id: int, caller_id: int, member_id: int, role: ProjectMemberRole, db: AsyncSession
     ) -> ProjectMemberRead:
         """Change what a member may do, leaving the project at least one maintainer."""
         await policy.lock_projects(db, {project_id})
-        await policy.requiring(db, project_id, caller_id, ProjectMemberRole.MAINTAINER.value)
+        project = await policy.requiring_owner(db, project_id, caller_id)
 
         held = await policy.role_of(db, project_id, member_id)
         if held is None:
             raise MemberNotFoundError()
 
-        if held == ProjectMemberRole.MAINTAINER.value and role is not ProjectMemberRole.MAINTAINER:
-            if await self.require_another_maintainer(db, project_id, besides=member_id) == 0:
-                raise LastMaintainerError()
+        if member_id == project.created_by and role is not ProjectMemberRole.MAINTAINER:
+            raise ProjectOwnerRequiredError()
 
         await db.execute(
             update(ProjectMember)
@@ -294,124 +235,73 @@ class ProjectService:
     async def remove_member(self, project_id: int, caller_id: int, member_id: int, db: AsyncSession) -> None:
         """Take an account out of the project, leaving it at least one maintainer."""
         await policy.lock_projects(db, {project_id})
-        await policy.requiring(db, project_id, caller_id, ProjectMemberRole.MAINTAINER.value)
+        project = await policy.requiring_owner(db, project_id, caller_id)
 
         held = await policy.role_of(db, project_id, member_id)
         if held is None:
             raise MemberNotFoundError()
 
-        if held == ProjectMemberRole.MAINTAINER.value:
-            if await self.require_another_maintainer(db, project_id, besides=member_id) == 0:
-                raise LastMaintainerError()
+        if member_id == project.created_by:
+            raise ProjectOwnerRequiredError()
 
-        await db.execute(
-            delete(ProjectMember).where(ProjectMember.project_id == project_id, ProjectMember.user_id == member_id)
-        )
+        await self._detach_members(project_id, {member_id}, db)
         await db.commit()
 
-    async def request_to_join(
-        self, project_id: int, user_id: int, payload: JoinRequestCreate, db: AsyncSession
-    ) -> JoinRequestRead:
-        """Ask to join a listed project; one pending request per account."""
-        await policy.lock_projects(db, {project_id})
-        found = await db.execute(select(Project).where(Project.id == project_id, Project.is_deleted.is_(False)))
-        project = found.scalar_one_or_none()
-        if project is None:
-            raise ProjectNotFoundError()
-
-        if project.visibility != ProjectVisibility.LISTED.value:
-            raise ProjectNotListedError()
-
-        if await policy.role_of(db, project_id, user_id) is not None:
-            raise AlreadyAProjectMemberError()
-
-        pending = await db.execute(
-            select(ProjectJoinRequest.id).where(
-                ProjectJoinRequest.project_id == project_id,
-                ProjectJoinRequest.user_id == user_id,
-                ProjectJoinRequest.status == JoinRequestStatus.PENDING.value,
+    async def candidates(
+        self, project_id: int, caller_id: int, db: AsyncSession, *, search: str, offset: int, limit: int
+    ) -> tuple[list[ProjectCandidate], int]:
+        await policy.requiring_owner(db, project_id, caller_id)
+        visible = select(User.id, User.username, User.name).where(User.is_deleted.is_(False))
+        if search:
+            visible = visible.where(
+                or_(User.username.icontains(search, autoescape=True), User.name.icontains(search, autoescape=True))
             )
-        )
-        if pending.scalar_one_or_none() is not None:
-            raise JoinRequestAlreadyPendingError()
-
-        request = ProjectJoinRequest(project_id=project_id, user_id=user_id, message=payload.message)
-        db.add(request)
-        await db.commit()
-        await db.refresh(request)
-
-        return _request_read(request, await _names(db, [request.user_id]))
-
-    async def requests(self, project_id: int, caller_id: int, db: AsyncSession) -> list[JoinRequestRead]:
-        """The requests waiting for a maintainer's answer."""
-        await policy.requiring(db, project_id, caller_id, ProjectMemberRole.MAINTAINER.value)
-
-        found = await db.execute(
-            select(ProjectJoinRequest)
-            .where(ProjectJoinRequest.project_id == project_id, ProjectJoinRequest.status == JoinRequestStatus.PENDING.value)
-            .order_by(ProjectJoinRequest.created_at)
+        total = await db.scalar(select(func.count()).select_from(visible.subquery()))
+        rows = await db.execute(visible.order_by(User.username, User.id).offset(offset).limit(limit))
+        return [ProjectCandidate(user_id=user_id, username=username, name=name) for user_id, username, name in rows], int(
+            total or 0
         )
 
-        waiting = list(found.scalars().all())
-        names = await _names(db, [request.user_id for request in waiting])
-
-        return [_request_read(request, names) for request in waiting]
-
-    async def decide(
-        self, project_id: int, caller_id: int, request_id: int, status: JoinRequestStatus, db: AsyncSession
-    ) -> JoinRequestRead:
-        """Approve or reject a request; approving makes the account a member, in one transaction."""
+    async def replace_members(
+        self, project_id: int, caller_id: int, payload: ProjectMembersUpdate, db: AsyncSession
+    ) -> list[ProjectMemberRead]:
         await policy.lock_projects(db, {project_id})
-        await policy.requiring(db, project_id, caller_id, ProjectMemberRole.MAINTAINER.value)
-
-        if status not in (JoinRequestStatus.APPROVED, JoinRequestStatus.REJECTED):
-            raise JoinRequestAlreadyAnsweredError("A request is approved or rejected, not set to another status")
-
-        found = await db.execute(
-            select(ProjectJoinRequest)
-            .where(ProjectJoinRequest.id == request_id, ProjectJoinRequest.project_id == project_id)
-            .execution_options(populate_existing=True)
-        )
-        request = found.scalar_one_or_none()
-        if request is None:
-            raise JoinRequestNotFoundError()
-
-        if request.status != JoinRequestStatus.PENDING.value:
-            raise JoinRequestAlreadyAnsweredError()
-
-        request.status = status.value
-        request.decided_by = caller_id
-        request.decided_at = datetime.now(UTC)
-
-        if status is JoinRequestStatus.APPROVED and await policy.role_of(db, project_id, request.user_id) is None:
-            db.add(
-                ProjectMember(
-                    project_id=project_id,
-                    user_id=request.user_id,
-                    role=ProjectMemberRole.MEMBER.value,
-                    added_by=caller_id,
+        project = await policy.requiring_owner(db, project_id, caller_id)
+        if project.created_by not in payload.user_ids:
+            raise ProjectOwnerRequiredError()
+        current = set(await db.scalars(select(ProjectMember.user_id).where(ProjectMember.project_id == project_id)))
+        if payload.user_ids != current:
+            if payload.expected_user_ids != current:
+                raise ProjectMembersChangedError()
+            added = payload.user_ids - current
+            if added:
+                active = await db.scalars(
+                    select(User.id)
+                    .where(User.id.in_(added), User.is_deleted.is_(False))
+                    .order_by(User.id)
+                    .with_for_update(read=True)
                 )
-            )
-
+                if set(active) != added:
+                    raise AccountNotFoundError()
+                db.add_all(
+                    ProjectMember(project_id=project_id, user_id=user_id, added_by=caller_id) for user_id in sorted(added)
+                )
+            removed = current - payload.user_ids
+            if removed:
+                await self._detach_members(project_id, removed, db)
+        await db.flush()
+        members = await self._read_members(project_id, db)
         await db.commit()
-        await db.refresh(request)
+        return members
 
-        return _request_read(request, await _names(db, [request.user_id]))
-
-    async def cancel_request(self, project_id: int, user_id: int, request_id: int, db: AsyncSession) -> None:
-        """Withdraw your own pending request."""
-        await policy.lock_projects(db, {project_id})
-        found = await db.execute(
-            select(ProjectJoinRequest)
-            .where(ProjectJoinRequest.id == request_id, ProjectJoinRequest.project_id == project_id)
-            .execution_options(populate_existing=True)
+    @staticmethod
+    async def _detach_members(project_id: int, member_ids: set[int], db: AsyncSession) -> None:
+        await db.execute(
+            delete(ProjectMember).where(ProjectMember.project_id == project_id, ProjectMember.user_id.in_(member_ids))
         )
-        request = found.scalar_one_or_none()
-        if request is None or request.user_id != user_id:
-            raise JoinRequestNotFoundError()
-
-        if request.status != JoinRequestStatus.PENDING.value:
-            raise JoinRequestAlreadyAnsweredError()
-
-        request.status = JoinRequestStatus.CANCELLED.value
-        await db.commit()
+        # Preserve each creator's history and files under “No project.”
+        await db.execute(
+            update(Conversation)
+            .where(Conversation.project_id == project_id, Conversation.owner_id.in_(member_ids))
+            .values(project_id=None)
+        )

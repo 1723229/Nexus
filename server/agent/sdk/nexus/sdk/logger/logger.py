@@ -13,7 +13,6 @@ import logging
 import os
 from logging.handlers import TimedRotatingFileHandler
 
-import litellm
 from pythonjsonlogger.json import JsonFormatter
 from rich.console import Console
 
@@ -55,7 +54,9 @@ ENV_DEBUG_LLM = os.getenv("DEBUG_LLM", "false").lower() in {"1", "true", "yes"}
 
 
 # ========= LiteLLM controls =========
-_ENABLE_LITELLM_DEBUG = False
+# Whether litellm runs in debug mode: asked once here, applied when litellm is imported
+# (see ``nexus.sdk.llm._litellm``).
+LITELLM_DEBUG = False
 if ENV_DEBUG_LLM:
     confirmation = input(
         "\n⚠️ WARNING: You are enabling DEBUG_LLM which may expose sensitive "
@@ -63,16 +64,9 @@ if ENV_DEBUG_LLM:
         "Type 'y' to confirm you understand the risks: "
     )
     if confirmation.lower() == "y":
-        _ENABLE_LITELLM_DEBUG = True
-        litellm.suppress_debug_info = False
-        litellm.set_verbose = True  # type: ignore
+        LITELLM_DEBUG = True
     else:
         print("DEBUG_LLM disabled due to lack of confirmation")
-        litellm.suppress_debug_info = True
-        litellm.set_verbose = False  # type: ignore
-else:
-    litellm.suppress_debug_info = True
-    litellm.set_verbose = False  # type: ignore
 
 
 def disable_logger(name: str, level: int = logging.CRITICAL) -> None:
@@ -84,7 +78,7 @@ def disable_logger(name: str, level: int = logging.CRITICAL) -> None:
 
 # Quiet chatty third-party loggers
 for name in ["litellm", "LiteLLM", "openai"]:
-    disable_logger(name, logging.DEBUG if _ENABLE_LITELLM_DEBUG else logging.ERROR)
+    disable_logger(name, logging.DEBUG if LITELLM_DEBUG else logging.ERROR)
 for name in ["httpcore", "httpx", "libtmux"]:
     disable_logger(name, logging.WARNING)
 

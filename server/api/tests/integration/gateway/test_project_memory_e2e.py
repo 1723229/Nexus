@@ -12,8 +12,8 @@ TOKEN = "project-memory-e2e-token-77"
 OUTSIDE = "outside-secret-e2e-88"
 
 
-async def _project(owner: httpx.AsyncClient, visibility: str = "private") -> int:
-    made = await owner.post("/api/v1/projects", json={"name": f"memory-{uuid.uuid4().hex[:8]}", "visibility": visibility})
+async def _project(owner: httpx.AsyncClient) -> int:
+    made = await owner.post("/api/v1/projects", json={"name": f"memory-{uuid.uuid4().hex[:8]}"})
     assert made.status_code == 201, made.text[:300]
 
     return int(made.json()["id"])
@@ -85,26 +85,10 @@ async def test_a_viewer_reads_the_memory_too(live: Any, tmp_path: Path):
     assert TOKEN in read.json()["content"]
 
 
-async def test_someone_outside_a_listed_project_sees_it_but_not_its_memory(live: Any, tmp_path: Path):
+async def test_someone_outside_a_project_and_a_missing_project_both_answer_404(live: Any, tmp_path: Path):
     owner = await live.signed_in("owner")
     outsider = await live.signed_in("outsider")
-    project = await _project(owner, "listed")
-    (_memory(tmp_path, project) / "MEMORY.md").write_text(f"{TOKEN}\n")
-
-    seen = await outsider.get(f"/api/v1/projects/{project}")
-    listed = await outsider.get(f"/api/v1/projects/{project}/memory")
-    read = await outsider.get(f"/api/v1/projects/{project}/memory/MEMORY.md")
-
-    assert seen.status_code == 200, seen.text[:300]
-    assert listed.status_code == 403, listed.text[:300]
-    assert read.status_code == 403, read.text[:300]
-    assert TOKEN not in listed.text + read.text
-
-
-async def test_someone_outside_a_private_project_and_a_missing_project_both_answer_404(live: Any, tmp_path: Path):
-    owner = await live.signed_in("owner")
-    outsider = await live.signed_in("outsider")
-    project = await _project(owner, "private")
+    project = await _project(owner)
     (_memory(tmp_path, project) / "MEMORY.md").write_text(f"{TOKEN}\n")
 
     hidden = await outsider.get(f"/api/v1/projects/{project}/memory")

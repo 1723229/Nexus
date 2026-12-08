@@ -7,7 +7,7 @@ export const CHAT_BODY_CLASS_NAME =
 // padding instead (see `CHAT_SCROLL_BOTTOM_PADDING_CLASS_NAME`). The shared
 // class keeps only the padding the launch view already had.
 export const CHAT_SCROLL_CLASS_NAME =
-  "custom-scrollbar-always flex min-h-0 grow flex-col gap-2 overflow-x-hidden overflow-y-auto px-0 pt-4 pb-8 md:px-4";
+  "scrollbar-hide flex min-h-0 grow flex-col gap-2 overflow-x-hidden overflow-y-auto px-0 pt-4 pb-8 md:px-4";
 
 // The message list adds the old `last:mb-4` (16px) on top of the column's own
 // `pb-8`, whatever trails the list. Applied only where the message list renders,

@@ -23,7 +23,7 @@ from src.modules.conversation.schemas import ConversationCreate
 from src.modules.conversation.service import ConversationService
 from src.modules.model.routing import choose
 from src.modules.sandbox.models import InstanceState, SandboxInstance
-from tests.model_routing import seed_selection
+from tests.model_routing import seed_selection, selection_identity
 
 pytestmark = pytest.mark.asyncio
 
@@ -65,7 +65,9 @@ def _request() -> ConversationCreate:
 async def _running(db: AsyncSession, user: int) -> str:
     """A conversation whose instance is running at an address nothing listens on, so no container is involved."""
     selection = await seed_selection(db, user, MASTER)
-    identifier = await reserve(db, user, _request(), max_live=50, max_per_user=50, selection=selection)
+    reservation = await reserve(db, user, _request(), max_live=50, max_per_user=50, identity=selection_identity(selection))
+    assert reservation.conversation_id is not None
+    identifier = reservation.conversation_id
     await db.execute(
         update(SandboxInstance)
         .where(SandboxInstance.conversation_id == identifier)
@@ -98,7 +100,11 @@ async def test_the_creator_deletes_and_nothing_is_left_counting(db_session: Asyn
     assert (await ConversationService().list_page(test_user["id"], db_session)).items == []
     selected = await choose(db_session, test_user["id"])
     assert selected is not None
-    assert await reserve(db_session, test_user["id"], _request(), max_live=1, max_per_user=1, selection=selected) != identifier
+    reservation = await reserve(
+        db_session, test_user["id"], _request(), max_live=1, max_per_user=1, identity=selection_identity(selected)
+    )
+    assert reservation.conversation_id is not None
+    assert reservation.conversation_id != identifier
 
 
 async def test_somebody_who_cannot_see_the_conversation_is_told_it_does_not_exist_and_nothing_changes(

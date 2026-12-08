@@ -370,6 +370,7 @@ def _wiring_app(chosen: set[str]) -> str:
         imports.append("from ..modules.model.routes import router as model_router")
         imports.append("from ..modules.skill.routes import router as skill_router")
         imports.append("from ..modules.schedule.routes import router as schedule_router")
+        imports.append("from ..modules.sandbox.admin_routes import router as sandbox_admin_router")
         imports.append("from ..modules.sandbox.profile_routes import router as sandbox_profile_router")
         installers.append("preferences_install")
         imports.append("from ..modules.gateway.routes import lifecycle as gateway_lifecycle")
@@ -381,6 +382,7 @@ def _wiring_app(chosen: set[str]) -> str:
                 "mcp_router",
                 "skill_router",
                 "schedule_router",
+                "sandbox_admin_router",
                 "sandbox_profile_router",
                 "model_router",
                 "conversation_router",
